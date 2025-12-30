@@ -8,7 +8,7 @@ library BsaAssets {
     error BsaAssets_InvalidPayloadSize(uint256 expected, uint256 actual);
 
     error BsaAssets_ZeroAmount();
-    error BsaAssets_ZeroRecipient();
+    error BsaAssets_ZeroAddress();
     error BsaAssets_ZeroPubKey();
     error BsaAssets_ZeroTxId();
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
@@ -28,6 +28,8 @@ library BsaAssets {
 
     // bytes4(keccak256("Deposited(bytes32,uint32,bytes32,bytes32,uint256,bytes)"))
     bytes4 internal constant DEPOSITED_MSG_SELECTOR = 0xee0e288c;
+    // bytes4(keccak256("Discarded(bytes32,uint32,bytes32,uint8)"))
+    bytes4 internal constant DISCARDED_MSG_SELECTOR = 0xee0e288c; //ToDO: put correct value here
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -74,7 +76,7 @@ library BsaAssets {
         }
         address dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
         if (dstAddress == address(0)) {
-            revert BsaAssets_ZeroRecipient();
+            revert BsaAssets_ZeroAddress();
         }
         if (rawTxId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
@@ -142,5 +144,27 @@ library BsaAssets {
                 sig5
             )
         );
+    }
+
+    function encodeDepositDiscarded(
+        bytes32 txId,
+        uint256 vout,
+        address dstAddress,
+        uint8 status
+    ) internal pure returns (bytes memory) {
+        if (txId == bytes32(0)) {
+            revert BsaAssets_ZeroTxId();
+        }
+        if (dstAddress == address(0)) {
+            revert BsaAssets_ZeroAddress();
+        }
+        return
+            abi.encodeWithSelector(
+                DISCARDED_MSG_SELECTOR,
+                txId,
+                vout,
+                dstAddress,
+                status
+            );
     }
 }

@@ -3,21 +3,15 @@ import { expect } from 'chai';
 import { takeSnapshot } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import {
   Addressable,
-  BITCOIN_CHAIN_ID,
   BSA_MODULE_ADDRESS,
-  BTC_STAKING_MODULE_ADDRESS,
-  calculateStorageSlot,
   CHAIN_ID,
-  DefaultData,
   deployContract,
   encode,
-  getFeeTypedMessage,
   getGMPPayload,
   getPayloadForAction,
   getSignersWithPrivateKeys,
   LEDGER_CHAIN_ID,
   LEDGER_MAILBOX,
-  MINT_SELECTOR,
   NEW_VALSET,
   randomBigInt,
   Signer,
@@ -113,7 +107,7 @@ describe('SmartAccountsRegistry', function () {
     ratioFeed = (await ethers.deployContract('RatioFeedMock', [])) as RatioFeedMock & Addressable;
     ratioFeed.address = await ratioFeed.getAddress();
 
-    // AssetRouter
+    // SmartAccountsRegistry
     sar = await deployContract<SmartAccountsRegistry & Addressable>('SmartAccountsRegistry', [
       owner.address,
       0n,
