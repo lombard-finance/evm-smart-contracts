@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import "./IDeFiProtocolAdapter.sol";
+import "./IRebalanceStrategy.sol";
+
+interface ISmartAccountRegistry {
+    error Unauthorized();
+    error NoImbalance();
+    error InvalidIndex();
+    error UTXOAlreadyUsed();
+    error UTXONotCollateral();
+    error UTXORejected();
+    error ZeroAddress();
+
+    event AddedDefiProtocol(address protocol);
+    event RemovedDefiProtocol(address protocol);
+    event NewAccountBalance(address indexed account, uint256 newBalance);
+    event SpentOnRebalance(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value
+    );
+    event Withdrawn(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value
+    );
+    event DepositAccepted(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value,
+        bytes32 pubKey,
+        bytes depositorUnboundChallengeSig,
+        bytes depositorRebalanceSig,
+        bytes operatorUnboundChallengeResolutionSig,
+        bytes oparatorRebalanceChallengeResolutionSig,
+        bytes operatorUnboundSig
+    );
+    event MailboxChanged(address indexed prevVal, address indexed newVal);
+
+    struct UTXO {
+        uint256 value;
+        bytes32 txId;
+        uint32 vout;
+    }
+
+    /**
+     * The status of a utxo in the registry.
+     */
+    enum UTXOStatus {
+        // the utxo is not known to the registry
+        Unknown,
+        // the utxo is collateral for the account
+        Collateral,
+        // the utxo has been spent to rebalance the account
+        SpentOnRebalance,
+        // the utxo has been withdrawn from the account
+        Withdrawn
+    }
+
+    /**
+     * Adds a new defi protocol to the registry in order to
+     * count the deposited collateral as funds under user control.
+     *
+     * @param protocol_ the defi protocol to add
+     */
+    function addDefiProtocol(IDeFiProtocolAdapter protocol_) external;
+
+    /**
+     * Removes a defi protocol from the registry.
+     *
+     * @dev ATTENTION: this function will potentially lower the controlled amount of all
+     * accounts, potentially triggering rebalance for all of them.
+     *
+     * @param index_ the index of the defi protocol to remove
+     */
+    function removeDefiProtocol(uint256 index_) external;
+
+    /**
+     * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
+     * based on the rebalance strategy.
+     *
+     * @param account_ the account to rebalance
+     */
+    function rebalance(address account_) external;
+
+    /**
+     * Withdraws the specified utxos from the account so that they can be removed from the BTC vault.
+     *
+     * @param utxoIndexes_ the indexes of the utxos to withdraw
+     */
+    function withdraw(uint256[] calldata utxoIndexes_) external;
+
+    /**
+     * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
+     * the BTC side before they reach the registry.
+     *
+     * @param utxos_ the utxos to reject
+     */
+    function reject(UTXO[] calldata utxos_) external;
+
+    /**
+     * Sets the rebalance strategy for an account.
+     *
+     * @param strategy_ the rebalance strategy to set
+     */
+    function setRebalanceStrategy(IRebalanceStrategy strategy_) external;
+
+    /**
+     * Returns the balance of an account according to controlled funds in supported defi protocols.
+     *
+     * @param account_ the account to get the balance of
+     * @return balance_ the current balance of the account
+     */
+    function currentBalance(
+        address account_
+    ) external view returns (uint256 balance_);
+
+    /**
+     * Checks if the account is imbalanced.
+     *
+     * @param account_ the account to check the balance of
+     * @return isImbalanced_ true if the account is imbalanced, false otherwise
+     */
+    function isImbalanced(address account_) external view returns (bool);
+
+    /**
+     * Checks if a utxo has been rejected by the user.
+     *
+     * @param account_ the account to check the utxo of
+     * @param txId_ the txId of the utxo
+     * @param vout_ the vout of the utxo
+     * @return isRejected_ true if the utxo has been rejected, false otherwise
+     */
+    function isUTXORejected(
+        address account_,
+        bytes32 txId_,
+        uint32 vout_
+    ) external view returns (bool isRejected_);
+
+    /**
+     * Returns the status of a utxo.
+     *
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return status the status of the utxo
+     */
+    function getUTXOStatus(
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (UTXOStatus status);
+}
