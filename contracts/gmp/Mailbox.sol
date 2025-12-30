@@ -331,14 +331,7 @@ contract Mailbox is
         bytes32 recipient,
         bytes32 destinationCaller,
         bytes calldata body
-    )
-        external
-        payable
-        override
-        whenNotPaused
-        nonReentrant
-        returns (uint256, bytes32)
-    {
+    ) external payable override whenNotPaused returns (uint256, bytes32) {
         // recipient must be nonzero
         if (recipient == bytes32(0)) {
             revert Mailbox_ZeroRecipient();

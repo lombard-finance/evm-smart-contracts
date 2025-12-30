@@ -42,7 +42,8 @@ const ACTIONS_IFACE = ethers.Interface.from([
   'function redeem(bytes32,bytes32,bytes32,bytes,uint256) external', //REDEEM_REQUEST_SELECTOR
   'function redeemForBTC(bytes32,bytes,uint256) external', //REDEEM_FOR_BTC_REQUEST_SELECTOR
   'function deposit(bytes32,bytes32,bytes32,bytes32,uint256) external', //DEPOSIT_REQUEST_SELECTOR
-  'function payload(bytes32,uint256,uint256)' //Ratio update
+  'function payload(bytes32,uint256,uint256)', //Ratio update
+  'function Discarded(bytes32,uint32,bytes32,uint8)' // DISCARDED_MSG_SELECTOR
 ]);
 
 export function getGMPPayload(
@@ -91,6 +92,7 @@ export const REDEEM_REQUEST_SELECTOR = '0xaa3db85f';
 export const REDEEM_FROM_NATIVE_TOKEN_SELECTOR = '0x4e3e5047';
 export const DEPOSIT_REQUEST_SELECTOR = '0xccb41215';
 export const RATIO_UPDATE = '0x6c722c2c';
+export const DISCARDED_MSG_SELECTOR = '0x00eb7b83';
 
 export async function signDepositBridgePayload(
   signers: Signer[],

@@ -6,10 +6,13 @@ import {
   BSA_MODULE_ADDRESS,
   CHAIN_ID,
   deployContract,
+  DISCARDED_MSG_SELECTOR,
   encode,
   getGMPPayload,
   getPayloadForAction,
   getSignersWithPrivateKeys,
+  impersonateWithEth,
+  LEDGER_CALLER,
   LEDGER_CHAIN_ID,
   LEDGER_MAILBOX,
   NEW_VALSET,
@@ -19,9 +22,9 @@ import {
 } from './helpers';
 import { Consortium, Mailbox, NativeLBTC, RatioFeedMock, SmartAccountsRegistry } from '../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
+import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
-const DAY = 86400;
-const REDEEM_FOR_BTC_MIN_AMOUNT = randomBigInt(4);
+const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 
 describe('SmartAccountsRegistry', function () {
   let _: Signer,
@@ -48,6 +51,7 @@ describe('SmartAccountsRegistry', function () {
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
   let sarBytes: string;
+  let recipient: HardhatEthersSigner;
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
@@ -112,7 +116,8 @@ describe('SmartAccountsRegistry', function () {
       owner.address,
       0n,
       mailbox.address,
-      nativeLbtc.address
+      nativeLbtc.address,
+      LEDGER_CHAIN_ID
     ]);
     sar.address = await sar.getAddress();
     sarBytes = encode(['address'], [sar.address]);
@@ -120,19 +125,27 @@ describe('SmartAccountsRegistry', function () {
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
 
+    recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
+
     snapshot = await takeSnapshot();
     snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
+
+    // Tentative!
+    const selectorStr = 'Discarded(bytes32,uint32,bytes32,uint8)';
+    // const selectorStr = 'Deposited(bytes32,uint32,bytes32,bytes32,uint256,bytes)';
+    const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr)).substring(0, 10);
+    console.log(`selector for ${selectorStr} is ${selector}`);
   });
 
   describe('Minting', function () {
-    before(async function () {
+    beforeEach(async function () {
       await snapshot.restore();
     });
+
     describe('Anyone can mint with valid payload', function () {
       it(`mint()`, async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const recipient = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
         const txId = '0x0ebb024ddc402003017a372dd8f9e42f394b6420b2cab45b54d35c6fd0f1b776';
         const amount = 12345;
         const body =
@@ -156,6 +169,58 @@ describe('SmartAccountsRegistry', function () {
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
         const totalSupplyAfter = await nativeLbtc.totalSupply();
         expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+      });
+    });
+
+    describe('NativeLBTC are not minted if user rejects mint', function () {
+      it(`mint()`, async function () {
+        const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+        const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+        const amount = 12345;
+
+        await sar.connect(recipient).reject([{ value: amount, txId, vout: 0 }]);
+
+        const body =
+          '0xee0e288c76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e0000000000000000000000000000000000000000000000000000000000000000b54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b96160000000000000000000000002a022c1b66b03798d47cfc5527b57009dae33688000000000000000000000000000000000000000000000000000000000000303900000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000140a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
+
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), 0, encode(['address'], [RECIPIENT_ADDRESS]), 0],
+          DISCARDED_MSG_SELECTOR
+        );
+
+        const payload = getGMPPayload(
+          LEDGER_MAILBOX,
+          LEDGER_CHAIN_ID,
+          CHAIN_ID,
+          Number(randomBigInt(8)),
+          BSA_MODULE_ADDRESS,
+          sarBytes,
+          sarBytes,
+          body
+        );
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+        const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+
+        const sender = signer1;
+        // @ts-ignore
+        const tx = await sar.connect(sender).acceptDeposit(payload, proof);
+        await expect(tx).not.to.emit(nativeLbtc, 'Transfer');
+        await expect(tx).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        const totalSupplyAfter = await nativeLbtc.totalSupply();
+        expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
       });
     });
   });

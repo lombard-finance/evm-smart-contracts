@@ -29,7 +29,7 @@ library BsaAssets {
     // bytes4(keccak256("Deposited(bytes32,uint32,bytes32,bytes32,uint256,bytes)"))
     bytes4 internal constant DEPOSITED_MSG_SELECTOR = 0xee0e288c;
     // bytes4(keccak256("Discarded(bytes32,uint32,bytes32,uint8)"))
-    bytes4 internal constant DISCARDED_MSG_SELECTOR = 0xee0e288c; //ToDO: put correct value here
+    bytes4 internal constant DISCARDED_MSG_SELECTOR = 0x00eb7b83;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;

@@ -40,7 +40,6 @@ interface ISmartAccountRegistry {
         bytes oparatorRebalanceChallengeResolutionSig,
         bytes operatorUnboundSig
     );
-    event MailboxChanged(address indexed prevVal, address indexed newVal);
 
     struct UTXO {
         uint256 value;

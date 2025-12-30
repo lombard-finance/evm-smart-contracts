@@ -22,6 +22,10 @@ contract SmartAccountsRegistry is
     error MailboxExpected();
     error WrongSender();
     error GmpMessageProcessingError(bytes res);
+    error ZeroValue();
+
+    event MailboxChanged(address indexed prevVal, address indexed newVal);
+    event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
 
     struct AccountInfo {
         uint256 expectedBalance;
@@ -42,6 +46,7 @@ contract SmartAccountsRegistry is
         mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
         // supported defi protocols for which deposited collateral is counted as funds under user control
         IDeFiProtocolAdapter[] defiProtocols;
+        bytes32 ledgerChainId;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -60,14 +65,15 @@ contract SmartAccountsRegistry is
         address initialOwner_,
         uint48 initialOwnerDelay_,
         address mailbox_,
-        address token_
+        address token_,
+        bytes32 ledgerChainId_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
             initialOwner_
         );
 
-        __SmartAccountsRegistry_init(mailbox_, token_);
+        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_);
     }
 
     function supportsInterface(
@@ -131,6 +137,27 @@ contract SmartAccountsRegistry is
     }
 
     /**
+     * Change the address of the Mailbox contract.
+     * Setting the address to 0 is not allowed.
+     * @param newVal The new address.
+     *
+     * Emits a {MailboxChanged} event.
+     */
+    function changeLedgerChainId(
+        bytes32 newVal
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeLedgerChainID(newVal);
+    }
+
+    function ledgerChainId() external view returns (bytes32) {
+        return _getSmartAccountsRegistryStorage().ledgerChainId;
+    }
+
+    function token() external view returns (address) {
+        return _getSmartAccountsRegistryStorage().token;
+    }
+
+    /**
      * @inheritdoc ISmartAccountRegistry
      */
     function setRebalanceStrategy(
@@ -171,9 +198,15 @@ contract SmartAccountsRegistry is
         BsaAssets.DepositedMsg memory decodedMsg = BsaAssets.decodeDepositedMsg(
             payload.msgBody
         );
-        _verifyAndStoreDepositData($, payload.msgNonce, decodedMsg);
+        bool shouldMint = _verifyAndStoreDepositData(
+            $,
+            payload.msgNonce,
+            decodedMsg
+        );
 
-        IBaseLBTC($.token).mint(decodedMsg.dstAddress, decodedMsg.amount);
+        if (shouldMint) {
+            IBaseLBTC($.token).mint(decodedMsg.dstAddress, decodedMsg.amount);
+        }
         return new bytes(0);
     }
 
@@ -292,11 +325,13 @@ contract SmartAccountsRegistry is
     /* internal functions */
 
     function __SmartAccountsRegistry_init(
+        bytes32 ledgerChainId_,
         address mailbox_,
         address token_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
+        $.ledgerChainId = ledgerChainId_;
         $.mailbox = IMailbox(mailbox_);
         $.token = token_;
     }
@@ -334,9 +369,9 @@ contract SmartAccountsRegistry is
 
     function _verifyAndStoreDepositData(
         SmartAccountsRegistryStorage storage $,
-        uint256 gmpNonce,
+        uint256,
         BsaAssets.DepositedMsg memory depositedMsg
-    ) internal {
+    ) internal returns (bool shouldMint) {
         AccountInfo storage accountInfo_ = $.accountInfo[
             depositedMsg.dstAddress
         ];
@@ -347,7 +382,21 @@ contract SmartAccountsRegistry is
             depositedMsg.vout
         );
         if (_isRejected(depositedMsg.dstAddress, utxoIdentifier_, $)) {
-            revert UTXORejected();
+            // revert UTXORejected();
+            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+                depositedMsg.txId,
+                depositedMsg.vout,
+                depositedMsg.dstAddress,
+                0
+            );
+
+            $.mailbox.send(
+                $.ledgerChainId,
+                BsaAssets.BSA_MODULE_ADDRESS,
+                BsaAssets.LEDGER_CALLER,
+                rawPayload
+            );
+            return false;
         }
 
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
@@ -372,6 +421,7 @@ contract SmartAccountsRegistry is
             depositedMsg.oparatorRebalanceChallengeResolutionSig,
             depositedMsg.operatorUnboundSig
         );
+        return true;
     }
 
     function _reject(address account_, UTXO[] memory utxos_) internal {
@@ -472,6 +522,14 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit MailboxChanged(address($.mailbox), newVal);
         $.mailbox = IMailbox(newVal);
+    }
+
+    function _changeLedgerChainID(bytes32 newVal) internal {
+        if (newVal == bytes32(0)) revert ZeroValue();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit LedgerChainIdChanged($.ledgerChainId, newVal);
+        $.ledgerChainId = newVal;
     }
 
     function _getSmartAccountsRegistryStorage()
