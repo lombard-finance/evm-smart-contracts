@@ -61,7 +61,7 @@ interface ISmartAccountRegistry {
         // the utxo is not known to the registry
         Unknown,
         // the utxo is collateral for the account
-        Collateral,
+        CollateralActive,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
         // the utxo has been withdrawn from the account

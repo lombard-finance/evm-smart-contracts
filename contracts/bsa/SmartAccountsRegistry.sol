@@ -406,7 +406,7 @@ contract SmartAccountsRegistry is
         accountInfo_.utxos.push(
             UTXO(depositedMsg.amount, depositedMsg.txId, depositedMsg.vout)
         );
-        $.utxoStatus[utxoIdentifier_] = UTXOStatus.Collateral;
+        $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralActive;
         accountInfo_.expectedBalance += depositedMsg.amount;
 
         emit DepositAccepted(
@@ -476,7 +476,7 @@ contract SmartAccountsRegistry is
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             UTXO memory utxo_ = utxos_[utxoIndexes_[i]];
             bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
-            if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Collateral) {
+            if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.CollateralActive) {
                 revert UTXONotCollateral();
             }
 
