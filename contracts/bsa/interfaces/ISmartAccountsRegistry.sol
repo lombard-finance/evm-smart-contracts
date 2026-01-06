@@ -41,6 +41,13 @@ interface ISmartAccountRegistry {
         bytes operatorUnboundSig
     );
 
+    event DepositRejected(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value
+    );
+
     struct UTXO {
         uint256 value;
         bytes32 txId;

@@ -440,6 +440,7 @@ contract SmartAccountsRegistry is
             unchecked {
                 i++;
             }
+            emit DepositRejected(account_, utxo_.txId, utxo_.vout, utxo_.value);
         }
     }
 
