@@ -119,6 +119,18 @@ contract SmartAccountsRegistry is
         emit RemovedDefiProtocol(removedProtocol_);
     }
 
+    function getDefiProtocol(
+        uint256 index_
+    ) external view returns (IDeFiProtocolAdapter) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if (index_ >= $.defiProtocols.length) {
+            revert InvalidIndex();
+        }
+
+        return $.defiProtocols[index_];
+    }
+
     /**
      * Change the address of the Mailbox contract.
      * Setting the address to 0 is not allowed.
