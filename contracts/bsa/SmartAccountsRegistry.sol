@@ -409,7 +409,7 @@ contract SmartAccountsRegistry is
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralActive;
         accountInfo_.expectedBalance += depositedMsg.amount;
 
-        emit DepositAccepted(
+        emit BondAccepted(
             depositedMsg.dstAddress,
             depositedMsg.txId,
             depositedMsg.vout,
