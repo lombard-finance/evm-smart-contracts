@@ -13,15 +13,16 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
   .addParam('mailbox', 'The address of mailbox')
   .addParam('token', 'The address of asset token')
+  .addParam('defaultStrategy', 'The address of default rebalance strategy contract')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, owner, ownerDelay, mailbox, token, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, owner, ownerDelay, mailbox, token, defaultStrategy, proxyFactoryAddr } = taskArgs;
 
     await create3(
       'SmartAccountsRegistry',
-      [owner, ownerDelay, mailbox, token],
+      [owner, ownerDelay, mailbox, token, defaultStrategy],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,

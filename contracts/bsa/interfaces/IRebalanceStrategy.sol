@@ -10,5 +10,5 @@ interface IRebalanceStrategy {
     )
         external
         view
-        returns (uint256[] memory spentUtxos_, uint32 newExpectedBalance_);
+        returns (uint256[] memory spentUtxos_, uint256 newExpectedBalance_);
 }

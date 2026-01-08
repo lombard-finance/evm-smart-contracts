@@ -87,6 +87,17 @@ interface ISmartAccountRegistry {
     function removeDefiProtocol(uint256 index_) external;
 
     /**
+     * Triggers minting of assets.
+     *
+     * @param rawPayload the raw payload that includes bitcoin txid, vout, signatures required by the protocol
+     * @param proof the set of signatures proving that this mint was attestend by Consortium
+     */
+    function acceptBond(
+        bytes calldata rawPayload,
+        bytes calldata proof
+    ) external;
+
+    /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
      * based on the rebalance strategy.
      *

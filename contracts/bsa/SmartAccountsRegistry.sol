@@ -69,14 +69,20 @@ contract SmartAccountsRegistry is
         uint48 initialOwnerDelay_,
         address mailbox_,
         address token_,
-        bytes32 ledgerChainId_
+        bytes32 ledgerChainId_,
+        IRebalanceStrategy defaultRebalanceStrategy_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
             initialOwner_
         );
 
-        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_);
+        __SmartAccountsRegistry_init(
+            ledgerChainId_,
+            mailbox_,
+            token_,
+            defaultRebalanceStrategy_
+        );
     }
 
     function supportsInterface(
@@ -184,10 +190,10 @@ contract SmartAccountsRegistry is
             .rebalanceStrategy = strategy_;
     }
 
-    function acceptDeposit(
+    function acceptBond(
         bytes calldata rawPayload,
         bytes calldata proof
-    ) external nonReentrant {
+    ) external override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         (, bool success, bytes memory result) = $.mailbox.deliverAndHandle(
@@ -253,7 +259,7 @@ contract SmartAccountsRegistry is
 
         (
             uint256[] memory spentUtxos_,
-            uint32 newExpectedBalance_
+            uint256 newExpectedBalance_
         ) = rebalanceStrategy_.rebalance(
                 accountInfo_.utxos,
                 expectedBalance_ - currentBalance_
@@ -273,14 +279,13 @@ contract SmartAccountsRegistry is
             accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
                 accountInfo_.utxos.length - 1
             ];
-            accountInfo_.utxos.pop();
-
             emit SpentOnRebalance(
                 account_,
                 spentUtxo.txId,
                 spentUtxo.vout,
                 spentUtxo.value
             );
+            accountInfo_.utxos.pop();
 
             unchecked {
                 i++;
@@ -355,13 +360,15 @@ contract SmartAccountsRegistry is
     function __SmartAccountsRegistry_init(
         bytes32 ledgerChainId_,
         address mailbox_,
-        address token_
+        address token_,
+        IRebalanceStrategy defaultRebalanceStrategy_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         $.ledgerChainId = ledgerChainId_;
         $.mailbox = IMailbox(mailbox_);
         $.token = token_;
+        $.defaultRebalanceStrategy = defaultRebalanceStrategy_;
     }
 
     /**
