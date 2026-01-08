@@ -109,7 +109,7 @@ describe('LombardTimeLock', function () {
       // fund the contract to execute tx
       await expect(timelock.connect(executor).execute(...tx.hashOperationArgs)).to.be.revertedWithCustomError(
         timelock,
-        'FailedInnerCall'
+        'FailedCall'
       );
     });
 

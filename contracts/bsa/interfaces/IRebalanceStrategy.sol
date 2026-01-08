@@ -10,9 +10,5 @@ interface IRebalanceStrategy {
     )
         external
         view
-        returns (
-            ISmartAccountRegistry.UTXO[] memory leftoverUtxos_,
-            ISmartAccountRegistry.UTXO[] memory spentUtxos_,
-            uint32 newExpectedBalance_
-        );
+        returns (uint256[] memory spentUtxos_, uint32 newExpectedBalance_);
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
+import {Arrays} from "@openzeppelin/contracts/utils/Arrays.sol";
+import {Comparators} from "@openzeppelin/contracts/utils/Comparators.sol";
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
 import {IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
@@ -23,6 +25,7 @@ contract SmartAccountsRegistry is
     error WrongSender();
     error GmpMessageProcessingError(bytes res);
     error ZeroValue();
+    error UnexpectedSpentUtxoList();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -249,28 +252,41 @@ contract SmartAccountsRegistry is
         }
 
         (
-            ISmartAccountRegistry.UTXO[] memory leftoverUtxos_,
-            ISmartAccountRegistry.UTXO[] memory spentUtxos_,
+            uint256[] memory spentUtxos_,
             uint32 newExpectedBalance_
         ) = rebalanceStrategy_.rebalance(
                 accountInfo_.utxos,
                 expectedBalance_ - currentBalance_
             );
-
         // TODO: check strategy returned consistent values
 
-        // for (uint256 i = 0; i < spentUtxos_.length;) {
-        //     utxoStatus[_utxoIdentifier(spentUtxos_[i].txId, spentUtxos_[i].vout)] = UTXOStatus.SpentOnRebalance;
+        Arrays.sort(spentUtxos_, Comparators.gt);
+        if (spentUtxos_[0] >= accountInfo_.utxos.length) {
+            // Shold never happen
+            revert UnexpectedSpentUtxoList();
+        }
+        for (uint256 i = 0; i < spentUtxos_.length; ) {
+            UTXO storage spentUtxo = accountInfo_.utxos[spentUtxos_[i]];
+            $.utxoStatus[
+                _utxoIdentifier(spentUtxo.txId, spentUtxo.vout)
+            ] = UTXOStatus.SpentOnRebalance;
+            accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
+                accountInfo_.utxos.length - 1
+            ];
+            accountInfo_.utxos.pop();
 
-        //     emit SpentOnRebalance(account_, spentUtxos_[i].txId, spentUtxos_[i].vout, spentUtxos_[i].value);
+            emit SpentOnRebalance(
+                account_,
+                spentUtxo.txId,
+                spentUtxo.vout,
+                spentUtxo.value
+            );
 
-        //     unchecked {
-        //         i++;
-        //     }
-        // }
-
-        // accountInfo_.utxos = leftoverUtxos_;
-        // accountInfo_.expectedBalance = newExpectedBalance_;
+            unchecked {
+                i++;
+            }
+        }
+        accountInfo_.expectedBalance = newExpectedBalance_;
 
         emit NewAccountBalance(account_, newExpectedBalance_);
     }
