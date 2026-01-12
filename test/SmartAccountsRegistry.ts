@@ -244,6 +244,9 @@ describe('SmartAccountsRegistry', function () {
       const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
       const vout = 0;
       const amount = 12345;
+      const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+      const vout1 = 0;
+      const amount1 = 12325;
 
       before(async function () {
         await snapshot.restore();
@@ -264,6 +267,22 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         // @ts-ignore
         await sar.connect(sender).acceptBond(payload, proof);
+        const body1 =
+          '0xee0e288c77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a0000000000000000000000000000000000000000000000000000000000000000b54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b96160000000000000000000000002a022c1b66b03798d47cfc5527b57009dae33688000000000000000000000000000000000000000000000000000000000000302500000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000140a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
+        const payload1 = getGMPPayload(
+          LEDGER_MAILBOX,
+          LEDGER_CHAIN_ID,
+          CHAIN_ID,
+          Number(randomBigInt(8)),
+          BSA_MODULE_ADDRESS,
+          sarBytes,
+          sarBytes,
+          body1
+        );
+        const { proof: proof1 } = await signPayload([notary1, notary2], [true, true], payload1);
+
+        // @ts-ignore
+        await sar.connect(sender).acceptBond(payload1, proof1);
       });
 
       it(`reject if rebalancing is not required`, async function () {
@@ -278,6 +297,13 @@ describe('SmartAccountsRegistry', function () {
         const tx = await sar.connect(sender).rebalance(recipient);
 
         await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId, vout, amount);
+
+        const status = await sar.getUTXOStatus(txId, vout);
+        expect(status).to.be.equal(2); // SpentOnRebalance
+
+        const status1 = await sar.getUTXOStatus(txId1, vout1);
+        expect(status1).to.be.equal(1); // CollateralActive
+
       });
     });
   });

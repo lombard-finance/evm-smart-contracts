@@ -3,6 +3,8 @@ pragma solidity 0.8.24;
 
 import "./interfaces/IRebalanceStrategy.sol";
 
+/// A simple rebalancing strategy, it is primitive FIFO
+/// without any optimizations
 contract SimpleRebalanceStrategy is IRebalanceStrategy {
     function rebalance(
         ISmartAccountRegistry.UTXO[] memory utxos_,
@@ -21,10 +23,10 @@ contract SimpleRebalanceStrategy is IRebalanceStrategy {
                 spentUtxos_[actualLength] = i;
                 if (amount_ > utxos_[i].value) {
                     amount_ -= utxos_[i].value;
-                    actualLength++;
                 } else {
                     amount_ = 0;
                 }
+                actualLength++;
             } else {
                 newExpectedBalance_ += utxos_[i].value;
             }
@@ -34,7 +36,7 @@ contract SimpleRebalanceStrategy is IRebalanceStrategy {
             }
         }
         assembly {
-            mstore(newExpectedBalance_, actualLength)
+            mstore(spentUtxos_, actualLength)
         }
     }
 }

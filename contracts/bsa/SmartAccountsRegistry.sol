@@ -276,15 +276,15 @@ contract SmartAccountsRegistry is
             $.utxoStatus[
                 _utxoIdentifier(spentUtxo.txId, spentUtxo.vout)
             ] = UTXOStatus.SpentOnRebalance;
-            accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
-                accountInfo_.utxos.length - 1
-            ];
             emit SpentOnRebalance(
                 account_,
                 spentUtxo.txId,
                 spentUtxo.vout,
                 spentUtxo.value
             );
+            accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
+                accountInfo_.utxos.length - 1
+            ];
             accountInfo_.utxos.pop();
 
             unchecked {
