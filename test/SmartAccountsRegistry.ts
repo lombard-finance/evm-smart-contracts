@@ -303,7 +303,6 @@ describe('SmartAccountsRegistry', function () {
 
         const status1 = await sar.getUTXOStatus(txId1, vout1);
         expect(status1).to.be.equal(1); // CollateralActive
-
       });
     });
   });
