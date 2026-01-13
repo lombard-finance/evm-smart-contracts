@@ -142,12 +142,6 @@ describe('SmartAccountsRegistry', function () {
 
     snapshot = await takeSnapshot();
     snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
-
-    // Tentative!
-    const selectorStr = 'Discarded(bytes32,uint32,bytes32,uint8)';
-    // const selectorStr = 'Deposited(bytes32,uint32,bytes32,bytes32,uint256,bytes)';
-    const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr)).substring(0, 10);
-    console.log(`selector for ${selectorStr} is ${selector}`);
   });
 
   describe('Minting', function () {
