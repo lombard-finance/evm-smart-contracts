@@ -93,6 +93,8 @@ export const REDEEM_FROM_NATIVE_TOKEN_SELECTOR = '0x4e3e5047';
 export const DEPOSIT_REQUEST_SELECTOR = '0xccb41215';
 export const RATIO_UPDATE = '0x6c722c2c';
 export const DISCARDED_MSG_SELECTOR = '0x00eb7b83';
+export const BSA_BOND_PENDING_SELECTOR = '0xf5ad3f59';
+export const BSA_BOND_CONFIRMED_SELECTOR = '0x814b223f';
 
 export async function signDepositBridgePayload(
   signers: Signer[],

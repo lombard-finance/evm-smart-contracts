@@ -9,80 +9,104 @@ library BsaAssets {
 
     error BsaAssets_ZeroAmount();
     error BsaAssets_ZeroAddress();
-    error BsaAssets_ZeroPubKey();
     error BsaAssets_ZeroTxId();
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
 
-    struct DepositedMsg {
+    struct BondPendingMsg {
         bytes32 txId;
         uint32 vout;
-        bytes32 pubKey;
-        address dstAddress;
         uint256 amount;
+        address dstAddress;
+        bytes tweak;
         bytes depositorUnboundChallengeSig;
         bytes depositorRebalanceSig;
         bytes operatorUnboundChallengeResolutionSig;
         bytes oparatorRebalanceChallengeResolutionSig;
         bytes operatorUnboundSig;
+        bytes32 tweakKey;
     }
 
-    // bytes4(keccak256("Deposited(bytes32,uint32,bytes32,bytes32,uint256,bytes)"))
-    bytes4 internal constant DEPOSITED_MSG_SELECTOR = 0xee0e288c;
-    // bytes4(keccak256("Discarded(bytes32,uint32,bytes32,uint8)"))
-    bytes4 internal constant DISCARDED_MSG_SELECTOR = 0x00eb7b83;
+    struct BondConfirmedMsg {
+        bytes32 txId;
+        uint32 vout;
+    }
+
+    // bytes4(keccak256("BondPending(bytes32,uint32,uint256,bytes,bytes)"))
+    //                                 txid   vout   amount tweak signatures
+    bytes4 internal constant BOND_PENDING_MSG_SELECTOR = 0xf5ad3f59;
+    // bytes4(keccak256("BondConfirmed(bytes32,uint32)"))
+    //                                   txid   vout
+    bytes4 internal constant BOND_CONFIRMED_MSG_SELECTOR = 0x814b223f;
+    // bytes4(keccak256("BondDiscarded(bytes32,uint32,bytes32,uint8)"))
+    //                                   txid   vout  dstAddr status
+    bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0xc9e9845e;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
     uint256 internal constant SIG_SECTION_LENGTH = SIG_SIZE * 5;
-    uint256 internal constant DEPOSITED_MSG_LEN_WO_SIG = 4 + 5 * ABI_SLOT_SIZE;
-    uint256 internal constant DEPOSITED_MSG_LENGTH =
-        DEPOSITED_MSG_LEN_WO_SIG + SIG_SECTION_LENGTH + 2 * ABI_SLOT_SIZE;
+    uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LEN_WO_SIG =
+        4 + 9 * ABI_SLOT_SIZE;
+    uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LENGTH =
+        DEPOSIT_PENDING_MSG_MIN_LEN_WO_SIG +
+            SIG_SECTION_LENGTH +
+            2 *
+            ABI_SLOT_SIZE;
+    uint256 internal constant DEPOSIT_CONFIRMED_MSG_LENGTH =
+        4 + 2 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
         bytes32(uint256(0x007b5fe22b5446f7c62ea27b8bd71cef94e03f3df2)); // ToDO: put correct address here
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
-    function decodeDepositedMsg(
+    function decodeDepositPendingMsg(
         bytes memory rawPayload
-    ) internal pure returns (DepositedMsg memory) {
-        if (rawPayload.length != DEPOSITED_MSG_LENGTH) {
+    ) internal pure returns (BondPendingMsg memory bondPendingMsg) {
+        if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
-                DEPOSITED_MSG_LENGTH,
+                DEPOSIT_PENDING_MSG_MIN_LENGTH,
                 rawPayload.length
             );
         }
-
         bytes4 selector;
-        bytes32 rawTxId;
-        uint32 vout;
-        bytes32 pubKey;
-        bytes32 rawDstAddress;
-        uint256 amount;
+        bytes memory tweakArray;
+        bytes memory sigArray;
+        bytes memory rawPayloadShifted;
         assembly {
             selector := mload(add(rawPayload, 0x20)) // first 4 bytes
-            rawTxId := mload(add(rawPayload, 0x24)) // bytes 4..36
-            vout := mload(add(rawPayload, 0x44)) // bytes 37..68
-            pubKey := mload(add(rawPayload, 0x64)) // bytes 37..68
-            rawDstAddress := mload(add(rawPayload, 0x84)) // bytes 69..100
-            amount := mload(add(rawPayload, 0xa4)) // bytes 101..132
+            rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != DEPOSITED_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(DEPOSITED_MSG_SELECTOR, selector);
+        if (selector != BOND_PENDING_MSG_SELECTOR) {
+            revert BsaAssets_InvalidSelector(
+                BOND_PENDING_MSG_SELECTOR,
+                selector
+            );
         }
-        if (amount == 0) {
+
+        (
+            bondPendingMsg.txId,
+            bondPendingMsg.vout,
+            bondPendingMsg.amount,
+            tweakArray,
+            sigArray
+        ) = abi.decode(
+            rawPayloadShifted,
+            (bytes32, uint32, uint256, bytes, bytes)
+        );
+        if (bondPendingMsg.amount == 0) {
             revert BsaAssets_ZeroAmount();
         }
-        address dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
-        if (dstAddress == address(0)) {
-            revert BsaAssets_ZeroAddress();
-        }
-        if (rawTxId == bytes32(0)) {
+        if (bondPendingMsg.txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
         }
-        if (pubKey == bytes32(0)) {
-            revert BsaAssets_ZeroPubKey();
+        bytes32 rawDstAddress;
+        assembly {
+            rawDstAddress := mload(add(tweakArray, 0x20))
+        }
+        bondPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
+        if (bondPendingMsg.dstAddress == address(0)) {
+            revert BsaAssets_ZeroAddress();
         }
 
         bytes memory sig1 = new bytes(SIG_SIZE);
@@ -129,20 +153,40 @@ library BsaAssets {
                 src := add(src, 0x20)
             }
         }
+        bondPendingMsg.tweak = tweakArray;
+        bondPendingMsg.depositorUnboundChallengeSig = sig1;
+        bondPendingMsg.depositorRebalanceSig = sig2;
+        bondPendingMsg.operatorUnboundChallengeResolutionSig = sig3;
+        bondPendingMsg.oparatorRebalanceChallengeResolutionSig = sig4;
+        bondPendingMsg.operatorUnboundSig = sig5;
+        bondPendingMsg.tweakKey = keccak256(tweakArray);
+    }
 
-        return (
-            DepositedMsg(
-                rawTxId,
-                vout,
-                pubKey,
-                dstAddress,
-                amount,
-                sig1,
-                sig2,
-                sig3,
-                sig4,
-                sig5
-            )
+    function decodeBondConfirmedMsg(
+        bytes memory rawPayload
+    ) internal pure returns (BondConfirmedMsg memory bondConfirmedMsg) {
+        if (rawPayload.length != DEPOSIT_CONFIRMED_MSG_LENGTH) {
+            revert BsaAssets_InvalidPayloadSize(
+                DEPOSIT_CONFIRMED_MSG_LENGTH,
+                rawPayload.length
+            );
+        }
+        bytes4 selector;
+        bytes memory rawPayloadShifted;
+        assembly {
+            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
+            rawPayloadShifted := add(rawPayload, 0x04)
+        }
+
+        if (selector != BOND_CONFIRMED_MSG_SELECTOR) {
+            revert BsaAssets_InvalidSelector(
+                BOND_PENDING_MSG_SELECTOR,
+                selector
+            );
+        }
+        (bondConfirmedMsg.txId, bondConfirmedMsg.vout) = abi.decode(
+            rawPayloadShifted,
+            (bytes32, uint32)
         );
     }
 
@@ -160,7 +204,7 @@ library BsaAssets {
         }
         return
             abi.encodeWithSelector(
-                DISCARDED_MSG_SELECTOR,
+                BOND_DISCARDED_MSG_SELECTOR,
                 txId,
                 vout,
                 dstAddress,

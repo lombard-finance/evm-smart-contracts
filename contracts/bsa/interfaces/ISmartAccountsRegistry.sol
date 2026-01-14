@@ -9,6 +9,7 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
+    error UTXOAlreadyKnown();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
@@ -28,17 +29,23 @@ interface ISmartAccountRegistry {
         uint32 indexed vout,
         uint256 value
     );
-    event BondAccepted(
+    event BondPending(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value,
-        bytes32 pubKey,
-        bytes depositorUnboundChallengeSig,
+        bytes tweak,
+        bytes depositorUnbondChallengeSig,
         bytes depositorRebalanceSig,
-        bytes operatorUnboundChallengeResolutionSig,
+        bytes operatorUnbondChallengeResolutionSig,
         bytes oparatorRebalanceChallengeResolutionSig,
         bytes operatorUnboundSig
+    );
+    event BondActivated(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value
     );
 
     event DepositRejected(
@@ -52,6 +59,7 @@ interface ISmartAccountRegistry {
         uint256 value;
         bytes32 txId;
         uint32 vout;
+        bytes32 tweakKey;
     }
 
     /**
@@ -60,12 +68,14 @@ interface ISmartAccountRegistry {
     enum UTXOStatus {
         // the utxo is not known to the registry
         Unknown,
+        // the utxo is waiting to become collateral for the account
+        CollateralPending,
         // the utxo is collateral for the account
         CollateralActive,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
-        // the utxo has been withdrawn from the account
-        Withdrawn
+        // the utxo has been unbonded from the account
+        Unbonded
     }
 
     /**
@@ -92,7 +102,7 @@ interface ISmartAccountRegistry {
      * @param rawPayload the raw payload that includes bitcoin txid, vout, signatures required by the protocol
      * @param proof the set of signatures proving that this mint was attestend by Consortium
      */
-    function acceptBond(
+    function processBond(
         bytes calldata rawPayload,
         bytes calldata proof
     ) external;
