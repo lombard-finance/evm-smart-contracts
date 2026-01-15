@@ -313,7 +313,7 @@ contract SmartAccountsRegistry is
                 rawPayload
             );
 
-            accountInfo_.utxos.pop();
+            accountInfo_.utxos.pop(); // ToDO: Change logic to delete this UTXO later
 
             unchecked {
                 i++;
@@ -327,8 +327,11 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function withdraw(uint256[] calldata utxoIndexes_) external override {
-        _withdraw(msg.sender, utxoIndexes_);
+    function unbond(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
+    ) external override {
+        _unbond(msg.sender, utxoIndexes_, amount_);
     }
 
     /* getters */
@@ -419,7 +422,7 @@ contract SmartAccountsRegistry is
             }
         }
     }
-    
+
     /**
      * @inheritdoc ISmartAccountRegistry
      */
@@ -580,9 +583,10 @@ contract SmartAccountsRegistry is
         }
     }
 
-    function _withdraw(
+    function _unbond(
         address account_,
-        uint256[] calldata utxoIndexes_
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
     ) internal {
         // check that the indexes are sorted
         for (uint256 i = 1; i < utxoIndexes_.length; ) {
@@ -620,7 +624,7 @@ contract SmartAccountsRegistry is
             withdrawnAmount_ += utxo_.value;
 
             utxos_[utxoIndexes_[i]] = utxos_[utxos_.length - 1];
-            utxos_.pop();
+            utxos_.pop(); // ToDO: Change logic to delete this UTXO later
 
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 utxo_.txId,
@@ -641,13 +645,14 @@ contract SmartAccountsRegistry is
                 i--;
             }
         }
+        if (withdrawnAmount_ != amount_) {
+            revert WrongTotalUnbondAmount();
+        }
 
         // update expected balance
         accountInfo_.expectedBalance -= withdrawnAmount_;
 
-        // burn btc token
-        // TODO: with the current BTC.b implementation we either give this contract minter role
-        // or we handle such logic in the asset router
+        IBaseLBTC($.token).burn(account_, withdrawnAmount_);
 
         emit NewAccountBalance(account_, accountInfo_.expectedBalance);
     }

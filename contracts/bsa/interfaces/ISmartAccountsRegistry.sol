@@ -13,6 +13,7 @@ interface ISmartAccountRegistry {
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
+    error WrongTotalUnbondAmount();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -121,11 +122,12 @@ interface ISmartAccountRegistry {
     function rebalance(address account_) external;
 
     /**
-     * Withdraws the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unbonds the specified utxos from the account so that they can be removed from the BTC vault.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
+     * @param amount_ the total amount of BTC caler is willingn to unbond
      */
-    function withdraw(uint256[] calldata utxoIndexes_) external;
+    function unbond(uint256[] calldata utxoIndexes_, uint256 amount_) external;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
