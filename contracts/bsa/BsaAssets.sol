@@ -40,7 +40,7 @@ library BsaAssets {
         DEPOSITED_MSG_LEN_WO_SIG + SIG_SECTION_LENGTH + 2 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
-        bytes32(uint256(0x007b5fe22b5446f7c62ea27b8bd71cef94e03f3df2)); // ToDO: put correct address here
+        bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a)); // ToDO: put correct address here
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
     function decodeDepositedMsg(
