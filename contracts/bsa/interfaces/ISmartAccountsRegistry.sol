@@ -62,6 +62,11 @@ interface ISmartAccountRegistry {
         bytes32 tweakKey;
     }
 
+    struct UTXOWithStatus {
+        UTXO utxo;
+        UTXOStatus status;
+    }
+
     /**
      * The status of a utxo in the registry.
      */
@@ -180,4 +185,36 @@ interface ISmartAccountRegistry {
         bytes32 txId,
         uint32 vout
     ) external view returns (UTXOStatus status);
+
+    /**
+     * Returns the details of pending of a utxo.
+     *
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return utxo the utxo details
+     */
+    function getPendingUTXODetails(
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (UTXOWithStatus memory utxo);
+
+    /**
+     * Returns the list of all user's utxo.
+     *
+     * @param account the account owning UTXO
+     * @return utxos the list of utxo
+     */
+    function getUTXOsForAccount(
+        address account
+    ) external view returns (UTXOWithStatus[] memory utxos);
+
+    /**
+     * Returns the tweak.
+     *
+     * @param key the tweak key
+     * @return tweak the tweak
+     */
+    function getTweakByKey(
+        bytes32 key
+    ) external view returns (bytes memory tweak);
 }

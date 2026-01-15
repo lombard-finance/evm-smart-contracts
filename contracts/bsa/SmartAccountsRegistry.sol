@@ -298,6 +298,21 @@ contract SmartAccountsRegistry is
             accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
                 accountInfo_.utxos.length - 1
             ];
+
+            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+                spentUtxo.txId,
+                spentUtxo.vout,
+                account_,
+                uint8(UTXOStatus.SpentOnRebalance)
+            );
+
+            $.mailbox.send(
+                $.ledgerChainId,
+                BsaAssets.BSA_MODULE_ADDRESS,
+                BsaAssets.LEDGER_CALLER,
+                rawPayload
+            );
+
             accountInfo_.utxos.pop();
 
             unchecked {
@@ -366,6 +381,52 @@ contract SmartAccountsRegistry is
             _getSmartAccountsRegistryStorage().utxoStatus[
                 _utxoIdentifier(txId_, vout_)
             ];
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getPendingUTXODetails(
+        bytes32 txId_,
+        uint32 vout_
+    ) external view override returns (UTXOWithStatus memory) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
+        return
+            UTXOWithStatus(
+                $.pendingUtxos[utxoIndentifier].utxo,
+                $.utxoStatus[utxoIndentifier]
+            );
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getUTXOsForAccount(
+        address account_
+    ) external view returns (UTXOWithStatus[] memory utxos) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        uint256 len = $.accountInfo[account_].utxos.length;
+        utxos = new UTXOWithStatus[](len);
+        for (uint256 i; i < len; ) {
+            UTXO memory utxo = $.accountInfo[account_].utxos[i];
+            bytes32 utxoIndentifier = _utxoIdentifier(utxo.txId, utxo.vout);
+            utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoIndentifier]);
+            unchecked {
+                i++;
+            }
+        }
+    }
+    
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getTweakByKey(
+        bytes32 key_
+    ) external view returns (bytes memory tweak) {
+        return _getSmartAccountsRegistryStorage().tweaks[key_];
     }
 
     /* internal functions */
@@ -499,11 +560,11 @@ contract SmartAccountsRegistry is
         );
     }
 
-    function _reject(address account_, UTXO[] memory utxos_) internal {
+    function _reject(address account_, UTXO[] calldata utxos_) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         for (uint256 i = 0; i < utxos_.length; ) {
-            UTXO memory utxo_ = utxos_[i];
+            UTXO calldata utxo_ = utxos_[i];
             bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
             if ($.utxoStatus[utxoIdentifier_] > UTXOStatus.CollateralPending) {
                 revert UTXOAlreadyUsed();
@@ -561,6 +622,20 @@ contract SmartAccountsRegistry is
             utxos_[utxoIndexes_[i]] = utxos_[utxos_.length - 1];
             utxos_.pop();
 
+            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+                utxo_.txId,
+                utxo_.vout,
+                account_,
+                uint8(UTXOStatus.Unbonded)
+            );
+
+            $.mailbox.send(
+                $.ledgerChainId,
+                BsaAssets.BSA_MODULE_ADDRESS,
+                BsaAssets.LEDGER_CALLER,
+                rawPayload
+            );
+
             emit Withdrawn(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
                 i--;
@@ -598,7 +673,7 @@ contract SmartAccountsRegistry is
                 txId_,
                 vout_,
                 dstAddress_,
-                0
+                uint8(UTXOStatus.Unknown)
             );
 
             $.mailbox.send(
