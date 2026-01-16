@@ -247,7 +247,7 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function reject(UTXO[] calldata utxos_) external override {
+    function reject(UTXOshort[] calldata utxos_) external override {
         _reject(msg.sender, utxos_);
     }
 
@@ -302,7 +302,6 @@ contract SmartAccountsRegistry is
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 spentUtxo.txId,
                 spentUtxo.vout,
-                account_,
                 uint8(UTXOStatus.SpentOnRebalance)
             );
 
@@ -563,11 +562,11 @@ contract SmartAccountsRegistry is
         );
     }
 
-    function _reject(address account_, UTXO[] calldata utxos_) internal {
+    function _reject(address account_, UTXOshort[] calldata utxos_) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         for (uint256 i = 0; i < utxos_.length; ) {
-            UTXO calldata utxo_ = utxos_[i];
+            UTXOshort calldata utxo_ = utxos_[i];
             bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
             if ($.utxoStatus[utxoIdentifier_] > UTXOStatus.CollateralPending) {
                 revert UTXOAlreadyUsed();
@@ -579,7 +578,7 @@ contract SmartAccountsRegistry is
             unchecked {
                 i++;
             }
-            emit DepositRejected(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit DepositRejected(account_, utxo_.txId, utxo_.vout);
         }
     }
 
@@ -629,7 +628,6 @@ contract SmartAccountsRegistry is
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 utxo_.txId,
                 utxo_.vout,
-                account_,
                 uint8(UTXOStatus.Unbonded)
             );
 
@@ -677,7 +675,6 @@ contract SmartAccountsRegistry is
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 txId_,
                 vout_,
-                dstAddress_,
                 uint8(UTXOStatus.Unknown)
             );
 

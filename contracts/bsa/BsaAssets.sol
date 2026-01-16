@@ -37,9 +37,9 @@ library BsaAssets {
     // bytes4(keccak256("BondConfirmed(bytes32,uint32)"))
     //                                   txid   vout
     bytes4 internal constant BOND_CONFIRMED_MSG_SELECTOR = 0x814b223f;
-    // bytes4(keccak256("BondDiscarded(bytes32,uint32,bytes32,uint8)"))
-    //                                   txid   vout  dstAddr status
-    bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0xc9e9845e;
+    // bytes4(keccak256("BondDiscarded(bytes32,uint32,uint8)"))
+    //                                   txid   vout  status
+    bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0x720ddbef;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -115,8 +115,7 @@ library BsaAssets {
         bytes memory sig4 = new bytes(SIG_SIZE);
         bytes memory sig5 = new bytes(SIG_SIZE);
         assembly {
-            let offset := mload(add(rawPayload, 0xc4)) // bytes 133..164
-            let src := add(rawPayload, offset)
+            let src := add(sigArray, 0x20)
             let end := add(src, SIG_SIZE)
             let dst := sig1
             for {} lt(src, end) {} {
@@ -192,22 +191,17 @@ library BsaAssets {
 
     function encodeDepositDiscarded(
         bytes32 txId,
-        uint256 vout,
-        address dstAddress,
+        uint32 vout,
         uint8 status
     ) internal pure returns (bytes memory) {
         if (txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
-        }
-        if (dstAddress == address(0)) {
-            revert BsaAssets_ZeroAddress();
         }
         return
             abi.encodeWithSelector(
                 BOND_DISCARDED_MSG_SELECTOR,
                 txId,
                 vout,
-                dstAddress,
                 status
             );
     }

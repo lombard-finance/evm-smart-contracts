@@ -52,8 +52,7 @@ interface ISmartAccountRegistry {
     event DepositRejected(
         address indexed account,
         bytes32 indexed txId,
-        uint32 indexed vout,
-        uint256 value
+        uint32 indexed vout
     );
 
     struct UTXO {
@@ -61,6 +60,11 @@ interface ISmartAccountRegistry {
         bytes32 txId;
         uint32 vout;
         bytes32 tweakKey;
+    }
+
+    struct UTXOshort {
+        bytes32 txId;
+        uint32 vout;
     }
 
     struct UTXOWithStatus {
@@ -135,7 +139,7 @@ interface ISmartAccountRegistry {
      *
      * @param utxos_ the utxos to reject
      */
-    function reject(UTXO[] calldata utxos_) external;
+    function reject(UTXOshort[] calldata utxos_) external;
 
     /**
      * Sets the rebalance strategy for an account.
