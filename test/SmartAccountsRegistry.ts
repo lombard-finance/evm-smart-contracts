@@ -230,12 +230,16 @@ describe('SmartAccountsRegistry', function () {
             signature5
           );
         await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+        let status = await sar.getUTXOStatus(txId, vout);
+        expect(status).to.be.equal(1); // CollateralPending
 
         const txDC = await sar.connect(sender).processBond(payloadDC, proofDC);
         await expect(txDC).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(txDC).to.changeTokenBalance(nativeLbtc, recipient, amount);
         const totalSupplyAfter = await nativeLbtc.totalSupply();
         expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+        status = await sar.getUTXOStatus(txId, vout);
+        expect(status).to.be.equal(2); // CollateralActive
       });
     });
 
@@ -378,71 +382,76 @@ describe('SmartAccountsRegistry', function () {
   });
 
   describe('Rebalancing', function () {
-    // describe('Rebalance in case Morpho balance is less than expected', function () {
-    //   const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-    //   const vout = 0;
-    //   const amount = 12345;
-    //   const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-    //   const vout1 = 0;
-    //   const amount1 = 12325;
+    describe('Rebalance in case Morpho balance is less than expected', function () {
+      const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+      const vout = 0;
+      const amount = 12345;
+      const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+      const vout1 = 0;
+      const amount1 = 12325;
 
-    //   before(async function () {
-    //     await snapshot.restore();
-    //     const body =
-    //       '0xee0e288c76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e0000000000000000000000000000000000000000000000000000000000000000b54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b96160000000000000000000000002a022c1b66b03798d47cfc5527b57009dae33688000000000000000000000000000000000000000000000000000000000000303900000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000140a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-    //     const payload = getGMPPayload(
-    //       LEDGER_MAILBOX,
-    //       LEDGER_CHAIN_ID,
-    //       CHAIN_ID,
-    //       Number(randomBigInt(8)),
-    //       BSA_MODULE_ADDRESS,
-    //       sarBytes,
-    //       sarBytes,
-    //       body
-    //     );
-    //     const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+      before(async function () {
+        await snapshot.restore();
+        const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+        const vout = 0;
+        const amount = 12345;
+        const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
+        const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
+        const tweakPart2 =
+          '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+        const signatures =
+          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
 
-    //     const sender = signer1;
-    //     // @ts-ignore
-    //     await sar.connect(sender).acceptBond(payload, proof);
-    //     const body1 =
-    //       '0xee0e288c77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a0000000000000000000000000000000000000000000000000000000000000000b54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b96160000000000000000000000002a022c1b66b03798d47cfc5527b57009dae33688000000000000000000000000000000000000000000000000000000000000302500000000000000000000000000000000000000000000000000000000000000c00000000000000000000000000000000000000000000000000000000000000140a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-    //     const payload1 = getGMPPayload(
-    //       LEDGER_MAILBOX,
-    //       LEDGER_CHAIN_ID,
-    //       CHAIN_ID,
-    //       Number(randomBigInt(8)),
-    //       BSA_MODULE_ADDRESS,
-    //       sarBytes,
-    //       sarBytes,
-    //       body1
-    //     );
-    //     const { proof: proof1 } = await signPayload([notary1, notary2], [true, true], payload1);
+        await deliverUtxoData(
+          sar,
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId1,
+          vout1,
+          amount1,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+      });
 
-    //     // @ts-ignore
-    //     await sar.connect(sender).acceptBond(payload1, proof1);
-    //   });
+      it(`reject if rebalancing is not required`, async function () {
+        const sender = signer1;
+        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      });
 
-    //   it(`reject if rebalancing is not required`, async function () {
-    //     const sender = signer1;
-    //     await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
-    //   });
+      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
 
-    //   it(`mark 1 UTXO as spent by rebalancing`, async function () {
-    //     await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+        const sender = signer1;
+        const tx = await sar.connect(sender).rebalance(recipient);
 
-    //     const sender = signer1;
-    //     const tx = await sar.connect(sender).rebalance(recipient);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId, vout, amount);
 
-    //     await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId, vout, amount);
+        const status = await sar.getUTXOStatus(txId, vout);
+        expect(status).to.be.equal(3); // SpentOnRebalance
 
-    //     const status = await sar.getUTXOStatus(txId, vout);
-    //     expect(status).to.be.equal(2); // SpentOnRebalance
-
-    //     const status1 = await sar.getUTXOStatus(txId1, vout1);
-    //     expect(status1).to.be.equal(1); // CollateralActive
-    //   });
-    // });
+        const status1 = await sar.getUTXOStatus(txId1, vout1);
+        expect(status1).to.be.equal(2); // CollateralActive
+      });
+    });
   });
 });
 
