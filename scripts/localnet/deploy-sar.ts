@@ -9,7 +9,6 @@ import { Consortium, Mailbox, NativeLBTC } from '../../typechain-types';
  *
  * Usage:
  *   npx hardhat deploy-sar --network localhost
- *   npx hardhat deploy-sar --initial-valset 0x... --network localhost
  */
 
 const LEDGER_CHAIN_ID = '0x0324069f98b643cca26a28699129fe5b82b9b8c87caddc1b4eabe3916eb86902';
@@ -66,10 +65,7 @@ async function deploy<T extends BaseContract>(
 }
 
 task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hardhat network')
-  .addOptionalParam('initialValset', 'Initial validator set payload (hex)')
   .setAction(async (taskArgs, hre) => {
-    const { initialValset } = taskArgs;
-
     // Derive role accounts from Hardhat default mnemonic
     const signers = await hre.ethers.getSigners();
     const accounts: Accounts = {
@@ -98,15 +94,6 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     // 1. Consortium
     const consortium = await deployProxy<Consortium>('Consortium', [accounts.owner.address], hre);
     addresses.consortium = await consortium.getAddress();
-
-    // Set initial validator set if provided
-    if (initialValset) {
-      console.log('Setting initial validator set...');
-      await consortium.connect(accounts.owner).setInitialValidatorSet(initialValset);
-      console.log('  Validator set configured');
-    } else {
-      console.log('  Skipping setInitialValidatorSet (no payload provided)');
-    }
 
     // 2. NativeLBTC
     const nativeLBTC = await deployProxy<NativeLBTC>('NativeLBTC', [
