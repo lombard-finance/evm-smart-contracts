@@ -295,16 +295,12 @@ contract SmartAccountsRegistry is
                 spentUtxo.vout,
                 spentUtxo.value
             );
-            accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
-                accountInfo_.utxos.length - 1
-            ];
 
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 spentUtxo.txId,
                 spentUtxo.vout,
                 uint8(UTXOStatus.SpentOnRebalance)
             );
-
             $.mailbox.send(
                 $.ledgerChainId,
                 BsaAssets.BSA_MODULE_ADDRESS,
@@ -312,6 +308,9 @@ contract SmartAccountsRegistry is
                 rawPayload
             );
 
+            accountInfo_.utxos[spentUtxos_[i]] = accountInfo_.utxos[
+                accountInfo_.utxos.length - 1
+            ];
             accountInfo_.utxos.pop(); // ToDO: Change logic to delete this UTXO later
 
             unchecked {
