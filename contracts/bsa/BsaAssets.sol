@@ -56,7 +56,7 @@ library BsaAssets {
         4 + 2 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
-        bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a)); // ToDO: put correct address here
+        bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
     function decodeDepositPendingMsg(
