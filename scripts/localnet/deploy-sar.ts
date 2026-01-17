@@ -6,12 +6,13 @@ import { Consortium, Mailbox, NativeLBTC } from '../../typechain-types';
 
 /**
  * Local Hardhat deployment task for SmartAccountsRegistry and dependencies.
+ * This script is a part of Localnet environment preparation suite for e2e testing.
  *
  * Usage:
  *   npx hardhat deploy-sar --network localhost
  */
 
-const LEDGER_CHAIN_ID = '0x0324069f98b643cca26a28699129fe5b82b9b8c87caddc1b4eabe3916eb86902';
+const LEDGER_CHAIN_ID = '0x0324069f98b643cca26a28699129fe5b82b9b8c87caddc1b4eabe3916eb86902'; // localnet-1
 const LEDGER_MAILBOX = '0x000000000000000000000000cc0bbbee7c9dd4f3f30e01c7f1fcbeb839f30c47';
 
 // Role accounts derived from Hardhat default mnemonic
@@ -149,8 +150,13 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     // Save to file
     const fs = await import('fs');
-    fs.writeFileSync('deployments-local.json', JSON.stringify(addresses, null, 2));
-    console.log('\nAddresses saved to deployments-local.json');
+    const path = await import('path');
+    const deploymentsDir = path.join(process.cwd(), 'localnet');
+    if (!fs.existsSync(deploymentsDir)) {
+      fs.mkdirSync(deploymentsDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(deploymentsDir, 'addresses.json'), JSON.stringify(addresses, null, 2));
+    console.log('\nAddresses saved to localnet/addresses.json');
 
     return addresses;
   });
