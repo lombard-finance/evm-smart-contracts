@@ -232,7 +232,7 @@ contract SmartAccountsRegistry is
         }
         if (selector == BsaAssets.BOND_PENDING_MSG_SELECTOR) {
             BsaAssets.BondPendingMsg memory decodedMsg = BsaAssets
-                .decodeDepositPendingMsg(rawPayload);
+                .decodeBondPendingMsg(rawPayload);
             _verifyAndStoreBondData($, payload.msgNonce, decodedMsg);
         } else if (selector == BsaAssets.BOND_CONFIRMED_MSG_SELECTOR) {
             BsaAssets.BondConfirmedMsg memory decodedMsg = BsaAssets

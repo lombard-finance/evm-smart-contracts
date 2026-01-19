@@ -59,7 +59,7 @@ library BsaAssets {
         bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
-    function decodeDepositPendingMsg(
+    function decodeBondPendingMsg(
         bytes memory rawPayload
     ) internal pure returns (BondPendingMsg memory bondPendingMsg) {
         if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
