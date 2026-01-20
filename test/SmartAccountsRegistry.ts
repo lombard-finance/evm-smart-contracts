@@ -146,7 +146,7 @@ describe('SmartAccountsRegistry', function () {
     snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
 
     // Temp
-    const selectorStr = 'BondPending(bytes32,uint32,uint256,bytes,bytes)';
+    const selectorStr = 'bsa_DepositPending(bytes,uint32,bytes32)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)}`);
   });
@@ -164,11 +164,8 @@ describe('SmartAccountsRegistry', function () {
         const amount = 12345;
         const dstAddress = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
         const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-        const tweakPart2 =
+        const tweak =
           '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-        const completeTweak =
-          ethers.AbiCoder.defaultAbiCoder().encode(['address', 'bytes32'], [dstAddress, pubKey]) +
-          tweakPart2.replace('0x', '');
         const signature1 =
           '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
         const signature2 =
@@ -186,7 +183,7 @@ describe('SmartAccountsRegistry', function () {
           signature3.substring(2) +
           signature4.substring(2) +
           signature5.substring(2);
-        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweakPart2, signatures);
+        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
         let nonce = Number(randomBigInt(8));
         const payloadDP = getGMPPayload(
           LEDGER_MAILBOX,
@@ -217,18 +214,7 @@ describe('SmartAccountsRegistry', function () {
         const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
         await expect(txDP)
           .to.emit(sar, 'BondPending')
-          .withArgs(
-            dstAddress,
-            txId,
-            vout,
-            amount,
-            completeTweak,
-            signature1,
-            signature2,
-            signature3,
-            signature4,
-            signature5
-          );
+          .withArgs(dstAddress, txId, vout, amount, tweak, signature1, signature2, signature3, signature4, signature5);
         await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
         let status = await sar.getUTXOStatus(txId, vout);
         expect(status).to.be.equal(1); // CollateralPending
@@ -559,11 +545,9 @@ function buildBondPendingPayload(
   tweak: string,
   signatures: string
 ): string {
-  tweak =
-    ethers.AbiCoder.defaultAbiCoder().encode(['address', 'bytes32'], [dstAddress, pubKey]) + tweak.replace('0x', '');
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-    ['bytes32', 'uint32', 'uint256', 'bytes', 'bytes'],
-    [txid, vout, amount, tweak, signatures]
+    ['bytes32', 'uint32', 'uint256', 'address', 'bytes', 'bytes'],
+    [txid, vout, amount, dstAddress, tweak, signatures]
   );
   return BSA_BOND_PENDING_SELECTOR + encoded.substring(2);
 }

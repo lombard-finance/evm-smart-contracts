@@ -84,25 +84,23 @@ library BsaAssets {
             );
         }
 
+        bytes32 rawDstAddress;
         (
             bondPendingMsg.txId,
             bondPendingMsg.vout,
             bondPendingMsg.amount,
+            rawDstAddress,
             tweakArray,
             sigArray
         ) = abi.decode(
             rawPayloadShifted,
-            (bytes32, uint32, uint256, bytes, bytes)
+            (bytes32, uint32, uint256, bytes32, bytes, bytes)
         );
         if (bondPendingMsg.amount == 0) {
             revert BsaAssets_ZeroAmount();
         }
         if (bondPendingMsg.txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
-        }
-        bytes32 rawDstAddress;
-        assembly {
-            rawDstAddress := mload(add(tweakArray, 0x20))
         }
         bondPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
         if (bondPendingMsg.dstAddress == address(0)) {
