@@ -490,7 +490,7 @@ contract SmartAccountsRegistry is
         // we use a single bytes32 to identify the utxo by shifting the txId to the left and adding the vout
         bytes32 utxoIdentifier_ = _utxoIdentifier(bondMsg.txId, bondMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
-            revert UTXOAlreadyKnown();
+            revert UTXOAlreadyUsed();
         }
 
         if (
@@ -513,7 +513,12 @@ contract SmartAccountsRegistry is
             bondMsg.txId,
             bondMsg.vout,
             bondMsg.tweakKey,
-            bondMsg.dstAddress
+            bondMsg.dstAddress,
+            bondMsg.depositorUnboundChallengeSig,
+            bondMsg.depositorRebalanceSig,
+            bondMsg.operatorUnboundChallengeResolutionSig,
+            bondMsg.oparatorRebalanceChallengeResolutionSig,
+            bondMsg.operatorUnboundSig
         );
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
@@ -521,13 +526,7 @@ contract SmartAccountsRegistry is
             bondMsg.dstAddress,
             bondMsg.txId,
             bondMsg.vout,
-            bondMsg.amount,
-            bondMsg.tweak,
-            bondMsg.depositorUnboundChallengeSig,
-            bondMsg.depositorRebalanceSig,
-            bondMsg.operatorUnboundChallengeResolutionSig,
-            bondMsg.oparatorRebalanceChallengeResolutionSig,
-            bondMsg.operatorUnboundSig
+            bondMsg.amount
         );
         return;
     }

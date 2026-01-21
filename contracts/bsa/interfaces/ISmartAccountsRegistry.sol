@@ -9,7 +9,6 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
-    error UTXOAlreadyKnown();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
@@ -34,13 +33,7 @@ interface ISmartAccountRegistry {
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value,
-        bytes tweak,
-        bytes depositorUnbondChallengeSig,
-        bytes depositorRebalanceSig,
-        bytes operatorUnbondChallengeResolutionSig,
-        bytes oparatorRebalanceChallengeResolutionSig,
-        bytes operatorUnboundSig
+        uint256 value
     );
     event BondActivated(
         address indexed account,
@@ -61,6 +54,11 @@ interface ISmartAccountRegistry {
         uint32 vout;
         bytes32 tweakKey;
         address dstAddress;
+        bytes depositorUnbondChallengeSig;
+        bytes depositorRebalanceSig;
+        bytes operatorUnbondChallengeResolutionSig;
+        bytes oparatorRebalanceChallengeResolutionSig;
+        bytes operatorUnboundSig;
     }
 
     struct UTXOshort {
