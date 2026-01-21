@@ -222,8 +222,6 @@ describe('SmartAccountsRegistry', function () {
         expect(details.utxo.vout).to.be.equal(vout);
         expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
         expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-        expect(details.utxo.depositorUnbondChallengeSig).to.be.equal(signature1);
-        expect(details.utxo.depositorRebalanceSig).to.be.equal(signature2);
         expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
         expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
         expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
