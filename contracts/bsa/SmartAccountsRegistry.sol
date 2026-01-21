@@ -27,7 +27,7 @@ contract SmartAccountsRegistry is
     error ZeroValue();
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
-    error UnknownUtxo();
+    error WrongUtxoStatus();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -36,10 +36,6 @@ contract SmartAccountsRegistry is
         uint256 expectedBalance;
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
-    }
-
-    struct PendingUtxoDest {
-        address dstAddress;
     }
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
@@ -57,7 +53,6 @@ contract SmartAccountsRegistry is
         IDeFiProtocolAdapter[] defiProtocols;
         bytes32 ledgerChainId;
         mapping(bytes32 => bytes) tweaks;
-        mapping(bytes32 => PendingUtxoDest) pendingUtxos;
         mapping(bytes32 => UTXO) utxos;
     }
 
@@ -517,9 +512,9 @@ contract SmartAccountsRegistry is
             bondMsg.amount,
             bondMsg.txId,
             bondMsg.vout,
-            bondMsg.tweakKey
+            bondMsg.tweakKey,
+            bondMsg.dstAddress
         );
-        $.pendingUtxos[utxoIdentifier_] = PendingUtxoDest(bondMsg.dstAddress);
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
         emit BondPending(
@@ -542,14 +537,13 @@ contract SmartAccountsRegistry is
         BsaAssets.BondConfirmedMsg memory bondMsg
     ) internal {
         bytes32 utxoIdentifier_ = _utxoIdentifier(bondMsg.txId, bondMsg.vout);
-        PendingUtxoDest memory putxo = $.pendingUtxos[utxoIdentifier_];
-        if (putxo.dstAddress == address(0)) {
-            revert UnknownUtxo();
+        if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.CollateralPending) {
+            revert WrongUtxoStatus();
         }
-        delete $.pendingUtxos[utxoIdentifier_];
+        UTXO storage utxo = $.utxos[utxoIdentifier_];
         if (
             _checkAndNotifyIfRejected(
-                putxo.dstAddress,
+                utxo.dstAddress,
                 utxoIdentifier_,
                 bondMsg.txId,
                 bondMsg.vout,
@@ -559,15 +553,14 @@ contract SmartAccountsRegistry is
             return;
         }
 
-        AccountInfo storage accountInfo_ = $.accountInfo[putxo.dstAddress];
-        UTXO storage utxo = $.utxos[utxoIdentifier_];
+        AccountInfo storage accountInfo_ = $.accountInfo[utxo.dstAddress];
 
         accountInfo_.utxoIds.push(utxoIdentifier_);
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralActive;
         accountInfo_.expectedBalance += utxo.value;
-        IBaseLBTC($.token).mint(putxo.dstAddress, utxo.value);
+        IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
 
-        emit BondActivated(putxo.dstAddress, utxo.txId, utxo.vout, utxo.value);
+        emit BondActivated(utxo.dstAddress, utxo.txId, utxo.vout, utxo.value);
     }
 
     function _reject(address account_, UTXOshort[] calldata utxos_) internal {

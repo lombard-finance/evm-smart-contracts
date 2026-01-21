@@ -60,6 +60,7 @@ interface ISmartAccountRegistry {
         bytes32 txId;
         uint32 vout;
         bytes32 tweakKey;
+        address dstAddress;
     }
 
     struct UTXOshort {
