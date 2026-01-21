@@ -9,9 +9,11 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
+    error UTXOAlreadyKnown();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
+    error WrongTotalUnbondAmount();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -28,30 +30,47 @@ interface ISmartAccountRegistry {
         uint32 indexed vout,
         uint256 value
     );
-    event BondAccepted(
+    event BondPending(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value,
-        bytes32 pubKey,
-        bytes depositorUnboundChallengeSig,
+        bytes tweak,
+        bytes depositorUnbondChallengeSig,
         bytes depositorRebalanceSig,
-        bytes operatorUnboundChallengeResolutionSig,
+        bytes operatorUnbondChallengeResolutionSig,
         bytes oparatorRebalanceChallengeResolutionSig,
         bytes operatorUnboundSig
     );
-
-    event DepositRejected(
+    event BondActivated(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value
     );
 
+    event DepositRejected(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout
+    );
+
     struct UTXO {
         uint256 value;
         bytes32 txId;
         uint32 vout;
+        bytes32 tweakKey;
+        address dstAddress;
+    }
+
+    struct UTXOshort {
+        bytes32 txId;
+        uint32 vout;
+    }
+
+    struct UTXOWithStatus {
+        UTXO utxo;
+        UTXOStatus status;
     }
 
     /**
@@ -60,12 +79,14 @@ interface ISmartAccountRegistry {
     enum UTXOStatus {
         // the utxo is not known to the registry
         Unknown,
+        // the utxo is waiting to become collateral for the account
+        CollateralPending,
         // the utxo is collateral for the account
         CollateralActive,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
-        // the utxo has been withdrawn from the account
-        Withdrawn
+        // the utxo has been unbonded from the account
+        Unbonded
     }
 
     /**
@@ -92,7 +113,7 @@ interface ISmartAccountRegistry {
      * @param rawPayload the raw payload that includes bitcoin txid, vout, signatures required by the protocol
      * @param proof the set of signatures proving that this mint was attestend by Consortium
      */
-    function acceptBond(
+    function processBond(
         bytes calldata rawPayload,
         bytes calldata proof
     ) external;
@@ -106,11 +127,12 @@ interface ISmartAccountRegistry {
     function rebalance(address account_) external;
 
     /**
-     * Withdraws the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unbonds the specified utxos from the account so that they can be removed from the BTC vault.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
+     * @param amount_ the total amount of BTC caler is willingn to unbond
      */
-    function withdraw(uint256[] calldata utxoIndexes_) external;
+    function unbond(uint256[] calldata utxoIndexes_, uint256 amount_) external;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
@@ -118,7 +140,7 @@ interface ISmartAccountRegistry {
      *
      * @param utxos_ the utxos to reject
      */
-    function reject(UTXO[] calldata utxos_) external;
+    function reject(UTXOshort[] calldata utxos_) external;
 
     /**
      * Sets the rebalance strategy for an account.
@@ -170,4 +192,36 @@ interface ISmartAccountRegistry {
         bytes32 txId,
         uint32 vout
     ) external view returns (UTXOStatus status);
+
+    /**
+     * Returns the details of pending of a utxo.
+     *
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return utxo the utxo details
+     */
+    function getUTXODetails(
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (UTXOWithStatus memory utxo);
+
+    /**
+     * Returns the list of all user's utxo.
+     *
+     * @param account the account owning UTXO
+     * @return utxos the list of utxo
+     */
+    function getUTXOsForAccount(
+        address account
+    ) external view returns (UTXOWithStatus[] memory utxos);
+
+    /**
+     * Returns the tweak.
+     *
+     * @param key the tweak key
+     * @return tweak the tweak
+     */
+    function getTweakByKey(
+        bytes32 key
+    ) external view returns (bytes memory tweak);
 }
