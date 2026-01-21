@@ -19,9 +19,6 @@ const LEDGER_MAILBOX = '0x000000000000000000000000cc0bbbee7c9dd4f3f30e01c7f1fcbe
 interface Accounts {
   owner: HardhatEthersSigner;
   treasury: HardhatEthersSigner;
-  minter: HardhatEthersSigner;
-  claimer: HardhatEthersSigner;
-  operator: HardhatEthersSigner;
   pauser: HardhatEthersSigner;
   signer: HardhatEthersSigner;
 }
@@ -72,19 +69,13 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     const accounts: Accounts = {
       owner: signers[0],
       treasury: signers[1],
-      minter: signers[2],
-      claimer: signers[3],
-      operator: signers[4],
-      pauser: signers[5],
-      signer: signers[6]
+      pauser: signers[2],
+      signer: signers[3]
     };
 
     console.log('\n=== Role Accounts ===');
     console.log(`Owner:    ${accounts.owner.address}`);
     console.log(`Treasury: ${accounts.treasury.address}`);
-    console.log(`Minter:   ${accounts.minter.address}`);
-    console.log(`Claimer:  ${accounts.claimer.address}`);
-    console.log(`Operator: ${accounts.operator.address}`);
     console.log(`Pauser:   ${accounts.pauser.address}`);
     console.log(`Signer:   ${accounts.signer.address}`);
 
