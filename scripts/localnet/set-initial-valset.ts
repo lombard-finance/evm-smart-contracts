@@ -15,13 +15,14 @@ task('set-initial-valset', 'Sets initial validator set on Consortium')
     const { payload } = taskArgs;
 
     // Read deployed addresses
-    if (!fs.existsSync('deployments-local.json')) {
-      throw new Error('deployments-local.json not found. Run deploy-sar first.');
+    const addressesPath = 'localnet/addresses.json';
+    if (!fs.existsSync(addressesPath)) {
+      throw new Error(`${addressesPath} not found. Run deploy-sar first.`);
     }
-    const addresses = JSON.parse(fs.readFileSync('deployments-local.json', 'utf8'));
+    const addresses = JSON.parse(fs.readFileSync(addressesPath, 'utf8'));
 
     if (!addresses.consortium) {
-      throw new Error('consortium address not found in deployments-local.json');
+      throw new Error(`consortium address not found in ${addressesPath}`);
     }
 
     // Get owner (signers[0])
