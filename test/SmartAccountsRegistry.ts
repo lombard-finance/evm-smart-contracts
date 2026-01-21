@@ -146,9 +146,9 @@ describe('SmartAccountsRegistry', function () {
     snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
 
     // Temp
-    const selectorStr = 'bsa_DepositPending(bytes,uint32,bytes32)';
+    const selectorStr = 'RoleGranted(bytes32,address,address)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
-    console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)}`);
+    console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
   });
 
   describe('Minting', function () {
@@ -212,12 +212,24 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         // @ts-ignore
         const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
-        await expect(txDP)
-          .to.emit(sar, 'BondPending')
-          .withArgs(dstAddress, txId, vout, amount, tweak, signature1, signature2, signature3, signature4, signature5);
+        await expect(txDP).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
         await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
         let status = await sar.getUTXOStatus(txId, vout);
         expect(status).to.be.equal(1); // CollateralPending
+        const details = await sar.getUTXODetails(txId, vout);
+        expect(details.status).to.be.equal(1); // CollateralPending
+        expect(details.utxo.txId).to.be.equal(txId);
+        expect(details.utxo.vout).to.be.equal(vout);
+        expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+        expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+        expect(details.utxo.depositorUnbondChallengeSig).to.be.equal(signature1);
+        expect(details.utxo.depositorRebalanceSig).to.be.equal(signature2);
+        expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
+        expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
+        expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
+
+        const twk = await sar.getTweakByKey(details.utxo.tweakKey);
+        expect(twk).to.be.equal(tweak);
 
         const txDC = await sar.connect(sender).processBond(payloadDC, proofDC);
         await expect(txDC).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
