@@ -54,8 +54,6 @@ interface ISmartAccountRegistry {
         uint32 vout;
         bytes32 tweakKey;
         address dstAddress;
-        bytes depositorUnbondChallengeSig;
-        bytes depositorRebalanceSig;
         bytes operatorUnbondChallengeResolutionSig;
         bytes oparatorRebalanceChallengeResolutionSig;
         bytes operatorUnboundSig;

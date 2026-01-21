@@ -514,8 +514,6 @@ contract SmartAccountsRegistry is
             bondMsg.vout,
             bondMsg.tweakKey,
             bondMsg.dstAddress,
-            bondMsg.depositorUnboundChallengeSig,
-            bondMsg.depositorRebalanceSig,
             bondMsg.operatorUnboundChallengeResolutionSig,
             bondMsg.oparatorRebalanceChallengeResolutionSig,
             bondMsg.operatorUnboundSig
