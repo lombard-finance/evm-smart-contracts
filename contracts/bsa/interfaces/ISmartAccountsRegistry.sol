@@ -199,7 +199,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      */
-    function getPendingUTXODetails(
+    function getUTXODetails(
         bytes32 txId,
         uint32 vout
     ) external view returns (UTXOWithStatus memory utxo);
