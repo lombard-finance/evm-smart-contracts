@@ -122,7 +122,11 @@ describe('SmartAccountsRegistry', function () {
     ratioFeed.address = await ratioFeed.getAddress();
 
     // RebalanceStrategy
-    rebalanceStrategy = await deployContract<SimpleRebalanceStrategy & Addressable>('SimpleRebalanceStrategy', []);
+    rebalanceStrategy = await deployContract<SimpleRebalanceStrategy & Addressable>(
+      'SimpleRebalanceStrategy',
+      [],
+      false
+    );
     rebalanceStrategy.address = await rebalanceStrategy.getAddress();
 
     // SmartAccountsRegistry

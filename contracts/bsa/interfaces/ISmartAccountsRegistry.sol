@@ -48,6 +48,17 @@ interface ISmartAccountRegistry {
         uint32 indexed vout
     );
 
+    event ArbiterVersionSet(
+        bytes32 indexed key,
+        bytes pcr0,
+        uint256 expiration
+    );
+
+    event DefaultRebalanceStrategyChanged(
+        IRebalanceStrategy indexed oldVal,
+        IRebalanceStrategy indexed newVal
+    );
+
     struct UTXO {
         uint256 value;
         bytes32 txId;
@@ -67,6 +78,12 @@ interface ISmartAccountRegistry {
     struct UTXOWithStatus {
         UTXO utxo;
         UTXOStatus status;
+    }
+
+    struct ArbiterVersionValidity {
+        bytes pcr0; // Arbiter key
+        uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
+        bytes signature; // consortium signature
     }
 
     /**
@@ -220,4 +237,31 @@ interface ISmartAccountRegistry {
     function getTweakByKey(
         bytes32 key
     ) external view returns (bytes memory tweak);
+
+    /**
+     * Returns information about validitiof particular Arbiter version.
+     *
+     * @param pcr0_ the Arbiter version key
+     * @return validity the struct containing information about Arbiter version
+     */
+    function getArbiterVersionValidity(
+        bytes calldata pcr0_
+    ) external view returns (ArbiterVersionValidity memory validity);
+
+    /**
+     * Changes default rebalance strategy
+     *
+     * @param strategy the address of rebalance strategy implementation
+     */
+    function setDefaultRebalanceStrategy(IRebalanceStrategy strategy) external;
+
+    /**
+     * Returns default rebalance strategy currently set
+     *
+     * @return strategy the address of rebalance strategy
+     */
+    function getDefaultRebalanceStrategy()
+        external
+        view
+        returns (IRebalanceStrategy strategy);
 }

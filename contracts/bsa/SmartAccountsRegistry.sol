@@ -28,6 +28,7 @@ contract SmartAccountsRegistry is
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
+    error EmptyBytesArray();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -54,6 +55,8 @@ contract SmartAccountsRegistry is
         bytes32 ledgerChainId;
         mapping(bytes32 => bytes) tweaks;
         mapping(bytes32 => UTXO) utxos;
+        mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
+        IRebalanceStrategy[] rebalanceStrategies;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -147,7 +150,7 @@ contract SmartAccountsRegistry is
     /**
      * Change the address of the Mailbox contract.
      * Setting the address to 0 is not allowed.
-     * @param newVal The new address.
+     * @param newVal the new address.
      *
      * Emits a {MailboxChanged} event.
      */
@@ -164,7 +167,7 @@ contract SmartAccountsRegistry is
     /**
      * Change the address of the Mailbox contract.
      * Setting the address to 0 is not allowed.
-     * @param newVal The new address.
+     * @param newVal the new address.
      *
      * Emits a {MailboxChanged} event.
      */
@@ -192,6 +195,51 @@ contract SmartAccountsRegistry is
         _getSmartAccountsRegistryStorage()
             .accountInfo[msg.sender]
             .rebalanceStrategy = strategy_;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function setDefaultRebalanceStrategy(
+        IRebalanceStrategy strategy
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _setDefaultRebalanceStrategy(strategy);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getDefaultRebalanceStrategy()
+        external
+        view
+        returns (IRebalanceStrategy strategy)
+    {
+        return _getSmartAccountsRegistryStorage().defaultRebalanceStrategy;
+    }
+
+    /**
+     * Adds or updates information about Arbiter version.
+     * Empty pcr0_ is not allowed.
+     * @param validity_ the struct containing information about Arbiter version
+     *
+     * Emits a {ArbiterVersionSet} event.
+     */
+    function setArbiterVersionValidity(
+        ArbiterVersionValidity calldata validity_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _setArbiterVersionValidity(validity_);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getArbiterVersionValidity(
+        bytes calldata pcr0_
+    ) external view returns (ArbiterVersionValidity memory validity) {
+        return
+            _getSmartAccountsRegistryStorage().arbiterVersions[
+                keccak256(pcr0_)
+            ];
     }
 
     function processBond(
@@ -709,6 +757,27 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit LedgerChainIdChanged($.ledgerChainId, newVal);
         $.ledgerChainId = newVal;
+    }
+
+    function _setArbiterVersionValidity(
+        ArbiterVersionValidity calldata validity_
+    ) internal {
+        if (validity_.pcr0.length == 0) {
+            revert EmptyBytesArray();
+        }
+        bytes32 key = keccak256(validity_.pcr0);
+        _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
+    }
+
+    function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
+        if (address(newVal) == address(0)) {
+            revert ZeroAddress();
+        }
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        IRebalanceStrategy oldVal = $.defaultRebalanceStrategy;
+        $.defaultRebalanceStrategy = newVal;
+        emit DefaultRebalanceStrategyChanged(oldVal, newVal);
     }
 
     function _getSmartAccountsRegistryStorage()
