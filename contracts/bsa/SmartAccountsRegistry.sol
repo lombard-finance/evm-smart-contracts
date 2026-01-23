@@ -719,7 +719,7 @@ contract SmartAccountsRegistry is
                 rawPayload
             );
 
-            emit Withdrawn(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit Unbonded(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
                 i--;
             }
