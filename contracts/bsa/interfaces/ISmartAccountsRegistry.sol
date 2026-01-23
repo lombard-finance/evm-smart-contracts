@@ -15,6 +15,7 @@ interface ISmartAccountRegistry {
     error WrongTotalUnbondAmount();
     error RebalanceStargegyUnknown();
     error RebalanceStargegyAlreadyKnown();
+    error ArbiterVersionExpirationMalformed();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);

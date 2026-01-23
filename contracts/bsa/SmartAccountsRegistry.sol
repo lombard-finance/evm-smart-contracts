@@ -39,6 +39,8 @@ contract SmartAccountsRegistry is
         IRebalanceStrategy rebalanceStrategy;
     }
 
+    uint32 private constant EXPIRATION_THRESHOLD = 5184000; // 60 days
+
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
     struct SmartAccountsRegistryStorage {
         IMailbox mailbox;
@@ -215,7 +217,7 @@ contract SmartAccountsRegistry is
     function setArbiterVersionValidity(
         ArbiterVersionValidity calldata validity_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _setArbiterVersionValidity(validity_);
+        _setArbiterVersionValidity(validity_, false);
     }
 
     /**
@@ -235,7 +237,7 @@ contract SmartAccountsRegistry is
      *
      * @param strategy_ the address of rebalance strategy contract
      *
-     * Emits a {ArbiterVersionSet} event.
+     * Emits a {RebalanceStrategyAdded} event.
      */
     function addRebalanceStrategy(
         IRebalanceStrategy strategy_
@@ -248,7 +250,7 @@ contract SmartAccountsRegistry is
      *
      * @param strategy_ the address of rebalance strategy contract
      *
-     * Emits a {ArbiterVersionSet} event.
+     * Emits a {RebalanceStrategyRemoved} event.
      */
     function removeRebalanceStrategy(
         IRebalanceStrategy strategy_
@@ -791,13 +793,25 @@ contract SmartAccountsRegistry is
     }
 
     function _setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+        ArbiterVersionValidity calldata validity_,
+        bool overrideCheck
     ) internal {
         if (validity_.pcr0.length == 0) {
             revert EmptyBytesArray();
         }
         bytes32 key = keccak256(validity_.pcr0);
+        ArbiterVersionValidity
+            storage current = _getSmartAccountsRegistryStorage()
+                .arbiterVersions[key];
+        if (
+            !overrideCheck &&
+            (current.expiration > validity_.expiration ||
+                block.timestamp + EXPIRATION_THRESHOLD < validity_.expiration)
+        ) {
+            revert ArbiterVersionExpirationMalformed();
+        }
         _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
+        emit ArbiterVersionSet(key, validity_.pcr0, validity_.expiration);
     }
 
     function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
