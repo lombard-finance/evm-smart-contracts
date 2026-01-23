@@ -9,11 +9,12 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
-    error UTXOAlreadyKnown();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
     error WrongTotalUnbondAmount();
+    error RebalanceStargegyUnknown();
+    error RebalanceStargegyAlreadyKnown();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -34,13 +35,7 @@ interface ISmartAccountRegistry {
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value,
-        bytes tweak,
-        bytes depositorUnbondChallengeSig,
-        bytes depositorRebalanceSig,
-        bytes operatorUnbondChallengeResolutionSig,
-        bytes oparatorRebalanceChallengeResolutionSig,
-        bytes operatorUnboundSig
+        uint256 value
     );
     event BondActivated(
         address indexed account,
@@ -55,12 +50,30 @@ interface ISmartAccountRegistry {
         uint32 indexed vout
     );
 
+    event ArbiterVersionSet(
+        bytes32 indexed key,
+        bytes pcr0,
+        uint256 expiration
+    );
+
+    event DefaultRebalanceStrategyChanged(
+        IRebalanceStrategy indexed oldVal,
+        IRebalanceStrategy indexed newVal
+    );
+
+    event RebalanceStrategyAdded(IRebalanceStrategy indexed strategy);
+
+    event RebalanceStrategyRemoved(IRebalanceStrategy indexed strategy);
+
     struct UTXO {
         uint256 value;
         bytes32 txId;
         uint32 vout;
         bytes32 tweakKey;
         address dstAddress;
+        bytes operatorUnbondChallengeResolutionSig;
+        bytes oparatorRebalanceChallengeResolutionSig;
+        bytes operatorUnboundSig;
     }
 
     struct UTXOshort {
@@ -71,6 +84,12 @@ interface ISmartAccountRegistry {
     struct UTXOWithStatus {
         UTXO utxo;
         UTXOStatus status;
+    }
+
+    struct ArbiterVersionValidity {
+        bytes pcr0; // the version identifier
+        uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
+        bytes signature; // consortium signature
     }
 
     /**
@@ -224,4 +243,31 @@ interface ISmartAccountRegistry {
     function getTweakByKey(
         bytes32 key
     ) external view returns (bytes memory tweak);
+
+    /**
+     * Returns information about validitiof particular Arbiter version.
+     *
+     * @param pcr0_ the Arbiter version key
+     * @return validity the struct containing information about Arbiter version
+     */
+    function getArbiterVersionValidity(
+        bytes calldata pcr0_
+    ) external view returns (ArbiterVersionValidity memory validity);
+
+    /**
+     * Changes default rebalance strategy
+     *
+     * @param strategy the address of rebalance strategy implementation
+     */
+    function setDefaultRebalanceStrategy(IRebalanceStrategy strategy) external;
+
+    /**
+     * Returns default rebalance strategy currently set
+     *
+     * @return strategy the address of rebalance strategy
+     */
+    function getDefaultRebalanceStrategy()
+        external
+        view
+        returns (IRebalanceStrategy strategy);
 }

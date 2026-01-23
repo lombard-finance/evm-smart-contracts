@@ -28,6 +28,7 @@ contract SmartAccountsRegistry is
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
+    error EmptyBytesArray();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -54,6 +55,8 @@ contract SmartAccountsRegistry is
         bytes32 ledgerChainId;
         mapping(bytes32 => bytes) tweaks;
         mapping(bytes32 => UTXO) utxos;
+        mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
+        IRebalanceStrategy[] rebalanceStrategies;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -147,7 +150,7 @@ contract SmartAccountsRegistry is
     /**
      * Change the address of the Mailbox contract.
      * Setting the address to 0 is not allowed.
-     * @param newVal The new address.
+     * @param newVal the new address.
      *
      * Emits a {MailboxChanged} event.
      */
@@ -164,7 +167,7 @@ contract SmartAccountsRegistry is
     /**
      * Change the address of the Mailbox contract.
      * Setting the address to 0 is not allowed.
-     * @param newVal The new address.
+     * @param newVal the new address.
      *
      * Emits a {MailboxChanged} event.
      */
@@ -185,13 +188,86 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function setDefaultRebalanceStrategy(
+        IRebalanceStrategy strategy
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _setDefaultRebalanceStrategy(strategy);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getDefaultRebalanceStrategy()
+        external
+        view
+        returns (IRebalanceStrategy strategy)
+    {
+        return _getSmartAccountsRegistryStorage().defaultRebalanceStrategy;
+    }
+
+    /**
+     * Adds or updates information about Arbiter version.
+     * Empty pcr0_ is not allowed.
+     * @param validity_ the struct containing information about Arbiter version
+     *
+     * Emits a {ArbiterVersionSet} event.
+     */
+    function setArbiterVersionValidity(
+        ArbiterVersionValidity calldata validity_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _setArbiterVersionValidity(validity_);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getArbiterVersionValidity(
+        bytes calldata pcr0_
+    ) external view returns (ArbiterVersionValidity memory validity) {
+        return
+            _getSmartAccountsRegistryStorage().arbiterVersions[
+                keccak256(pcr0_)
+            ];
+    }
+
+    /**
+     * Adds rebalance strategy to the whitelist
+     *
+     * @param strategy_ the address of rebalance strategy contract
+     *
+     * Emits a {ArbiterVersionSet} event.
+     */
+    function addRebalanceStrategy(
+        IRebalanceStrategy strategy_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _addRebalanceStrategy(strategy_);
+    }
+
+    /**
+     * Removes rebalance strategy to the whitelist
+     *
+     * @param strategy_ the address of rebalance strategy contract
+     *
+     * Emits a {ArbiterVersionSet} event.
+     */
+    function removeRebalanceStrategy(
+        IRebalanceStrategy strategy_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _removeRebalanceStrategy(strategy_);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function setRebalanceStrategy(
         IRebalanceStrategy strategy_
     ) external override {
-        // TODO: whitelist allowed rebalance strategies
-        _getSmartAccountsRegistryStorage()
-            .accountInfo[msg.sender]
-            .rebalanceStrategy = strategy_;
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if (!_isRebalanceStrategyWhitelisted($, strategy_)) {
+            revert RebalanceStargegyUnknown();
+        }
+        $.accountInfo[msg.sender].rebalanceStrategy = strategy_;
     }
 
     function processBond(
@@ -261,7 +337,10 @@ contract SmartAccountsRegistry is
         }
 
         IRebalanceStrategy rebalanceStrategy_ = accountInfo_.rebalanceStrategy;
-        if (address(rebalanceStrategy_) == address(0)) {
+        if (
+            address(rebalanceStrategy_) == address(0) ||
+            !_isRebalanceStrategyWhitelisted($, rebalanceStrategy_)
+        ) {
             rebalanceStrategy_ = $.defaultRebalanceStrategy;
         }
 
@@ -490,7 +569,7 @@ contract SmartAccountsRegistry is
         // we use a single bytes32 to identify the utxo by shifting the txId to the left and adding the vout
         bytes32 utxoIdentifier_ = _utxoIdentifier(bondMsg.txId, bondMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
-            revert UTXOAlreadyKnown();
+            revert UTXOAlreadyUsed();
         }
 
         if (
@@ -513,7 +592,10 @@ contract SmartAccountsRegistry is
             bondMsg.txId,
             bondMsg.vout,
             bondMsg.tweakKey,
-            bondMsg.dstAddress
+            bondMsg.dstAddress,
+            bondMsg.operatorUnboundChallengeResolutionSig,
+            bondMsg.oparatorRebalanceChallengeResolutionSig,
+            bondMsg.operatorUnboundSig
         );
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
@@ -521,13 +603,7 @@ contract SmartAccountsRegistry is
             bondMsg.dstAddress,
             bondMsg.txId,
             bondMsg.vout,
-            bondMsg.amount,
-            bondMsg.tweak,
-            bondMsg.depositorUnboundChallengeSig,
-            bondMsg.depositorRebalanceSig,
-            bondMsg.operatorUnboundChallengeResolutionSig,
-            bondMsg.oparatorRebalanceChallengeResolutionSig,
-            bondMsg.operatorUnboundSig
+            bondMsg.amount
         );
         return;
     }
@@ -712,6 +788,67 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit LedgerChainIdChanged($.ledgerChainId, newVal);
         $.ledgerChainId = newVal;
+    }
+
+    function _setArbiterVersionValidity(
+        ArbiterVersionValidity calldata validity_
+    ) internal {
+        if (validity_.pcr0.length == 0) {
+            revert EmptyBytesArray();
+        }
+        bytes32 key = keccak256(validity_.pcr0);
+        _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
+    }
+
+    function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
+        if (address(newVal) == address(0)) {
+            revert ZeroAddress();
+        }
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        IRebalanceStrategy oldVal = $.defaultRebalanceStrategy;
+        $.defaultRebalanceStrategy = newVal;
+        emit DefaultRebalanceStrategyChanged(oldVal, newVal);
+    }
+
+    function _isRebalanceStrategyWhitelisted(
+        SmartAccountsRegistryStorage storage $,
+        IRebalanceStrategy strategy
+    ) internal view returns (bool) {
+        bool found = false;
+        for (uint256 i; i < $.rebalanceStrategies.length; i++) {
+            if ($.rebalanceStrategies[i] == strategy) {
+                found = true;
+                break;
+            }
+        }
+        return found;
+    }
+
+    function _addRebalanceStrategy(IRebalanceStrategy strategy_) internal {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if (_isRebalanceStrategyWhitelisted($, strategy_)) {
+            revert RebalanceStargegyAlreadyKnown();
+        }
+        $.rebalanceStrategies.push(strategy_);
+        emit RebalanceStrategyAdded(strategy_);
+    }
+
+    function _removeRebalanceStrategy(IRebalanceStrategy strategy_) internal {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        for (uint256 i; i < $.rebalanceStrategies.length; i++) {
+            if ($.rebalanceStrategies[i] == strategy_) {
+                $.rebalanceStrategies[i] = $.rebalanceStrategies[
+                    $.rebalanceStrategies.length - 1
+                ];
+                $.rebalanceStrategies.pop();
+                emit RebalanceStrategyRemoved(strategy_);
+                return;
+            }
+        }
+        revert RebalanceStargegyUnknown();
     }
 
     function _getSmartAccountsRegistryStorage()
