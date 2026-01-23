@@ -215,9 +215,10 @@ contract SmartAccountsRegistry is
      * Emits a {ArbiterVersionSet} event.
      */
     function setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+        ArbiterVersionValidity calldata validity_,
+        bool overrideCheck
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _setArbiterVersionValidity(validity_, false);
+        _setArbiterVersionValidity(validity_, overrideCheck);
     }
 
     /**
