@@ -28,7 +28,7 @@ contract SmartAccountsRegistry is
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
-    error EmptyBytesArray();
+    error ArbiterPcr0Malformed();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -797,8 +797,8 @@ contract SmartAccountsRegistry is
         ArbiterVersionValidity calldata validity_,
         bool overrideCheck
     ) internal {
-        if (validity_.pcr0.length == 0) {
-            revert EmptyBytesArray();
+        if (validity_.pcr0.length != 48) {
+            revert ArbiterPcr0Malformed();
         }
         bytes32 key = keccak256(validity_.pcr0);
         ArbiterVersionValidity
