@@ -616,7 +616,7 @@ describe('SmartAccountsRegistry', function () {
 
         const tx = await sar.connect(recipient).unbond([0], amount);
 
-        await expect(tx).to.emit(sar, 'Withdrawn').withArgs(recipient, txId, vout, amount);
+        await expect(tx).to.emit(sar, 'Unbonded').withArgs(recipient, txId, vout, amount);
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
