@@ -87,7 +87,7 @@ interface ISmartAccountRegistry {
     }
 
     struct ArbiterVersionValidity {
-        bytes pcr0; // Arbiter key
+        bytes pcr0; // the version identifier
         uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
         bytes signature; // consortium signature
     }
