@@ -13,6 +13,8 @@ interface ISmartAccountRegistry {
     error UTXORejected();
     error ZeroAddress();
     error WrongTotalUnbondAmount();
+    error RebalanceStargegyUnknown();
+    error RebalanceStargegyAlreadyKnown();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -58,6 +60,10 @@ interface ISmartAccountRegistry {
         IRebalanceStrategy indexed oldVal,
         IRebalanceStrategy indexed newVal
     );
+
+    event RebalanceStrategyAdded(IRebalanceStrategy indexed strategy);
+
+    event RebalanceStrategyRemoved(IRebalanceStrategy indexed strategy);
 
     struct UTXO {
         uint256 value;
