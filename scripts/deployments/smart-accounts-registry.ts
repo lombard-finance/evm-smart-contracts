@@ -1,6 +1,7 @@
 import { task } from 'hardhat/config';
 import { DEFAULT_PROXY_FACTORY } from '../helpers/constants';
 import { create3 } from '../helpers/create3Deployment';
+import { deploy } from '../helpers/simpleDeployment';
 
 /*
  * After deployment:
@@ -28,4 +29,22 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       owner,
       hre
     );
+  });
+
+task('deploy-rebalance-strategy', 'Deploys the RebalanceStrategy contract')
+  .addParam('ledgerNetwork', 'The network name of ledger', 'mainnet')
+  .addParam('strategy', 'The contract name of rebalance strategy')
+  .setAction(async (taskArgs, hre, network) => {
+    const { ethers } = hre;
+
+    const { ledgerNetwork, strategy } = taskArgs;
+
+    const { contractAddress: strategyAddr } = await deploy(
+      strategy,
+      [],
+      `contracts/bsa/${strategy}.sol:${strategy}`,
+      hre
+    );
+
+    console.log(`TokenPool deployed at ${strategyAddr}`);
   });
