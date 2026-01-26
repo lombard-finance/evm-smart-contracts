@@ -24,6 +24,7 @@ import {
 } from './helpers';
 import {
   Consortium,
+  IRebalanceStrategy,
   Mailbox,
   NativeLBTC,
   RatioFeedMock,
@@ -122,8 +123,8 @@ describe('SmartAccountsRegistry', function () {
     ratioFeed.address = await ratioFeed.getAddress();
 
     // RebalanceStrategy
-    rebalanceStrategy = await deployContract<SimpleRebalanceStrategy & Addressable>(
-      'SimpleRebalanceStrategy',
+    rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
+      'SimpleRebalanceStrategyLifo',
       [],
       false
     );
@@ -370,22 +371,100 @@ describe('SmartAccountsRegistry', function () {
   });
 
   describe('Rebalancing', function () {
-    describe('Rebalance in case Morpho balance is less than expected', function () {
-      const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-      const vout = 0;
-      const amount = 12345;
-      const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-      const vout1 = 2;
-      const amount1 = 12325;
-      const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
-      const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-      const tweakPart2 =
-        '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      const signatures =
-        '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
+    const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+    const vout = 0;
+    const amount = 12345;
+    const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+    const vout1 = 2;
+    const amount1 = 12325;
+    const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
+    const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
+    const tweakPart2 =
+      '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const signatures =
+      '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
 
+    describe('Rebalance with LIFO strategy', function () {
       before(async function () {
         await snapshot.restore();
+
+        await deliverUtxoData(
+          sar,
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId1,
+          vout1,
+          amount1,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+      });
+
+      it(`reject if rebalancing is not required`, async function () {
+        const sender = signer1;
+        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      });
+
+      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+
+        const sender = signer1;
+        const tx = await sar.connect(sender).rebalance(recipient);
+
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+        const status = await sar.getUTXOStatus(txId, vout);
+        expect(status).to.be.equal(2); // SpentOnRebalance
+
+        const status1 = await sar.getUTXOStatus(txId1, vout1);
+        expect(status1).to.be.equal(3); // CollateralActive
+      });
+    });
+    describe('Rebalance with FIFO strategy', function () {
+      before(async function () {
+        await snapshot.restore();
+
+        // RebalanceStrategy
+        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
+          'SimpleRebalanceStrategy',
+          [],
+          false
+        );
+        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
+        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
         await deliverUtxoData(
           sar,
@@ -508,6 +587,9 @@ describe('SmartAccountsRegistry', function () {
       // });
 
       it(`unbond 1st UTXO: success`, async function () {
+        const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        expect(utxosBefore.length).to.be.equal(2);
+
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 4], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
@@ -522,7 +604,7 @@ describe('SmartAccountsRegistry', function () {
 
         const tx = await sar.connect(recipient).unbond([0], amount);
 
-        await expect(tx).to.emit(sar, 'Withdrawn').withArgs(recipient, txId, vout, amount);
+        await expect(tx).to.emit(sar, 'Unbonded').withArgs(recipient, txId, vout, amount);
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -533,6 +615,9 @@ describe('SmartAccountsRegistry', function () {
 
         const status1 = await sar.getUTXOStatus(txId1, vout1);
         expect(status1).to.be.equal(2); // CollateralActive
+
+        const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        expect(utxosAfter.length).to.be.equal(1);
       });
     });
   });

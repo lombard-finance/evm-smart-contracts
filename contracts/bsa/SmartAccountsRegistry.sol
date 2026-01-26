@@ -28,7 +28,7 @@ contract SmartAccountsRegistry is
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
-    error EmptyBytesArray();
+    error ArbiterPcr0Malformed();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -38,6 +38,8 @@ contract SmartAccountsRegistry is
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
     }
+
+    uint32 private constant EXPIRATION_THRESHOLD = 5184000; // 60 days
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
     struct SmartAccountsRegistryStorage {
@@ -213,9 +215,10 @@ contract SmartAccountsRegistry is
      * Emits a {ArbiterVersionSet} event.
      */
     function setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+        ArbiterVersionValidity calldata validity_,
+        bool overrideCheck
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _setArbiterVersionValidity(validity_);
+        _setArbiterVersionValidity(validity_, overrideCheck);
     }
 
     /**
@@ -235,7 +238,7 @@ contract SmartAccountsRegistry is
      *
      * @param strategy_ the address of rebalance strategy contract
      *
-     * Emits a {ArbiterVersionSet} event.
+     * Emits a {RebalanceStrategyAdded} event.
      */
     function addRebalanceStrategy(
         IRebalanceStrategy strategy_
@@ -248,7 +251,7 @@ contract SmartAccountsRegistry is
      *
      * @param strategy_ the address of rebalance strategy contract
      *
-     * Emits a {ArbiterVersionSet} event.
+     * Emits a {RebalanceStrategyRemoved} event.
      */
     function removeRebalanceStrategy(
         IRebalanceStrategy strategy_
@@ -716,7 +719,7 @@ contract SmartAccountsRegistry is
                 rawPayload
             );
 
-            emit Withdrawn(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit Unbonded(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
                 i--;
             }
@@ -791,13 +794,25 @@ contract SmartAccountsRegistry is
     }
 
     function _setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+        ArbiterVersionValidity calldata validity_,
+        bool overrideCheck
     ) internal {
-        if (validity_.pcr0.length == 0) {
-            revert EmptyBytesArray();
+        if (validity_.pcr0.length != 48) {
+            revert ArbiterPcr0Malformed();
         }
         bytes32 key = keccak256(validity_.pcr0);
+        ArbiterVersionValidity
+            storage current = _getSmartAccountsRegistryStorage()
+                .arbiterVersions[key];
+        if (
+            !overrideCheck &&
+            (current.expiration > validity_.expiration ||
+                block.timestamp + EXPIRATION_THRESHOLD < validity_.expiration)
+        ) {
+            revert ArbiterVersionExpirationMalformed();
+        }
         _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
+        emit ArbiterVersionSet(key, validity_.pcr0, validity_.expiration);
     }
 
     function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
