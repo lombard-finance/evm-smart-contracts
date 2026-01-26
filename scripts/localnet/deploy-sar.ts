@@ -2,7 +2,7 @@ import { task } from 'hardhat/config';
 import { BaseContract } from 'ethers';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import { Consortium, Mailbox, NativeLBTC } from '../../typechain-types';
+import { Consortium, Mailbox, NativeLBTC, SmartAccountsRegistry } from '../../typechain-types';
 
 /**
  * Local Hardhat deployment task for SmartAccountsRegistry and dependencies.
@@ -119,7 +119,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
     // 5. SmartAccountsRegistry
-    const smartAccountsRegistry = await deployProxy('SmartAccountsRegistry', [
+    const smartAccountsRegistry = await deployProxy<SmartAccountsRegistry>('SmartAccountsRegistry', [
       accounts.owner.address,
       0n,
       addresses.mailbox,

@@ -155,38 +155,37 @@ describe('SmartAccountsRegistry', function () {
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
   });
 
-  describe('Minting', function () {
-    before(async function () {});
+  const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+  const vout = 0;
+  const amount = 12345;
+  const dstAddress = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
+  const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
+  const tweak =
+    '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const signature1 =
+    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
+  const signature2 =
+    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
+  const signature3 =
+    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
+  const signature4 =
+    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff734';
+  const signature5 =
+    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
+  const signatures =
+    '0x' +
+    signature1.substring(2) +
+    signature2.substring(2) +
+    signature3.substring(2) +
+    signature4.substring(2) +
+    signature5.substring(2);
 
+  describe('Minting', function () {
     describe('Anyone can mint with valid payload', function () {
       it(`processBond()`, async function () {
         await snapshot.restore();
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-        const vout = 0;
-        const amount = 12345;
-        const dstAddress = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
-        const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-        const tweak =
-          '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-        const signature1 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
-        const signature2 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
-        const signature3 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-        const signature4 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff734';
-        const signature5 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-        const signatures =
-          '0x' +
-          signature1.substring(2) +
-          signature2.substring(2) +
-          signature3.substring(2) +
-          signature4.substring(2) +
-          signature5.substring(2);
         const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
         let nonce = Number(randomBigInt(8));
         const payloadDP = getGMPPayload(
@@ -214,7 +213,6 @@ describe('SmartAccountsRegistry', function () {
         const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
 
         const sender = signer1;
-        // @ts-ignore
         const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
         await expect(txDP).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
         await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
@@ -243,20 +241,20 @@ describe('SmartAccountsRegistry', function () {
       });
     });
 
+    describe('Mint invalid cases', function() {
+      before(async function() {
+        await snapshot.restore();
+      })
+
+      
+
+
+    })
+
     describe('NativeLBTC are not minted if user rejects mint', function () {
       it(`reject before 1st GMP message`, async function () {
         await snapshot.restore();
         const totalSupplyBefore = await nativeLbtc.totalSupply();
-
-        const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-        const vout = 0;
-        const amount = 12345;
-        const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
-        const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-        const tweak =
-          '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-        const signatures =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
 
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
         await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
@@ -315,17 +313,7 @@ describe('SmartAccountsRegistry', function () {
         await snapshot.restore();
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-        const vout = 0;
-        const amount = 12345;
-        const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
-        const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-        const tweakPart2 =
-          '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-        const signatures =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-
-        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweakPart2, signatures);
+        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
         let nonce = Number(randomBigInt(8));
         const payloadDP = getGMPPayload(
           LEDGER_MAILBOX,
@@ -476,7 +464,7 @@ describe('SmartAccountsRegistry', function () {
       const amount1 = 12325;
       const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
       const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-      const tweakPart2 =
+      const tweak =
         '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
       const signatures =
         '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
@@ -491,7 +479,7 @@ describe('SmartAccountsRegistry', function () {
           amount,
           dstAddress,
           pubKey,
-          tweakPart2,
+          tweak,
           signatures,
           sarBytes,
           [notary1, notary2],
@@ -505,7 +493,7 @@ describe('SmartAccountsRegistry', function () {
           amount1,
           dstAddress,
           pubKey,
-          tweakPart2,
+          tweak,
           signatures,
           sarBytes,
           [notary1, notary2],
