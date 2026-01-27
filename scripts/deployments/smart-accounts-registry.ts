@@ -42,7 +42,7 @@ task('deploy-rebalance-strategy', 'Deploys the RebalanceStrategy contract')
     const { contractAddress: strategyAddr } = await deploy(
       strategy,
       [],
-      `contracts/bsa/${strategy}.sol:${strategy}`,
+      `contracts/bsa/rebalance/${strategy}.sol:${strategy}`,
       hre
     );
 
