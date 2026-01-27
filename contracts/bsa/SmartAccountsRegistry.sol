@@ -596,8 +596,8 @@ contract SmartAccountsRegistry is
             bondMsg.vout,
             bondMsg.tweakKey,
             bondMsg.dstAddress,
-            bondMsg.operatorUnboundChallengeResolutionSig,
-            bondMsg.oparatorRebalanceChallengeResolutionSig,
+            bondMsg.unbondingChallengeResolutionSig,
+            bondMsg.rebalanceChallengeResolutionSig,
             bondMsg.operatorUnboundSig
         );
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;

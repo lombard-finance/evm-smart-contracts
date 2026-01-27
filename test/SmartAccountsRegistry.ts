@@ -177,17 +177,7 @@ describe('SmartAccountsRegistry', function () {
           '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
         const signature3 =
           '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-        const signature4 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff734';
-        const signature5 =
-          '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-        const signatures =
-          '0x' +
-          signature1.substring(2) +
-          signature2.substring(2) +
-          signature3.substring(2) +
-          signature4.substring(2) +
-          signature5.substring(2);
+        const signatures = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
         const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
         let nonce = Number(randomBigInt(8));
         const payloadDP = getGMPPayload(
@@ -227,9 +217,9 @@ describe('SmartAccountsRegistry', function () {
         expect(details.utxo.vout).to.be.equal(vout);
         expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
         expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-        expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
-        expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
-        expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
+        expect(details.utxo.unbondingChallengeResolutionSig).to.be.equal(signature1);
+        expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
+        expect(details.utxo.operatorUnboundSig).to.be.equal(signature3);
 
         const twk = await sar.getTweakByKey(details.utxo.tweakKey);
         expect(twk).to.be.equal(tweak);
