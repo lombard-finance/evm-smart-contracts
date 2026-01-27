@@ -1,5 +1,5 @@
 import { task } from 'hardhat/config';
-import { BaseContract } from 'ethers';
+import { BaseContract, ContractTransactionResponse } from 'ethers';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { Consortium, Mailbox, NativeLBTC, SmartAccountsRegistry } from '../../typechain-types';
@@ -64,6 +64,8 @@ async function deploy<T extends BaseContract>(
 
 task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hardhat network')
   .setAction(async (taskArgs, hre) => {
+    let tx: ContractTransactionResponse;
+
     // Derive role accounts from Hardhat default mnemonic
     const signers = await hre.ethers.getSigners();
     const accounts: Accounts = {
@@ -109,9 +111,12 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     // Mailbox role setup
     console.log('Setting up Mailbox roles...');
-    await mailbox.connect(accounts.owner).grantRole(await mailbox.TREASURER_ROLE(), accounts.treasury.address);
-    await mailbox.connect(accounts.owner).grantRole(await mailbox.PAUSER_ROLE(), accounts.pauser.address);
-    await mailbox.connect(accounts.owner).enableMessagePath(LEDGER_CHAIN_ID, LEDGER_MAILBOX, 3);
+    tx = await mailbox.connect(accounts.owner).grantRole(await mailbox.TREASURER_ROLE(), accounts.treasury.address);
+    await tx.wait();
+    tx = await mailbox.connect(accounts.owner).grantRole(await mailbox.PAUSER_ROLE(), accounts.pauser.address);
+    await tx.wait();
+    tx = await mailbox.connect(accounts.owner).enableMessagePath(LEDGER_CHAIN_ID, LEDGER_MAILBOX, 3);
+    await tx.wait();
     console.log('  Mailbox roles configured');
 
     // 4. SimpleRebalanceStrategy (non-proxy)
@@ -131,8 +136,10 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     // SmartAccountsRegistry setup
     console.log('Setting up SmartAccountsRegistry...');
-    await mailbox.connect(accounts.owner).setSenderConfig(addresses.smartAccountsRegistry, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
-    await nativeLBTC.connect(accounts.owner).grantRole(await nativeLBTC.MINTER_ROLE(), addresses.smartAccountsRegistry);
+    tx = await mailbox.connect(accounts.owner).setSenderConfig(addresses.smartAccountsRegistry, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
+    await tx.wait();
+    tx = await nativeLBTC.connect(accounts.owner).grantRole(await nativeLBTC.MINTER_ROLE(), addresses.smartAccountsRegistry);
+    await tx.wait();
     console.log('  SmartAccountsRegistry configured');
 
     // Summary

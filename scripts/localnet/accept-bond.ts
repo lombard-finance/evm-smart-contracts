@@ -79,7 +79,7 @@ task('accept-bond', 'Calls acceptBond on SmartAccountsRegistry')
     console.log(`SmartAccountsRegistry: ${addresses.smartAccountsRegistry}`);
     console.log(`Calling acceptBond...`);
 
-    const tx = await sar.connect(sender).acceptBond(payload, proof);
+    const tx = await sar.connect(sender).processBond(payload, proof);
     const receipt = await tx.wait();
 
     console.log(`Transaction hash: ${receipt?.hash}`);

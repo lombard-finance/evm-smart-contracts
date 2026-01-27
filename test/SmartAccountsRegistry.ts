@@ -33,6 +33,9 @@ import {
 } from '../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
+import { MessageHandleErrorEvent } from '../typechain-types/contracts/gmp/Mailbox';
+import { number } from 'bitcoinjs-lib/src/script';
+import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 
@@ -154,7 +157,59 @@ describe('SmartAccountsRegistry', function () {
     const selectorStr = 'RoleGranted(bytes32,address,address)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
+
+    await mailbox.on(mailbox.getEvent('MessageHandleError'), (payloadHash, destinationCaller, reason, customError) => {
+      console.log(`Mailbox message handle failed ${payloadHash} ${destinationCaller} ${reason} ${customError}`);
+    });
   });
+
+  async function prepareDepositMsgs(
+    txId: string,
+    vout: number,
+    amount: number,
+    dstAddress: string,
+    pubKey: string,
+    tweak: string,
+    signatures: string
+  ): Promise<{
+    payloadDP: string;
+    proofDP: string;
+    payloadDC: string;
+    proofDC: string;
+  }> {
+    const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
+    let nonce = Number(randomBigInt(8));
+    const payloadDP = getGMPPayload(
+      LEDGER_MAILBOX,
+      LEDGER_CHAIN_ID,
+      CHAIN_ID,
+      nonce,
+      BSA_MODULE_ADDRESS,
+      sarBytes,
+      sarBytes,
+      bodyDP
+    );
+    const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
+    const bodyDC = buildBondConfirmedPayload(txId, vout);
+    const payloadDC = getGMPPayload(
+      LEDGER_MAILBOX,
+      LEDGER_CHAIN_ID,
+      CHAIN_ID,
+      nonce++,
+      BSA_MODULE_ADDRESS,
+      sarBytes,
+      sarBytes,
+      bodyDC
+    );
+    const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
+
+    return {
+      payloadDP,
+      proofDP,
+      payloadDC,
+      proofDC
+    };
+  }
 
   const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
   const vout = 0;
@@ -181,44 +236,146 @@ describe('SmartAccountsRegistry', function () {
     signature4.substring(2) +
     signature5.substring(2);
 
+  /*
+  notary1 and notary2 must be the 1st signers
+   */
+  describe.skip('Estimate gas', function () {
+    let signers: Signer[];
+    let vout = 0;
+
+    before(async () => {
+      await snapshot.restore();
+      signers = await getSignersWithPrivateKeys();
+
+      // consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+      // consortium.address = await consortium.getAddress();
+      //
+      // const initialValidators = signers.slice(0, 2).map(s => s.publicKey);
+      // await consortium
+      //   .connect(owner)
+      //   .setInitialValidatorSet(getPayloadForAction([1, initialValidators, [1, 1], 2, 1], NEW_VALSET));
+    });
+
+    for (let i = 2; i < 20; i += 1) {
+      it(`Update number of validators to ${i + 1}`, async () => {
+        const validators = signers.slice(0, i);
+        const signatures = new Array<boolean>(i).fill(true);
+
+        const newValidators = signers.slice(0, i + 1).map(s => s.publicKey);
+        const newWeights = new Array<number>(i + 1).fill(1);
+        const payload = getPayloadForAction([i, newValidators, newWeights, i - 1, i * 100], NEW_VALSET);
+        const { proof } = await signPayload(validators, signatures, payload);
+
+        await consortium.setNextValidatorSet(payload, proof);
+        // console.log(await consortium.getValidatorSet(i));
+      });
+
+      it('process Bond', async () => {
+        const validators = signers.slice(0, i + 1);
+        const sigs = new Array<boolean>(i + 1).fill(true);
+
+        let txPendingResults = 0n;
+        let txConfirmedResults = 0n;
+
+        for (let j = 0; j < 100; j += 1) {
+          const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
+          let nonce = Number(randomBigInt(8));
+          const payloadDP = getGMPPayload(
+            LEDGER_MAILBOX,
+            LEDGER_CHAIN_ID,
+            CHAIN_ID,
+            nonce,
+            BSA_MODULE_ADDRESS,
+            sarBytes,
+            sarBytes,
+            bodyDP
+          );
+
+          const { proof: proofDP } = await signPayload(validators, sigs, payloadDP);
+          const bodyDC = buildBondConfirmedPayload(txId, vout);
+          const payloadDC = getGMPPayload(
+            LEDGER_MAILBOX,
+            LEDGER_CHAIN_ID,
+            CHAIN_ID,
+            nonce++,
+            BSA_MODULE_ADDRESS,
+            sarBytes,
+            sarBytes,
+            bodyDC
+          );
+          const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
+
+          const sender = signer1;
+          const txPending = await sar.connect(sender).processBond(payloadDP, proofDP);
+          const txConfirmed = await sar.connect(sender).processBond(payloadDC, proofDC);
+          vout++;
+
+          const txPendingResult = await txPending.wait();
+          const txConfirmedResult = await txConfirmed.wait();
+
+          // @ts-ignore
+          txPendingResults += txPendingResult?.gasUsed;
+          // @ts-ignore
+          txConfirmedResults += txConfirmedResult?.gasUsed;
+        }
+
+        console.log(`${i + 1}\t${txPendingResults / 100n}\t${txConfirmedResults / 100n}`);
+      });
+    }
+  });
+
   describe('Minting', function () {
     describe('Anyone can mint with valid payload', function () {
-      it(`processBond()`, async function () {
+      let payloadDP: string;
+      let proofDP: string;
+      let payloadDC: string;
+      let proofDC: string;
+
+      before(async () => {
         await snapshot.restore();
+        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          pubKey,
+          tweak,
+          signatures
+        ));
+      });
+
+      it('getUTXOStatus before bond', async () => {
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+
+        const details = await sar.getUTXODetails(txId, vout);
+        expect(details.status).to.be.equal(0n); // Unknown
+        expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+        expect(details.utxo.vout).to.be.equal(0n);
+        expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+        expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
+        expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal('0x');
+        expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal('0x');
+        expect(details.utxo.operatorUnboundSig).to.be.equal('0x');
+
+        expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
+      });
+
+      it('processBond() rejects BondConfirmed ahead of BondPending', async function () {
+        await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+          sar,
+          'GmpMessageProcessingError'
+        );
+      });
+
+      it('processBond() BondPending', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
-        let nonce = Number(randomBigInt(8));
-        const payloadDP = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDP
-        );
-        const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
-        const bodyDC = buildBondConfirmedPayload(txId, vout);
-        const payloadDC = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce++,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDC
-        );
-        const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
-
-        const sender = signer1;
-        const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
+        const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
         await expect(txDP).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
         await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
-        let status = await sar.getUTXOStatus(txId, vout);
-        expect(status).to.be.equal(1); // CollateralPending
+
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
         const details = await sar.getUTXODetails(txId, vout);
         expect(details.status).to.be.equal(1); // CollateralPending
         expect(details.utxo.txId).to.be.equal(txId);
@@ -229,143 +386,308 @@ describe('SmartAccountsRegistry', function () {
         expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
         expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
 
-        const twk = await sar.getTweakByKey(details.utxo.tweakKey);
-        expect(twk).to.be.equal(tweak);
+        expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
-        const txDC = await sar.connect(sender).processBond(payloadDC, proofDC);
-        await expect(txDC).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
-        await expect(txDC).to.changeTokenBalance(nativeLbtc, recipient, amount);
+        //No changes in total supply
         const totalSupplyAfter = await nativeLbtc.totalSupply();
-        expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
-        status = await sar.getUTXOStatus(txId, vout);
-        expect(status).to.be.equal(2); // CollateralActive
+        expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
       });
-    });
 
-    describe('Mint invalid cases', function() {
-      before(async function() {
-        await snapshot.restore();
-      })
-
-      
-
-
-    })
-
-    describe('NativeLBTC are not minted if user rejects mint', function () {
-      it(`reject before 1st GMP message`, async function () {
-        await snapshot.restore();
-        const totalSupplyBefore = await nativeLbtc.totalSupply();
-
-        const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
-
-        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
-        let nonce = Number(randomBigInt(8));
-        const payloadDP = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDP
-        );
-        const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
-        const bodyDC = buildBondConfirmedPayload(txId, vout);
-        const payloadDC = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce++,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDC
-        );
-        const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
-
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-        const sender = signer1;
-        // @ts-ignore
-        const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
-        await expect(txDP)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        await expect(sar.connect(sender).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+      it('processBond() rejects repeated BondPending', async function () {
+        await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
           sar,
           'GmpMessageProcessingError'
         );
       });
 
-      it(`reject before 2nd GMP message`, async function () {
-        await snapshot.restore();
+      it('processBond() BondConfirmed', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
-        let nonce = Number(randomBigInt(8));
-        const payloadDP = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDP
-        );
-        const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
-        const bodyDC = buildBondConfirmedPayload(txId, vout);
-        const payloadDC = getGMPPayload(
-          LEDGER_MAILBOX,
-          LEDGER_CHAIN_ID,
-          CHAIN_ID,
-          nonce++,
-          BSA_MODULE_ADDRESS,
-          sarBytes,
-          sarBytes,
-          bodyDC
-        );
-        const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
+        const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+        await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-        const sender = signer1;
-        // @ts-ignore
-        const txDP = await sar.connect(sender).processBond(payloadDP, proofDP);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
-        const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
+        const details = await sar.getUTXODetails(txId, vout);
+        expect(details.status).to.be.equal(2); // CollateralPending
+        expect(details.utxo.txId).to.be.equal(txId);
+        expect(details.utxo.vout).to.be.equal(vout);
+        expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+        expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+        expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
+        expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
+        expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
 
-        const txDC = await sar.connect(sender).processBond(payloadDC, proofDC);
-        await expect(txDC).not.to.emit(nativeLbtc, 'Transfer');
-        await expect(txDC).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
-        await expect(txDC)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
         const totalSupplyAfter = await nativeLbtc.totalSupply();
-        expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
+        expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+      });
+
+      it('processBond() rejects repeated BondConfirmed', async function () {
+        await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+          sar,
+          'GmpMessageProcessingError'
+        );
+      });
+
+      it('processBond() rejects repeated BondPending when confirmed', async function () {
+        await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+          sar,
+          'GmpMessageProcessingError'
+        );
+      });
+    });
+
+    describe('Reject native mint', function () {
+      describe('Reject is ahead of BondPending', async function () {
+        let payloadDP: string;
+        let proofDP: string;
+        let payloadDC: string;
+        let proofDC: string;
+
+        before(async () => {
+          await snapshot.restore();
+          ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+            txId,
+            vout,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures
+          ));
+        });
+
+        it('reject() recipient can reject before BondPending delivered', async function () {
+          const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
+          await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        });
+
+        it('processBond() BondPending sends back GMP BondDiscarded', async function () {
+          const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+          const rPayload = getGMPPayload(
+            encode(['address'], [mailbox.address]),
+            CHAIN_ID,
+            LEDGER_CHAIN_ID,
+            1,
+            encode(['address'], [sar.address]),
+            BSA_MODULE_ADDRESS,
+            LEDGER_CALLER,
+            rBody
+          );
+
+          const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
+          await expect(txDP)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        });
+
+        it('processBond() rejects BondCompleted', async function () {
+          await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+            sar,
+            'GmpMessageProcessingError'
+          );
+        });
+
+        //TODO: verify if that is ok
+        it('processBond() rejects repeated BondPending when confirmed', async function () {
+          const tx = await sar.connect(signer1).processBond(payloadDP, proofDP);
+          await expect(tx)
+            .to.not.emit(mailbox, 'MessageSent')
+            // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+        });
+      });
+
+      describe('Reject between BondPending and BondConfirmed', async function () {
+        let payloadDP: string;
+        let proofDP: string;
+        let payloadDC: string;
+        let proofDC: string;
+
+        before(async () => {
+          await snapshot.restore();
+          ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+            txId,
+            vout,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures
+          ));
+        });
+
+        it('processBond() deliver BondPending', async function () {
+          await sar.connect(signer1).processBond(payloadDP, proofDP);
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        });
+
+        it('reject() by recipient after BondPending delivered', async function () {
+          const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
+          await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        });
+
+        it('processBond() BondConfirmed sends back GMP BondDiscarded', async function () {
+          const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+          const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+          const rPayload = getGMPPayload(
+            encode(['address'], [mailbox.address]),
+            CHAIN_ID,
+            LEDGER_CHAIN_ID,
+            1,
+            encode(['address'], [sar.address]),
+            BSA_MODULE_ADDRESS,
+            LEDGER_CALLER,
+            rBody
+          );
+
+          const txDC = await sar.connect(signer1).processBond(payloadDC, proofDC);
+          await expect(txDC).not.to.emit(nativeLbtc, 'Transfer');
+          await expect(txDC).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+          await expect(txDC)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+          expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
+        });
+
+        //TODO: verify if that is ok
+        it('processBond() rejects repeated BondConfirmed', async function () {
+          const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+          await expect(tx)
+            .to.not.emit(mailbox, 'MessageSent')
+            // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+        });
+      });
+
+      describe('Reject after BondConfirmed', async function () {
+        let payloadDP: string;
+        let proofDP: string;
+        let payloadDC: string;
+        let proofDC: string;
+
+        before(async () => {
+          await snapshot.restore();
+          ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+            txId,
+            vout,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures
+          ));
+        });
+
+        it('processBond() BondPending', async function () {
+          await sar.connect(signer1).processBond(payloadDP, proofDP);
+        });
+
+        it('processBond() rejects repeated BondPending', async function () {
+          await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+            sar,
+            'GmpMessageProcessingError'
+          );
+        });
+
+        it('processBond() BondConfirmed', async function () {
+          const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+          const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+          await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+          await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+
+          const details = await sar.getUTXODetails(txId, vout);
+          expect(details.status).to.be.equal(2); // CollateralPending
+          expect(details.utxo.txId).to.be.equal(txId);
+          expect(details.utxo.vout).to.be.equal(vout);
+          expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+          expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+          expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
+          expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
+          expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
+
+          expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+          const totalSupplyAfter = await nativeLbtc.totalSupply();
+          expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+        });
+
+
+      })
+
+      describe('Other account can not reject deposit', async function () {
+        let payloadDP: string;
+        let proofDP: string;
+        let payloadDC: string;
+        let proofDC: string;
+
+        beforeEach(async () => {
+          await snapshot.restore();
+          ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+            txId,
+            vout,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures
+          ));
+        });
+
+        it('reject() before BondPending', async function () {
+          await sar.connect(signer1).reject([{ txId, vout: 0 }]);
+
+          const tx = await sar.connect(signer1).processBond(payloadDP, proofDP);
+          await expect(tx).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
+          await expect(tx).to.not.emit(mailbox, 'MessageSent');
+
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        });
+
+        it('reject() between BondPending and BondConfirmed', async function () {
+          await sar.connect(signer1).processBond(payloadDP, proofDP);
+
+          await sar.connect(signer1).reject([{ txId, vout: 0 }]);
+
+          const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+          await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+          await expect(tx).to.not.emit(mailbox, 'MessageSent');
+          await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+        });
+
+        it('reject() recipient can reject if other account rejected earlier', async function () {
+          await sar.connect(signer1).reject([{ txId, vout: 0 }]);
+          await sar.connect(recipient).reject([{ txId, vout: 0 }]);
+
+          const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+          const rPayload = getGMPPayload(
+            encode(['address'], [mailbox.address]),
+            CHAIN_ID,
+            LEDGER_CHAIN_ID,
+            1,
+            encode(['address'], [sar.address]),
+            BSA_MODULE_ADDRESS,
+            LEDGER_CALLER,
+            rBody
+          );
+
+          const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
+          await expect(txDP)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        });
       });
     });
   });
@@ -418,12 +740,12 @@ describe('SmartAccountsRegistry', function () {
         );
       });
 
-      it(`reject if rebalancing is not required`, async function () {
+      it('reject if rebalancing is not required', async function () {
         const sender = signer1;
         await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+      it('mark 1 UTXO as spent by rebalancing', async function () {
         const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
@@ -496,12 +818,12 @@ describe('SmartAccountsRegistry', function () {
         );
       });
 
-      it(`reject if rebalancing is not required`, async function () {
+      it('reject if rebalancing is not required', async function () {
         const sender = signer1;
         await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+      it('mark 1 UTXO as spent by rebalancing', async function () {
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
@@ -581,12 +903,12 @@ describe('SmartAccountsRegistry', function () {
         );
       });
 
-      // it(`reject if rebalancing is not required`, async function () {
+      // it('reject if rebalancing is not required', async function () {
       //   const sender = signer1;
       //   await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       // });
 
-      it(`unbond 1st UTXO: success`, async function () {
+      it('unbond 1st UTXO: success', async function () {
         const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         expect(utxosBefore.length).to.be.equal(2);
 
