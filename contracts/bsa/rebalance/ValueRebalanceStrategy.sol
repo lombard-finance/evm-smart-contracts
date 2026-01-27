@@ -7,9 +7,12 @@ import "../interfaces/IRebalanceStrategy.sol";
 /// A simple rebalancing strategy, it is primitive FIFO
 /// without any optimizations
 contract ValueRebalanceStrategy is IRebalanceStrategy {
-
     string public constant typeAndVersion = "LombardTokenPoolV2 1.6.1";
-    function(ISmartAccountRegistry.UTXO memory, ISmartAccountRegistry.UTXO memory) internal pure returns (bool) private _comparator;
+    function(
+        ISmartAccountRegistry.UTXO memory,
+        ISmartAccountRegistry.UTXO memory
+    ) internal pure returns (bool)
+        private _comparator;
 
     constructor(bool desc) {
         if (desc) {
@@ -18,7 +21,6 @@ contract ValueRebalanceStrategy is IRebalanceStrategy {
             _comparator = lt;
         }
     }
-    
 
     function rebalance(
         ISmartAccountRegistry.UTXO[] memory utxos_,
@@ -39,10 +41,10 @@ contract ValueRebalanceStrategy is IRebalanceStrategy {
         spentUtxos_ = new uint256[](utxos_.length);
         newExpectedBalance_ = 0;
         uint256 actualLength = 0;
-        // Arrays.sort(utxoIndexes, function(uint256 a, uint256 b)  returns (bool {
+        // Arrays.sort(utxoIndexes, (a, b) => {return true});
 
         // }) {
-            
+
         // });
         for (uint256 i = 0; i < utxos_.length; ) {
             if (amount_ > 0) {
@@ -66,11 +68,17 @@ contract ValueRebalanceStrategy is IRebalanceStrategy {
         }
     }
 
-    function gt(ISmartAccountRegistry.UTXO memory a, ISmartAccountRegistry.UTXO memory b) internal pure returns (bool) {
+    function gt(
+        ISmartAccountRegistry.UTXO memory a,
+        ISmartAccountRegistry.UTXO memory b
+    ) internal pure returns (bool) {
         return a.value > b.value;
     }
 
-    function lt(ISmartAccountRegistry.UTXO memory a, ISmartAccountRegistry.UTXO memory b) internal pure returns (bool) {
+    function lt(
+        ISmartAccountRegistry.UTXO memory a,
+        ISmartAccountRegistry.UTXO memory b
+    ) internal pure returns (bool) {
         return a.value < b.value;
     }
 }
