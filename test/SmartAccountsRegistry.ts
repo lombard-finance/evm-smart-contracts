@@ -36,6 +36,10 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { MessageHandleErrorEvent } from '../typechain-types/contracts/gmp/Mailbox';
 import { number } from 'bitcoinjs-lib/src/script';
 import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
+import { bigint, string } from 'hardhat/internal/core/params/argumentTypes';
+import { threadId } from 'node:worker_threads';
+import { lbtc } from '../typechain-types/contracts';
+import { sleep } from '../scripts/helpers';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 
@@ -47,19 +51,13 @@ describe('SmartAccountsRegistry', function () {
     claimer: Signer,
     operator: Signer,
     pauser: Signer,
-    reporter: Signer,
     notary1: Signer,
     notary2: Signer,
     signer1: Signer,
-    signer2: Signer,
-    signer3: Signer,
-    owner2: Signer;
+    signer2: Signer
   let nativeLbtc: NativeLBTC & Addressable;
-  let nativeLbtcBytes: string;
   let snapshot: SnapshotRestorer;
-  let snapshotTimestamp: number;
   let consortium: Consortium & Addressable;
-  const toNativeCommission = 1000;
   let mailbox: Mailbox & Addressable;
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
@@ -77,13 +75,10 @@ describe('SmartAccountsRegistry', function () {
       claimer,
       operator,
       pauser,
-      reporter,
       notary1,
       notary2,
       signer1,
-      signer2,
-      signer3,
-      owner2
+      signer2
     ] = await getSignersWithPrivateKeys();
 
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
@@ -103,7 +98,6 @@ describe('SmartAccountsRegistry', function () {
       0n //owner delay
     ]);
     nativeLbtc.address = await nativeLbtc.getAddress();
-    nativeLbtcBytes = encode(['address'], [nativeLbtc.address]);
 
     // Minter
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), minter);
@@ -151,16 +145,11 @@ describe('SmartAccountsRegistry', function () {
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
     snapshot = await takeSnapshot();
-    snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
 
     // Temp
     const selectorStr = 'RoleGranted(bytes32,address,address)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
-
-    await mailbox.on(mailbox.getEvent('MessageHandleError'), (payloadHash, destinationCaller, reason, customError) => {
-      console.log(`Mailbox message handle failed ${payloadHash} ${destinationCaller} ${reason} ${customError}`);
-    });
   });
 
   async function prepareDepositMsgs(
@@ -214,7 +203,7 @@ describe('SmartAccountsRegistry', function () {
   const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
   const vout = 0;
   const amount = 12345;
-  const dstAddress = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
+  const dstAddress = RECIPIENT_ADDRESS;
   const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
   const tweak =
     '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -239,7 +228,7 @@ describe('SmartAccountsRegistry', function () {
   /*
   notary1 and notary2 must be the 1st signers
    */
-  describe.skip('Estimate gas', function () {
+  describe('Estimate gas', function () {
     let signers: Signer[];
     let vout = 0;
 
@@ -257,13 +246,17 @@ describe('SmartAccountsRegistry', function () {
     });
 
     for (let i = 2; i < 20; i += 1) {
+      const threshold = Math.ceil((i + 1) * 0.7);
+      // const threshold = i+1
+      // console.log(threshold);
+
       it(`Update number of validators to ${i + 1}`, async () => {
         const validators = signers.slice(0, i);
         const signatures = new Array<boolean>(i).fill(true);
 
         const newValidators = signers.slice(0, i + 1).map(s => s.publicKey);
         const newWeights = new Array<number>(i + 1).fill(1);
-        const payload = getPayloadForAction([i, newValidators, newWeights, i - 1, i * 100], NEW_VALSET);
+        const payload = getPayloadForAction([i, newValidators, newWeights, threshold, i * 100], NEW_VALSET);
         const { proof } = await signPayload(validators, signatures, payload);
 
         await consortium.setNextValidatorSet(payload, proof);
@@ -272,12 +265,15 @@ describe('SmartAccountsRegistry', function () {
 
       it('process Bond', async () => {
         const validators = signers.slice(0, i + 1);
-        const sigs = new Array<boolean>(i + 1).fill(true);
+        const sigs = new Array<boolean>(i + 1).fill(true, 0, threshold).fill(false, threshold, i + 1);
+        // const sigs = new Array<boolean>(i + 1).fill(true);
 
         let txPendingResults = 0n;
         let txConfirmedResults = 0n;
 
-        for (let j = 0; j < 100; j += 1) {
+        let proofDP = '';
+        const tries = 100n;
+        for (let j = 0n; j < tries; j++) {
           const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
           let nonce = Number(randomBigInt(8));
           const payloadDP = getGMPPayload(
@@ -290,8 +286,8 @@ describe('SmartAccountsRegistry', function () {
             sarBytes,
             bodyDP
           );
+          ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
 
-          const { proof: proofDP } = await signPayload(validators, sigs, payloadDP);
           const bodyDC = buildBondConfirmedPayload(txId, vout);
           const payloadDC = getGMPPayload(
             LEDGER_MAILBOX,
@@ -319,7 +315,9 @@ describe('SmartAccountsRegistry', function () {
           txConfirmedResults += txConfirmedResult?.gasUsed;
         }
 
-        console.log(`${i + 1}\t${txPendingResults / 100n}\t${txConfirmedResults / 100n}`);
+        console.log(
+          `${i + 1}\t${threshold}\t${txPendingResults / tries}\t${txConfirmedResults / tries}\t${proofDP.length}`
+        );
       });
     }
   });
@@ -497,9 +495,8 @@ describe('SmartAccountsRegistry', function () {
         //TODO: verify if that is ok
         it('processBond() rejects repeated BondPending when confirmed', async function () {
           const tx = await sar.connect(signer1).processBond(payloadDP, proofDP);
-          await expect(tx)
-            .to.not.emit(mailbox, 'MessageSent')
-            // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+          await expect(tx).to.not.emit(mailbox, 'MessageSent');
+          // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
         });
       });
 
@@ -561,9 +558,8 @@ describe('SmartAccountsRegistry', function () {
         //TODO: verify if that is ok
         it('processBond() rejects repeated BondConfirmed', async function () {
           const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
-          await expect(tx)
-            .to.not.emit(mailbox, 'MessageSent')
-            // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+          await expect(tx).to.not.emit(mailbox, 'MessageSent');
+          // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
         });
       });
 
@@ -586,44 +582,16 @@ describe('SmartAccountsRegistry', function () {
           ));
         });
 
-        it('processBond() BondPending', async function () {
+        it('reject() reverts after bond confirmed', async function () {
           await sar.connect(signer1).processBond(payloadDP, proofDP);
-        });
+          await sar.connect(signer1).processBond(payloadDC, proofDC);
 
-        it('processBond() rejects repeated BondPending', async function () {
-          await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+          await expect(sar.connect(recipient).reject([{ txId, vout: 0 }])).to.be.revertedWithCustomError(
             sar,
-            'GmpMessageProcessingError'
+            'UTXOAlreadyUsed'
           );
         });
-
-        it('processBond() BondConfirmed', async function () {
-          const totalSupplyBefore = await nativeLbtc.totalSupply();
-
-          const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
-          await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
-          await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
-
-          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
-
-          const details = await sar.getUTXODetails(txId, vout);
-          expect(details.status).to.be.equal(2); // CollateralPending
-          expect(details.utxo.txId).to.be.equal(txId);
-          expect(details.utxo.vout).to.be.equal(vout);
-          expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
-          expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-          expect(details.utxo.operatorUnbondChallengeResolutionSig).to.be.equal(signature3);
-          expect(details.utxo.oparatorRebalanceChallengeResolutionSig).to.be.equal(signature4);
-          expect(details.utxo.operatorUnboundSig).to.be.equal(signature5);
-
-          expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
-
-          const totalSupplyAfter = await nativeLbtc.totalSupply();
-          expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
-        });
-
-
-      })
+      });
 
       describe('Other account can not reject deposit', async function () {
         let payloadDP: string;
@@ -692,14 +660,136 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing', function () {
+  describe('Rebalancing with synthetic data', function() {
+    let utxos : Array<{
+      txId: string;
+      vout: bigint;
+      amount: bigint;
+      recipient: string;
+    }>;
+    let total : bigint;
+
+    const events : Array<{
+      recipient: string;
+      txId: string;
+      vout: bigint;
+      amount: bigint;
+    }> = [];
+
+    before(async () => {
+      await sar.on(sar.getEvent('SpentOnRebalance'), (recipient, txId, vout, amount) => {
+        events.push({ recipient, txId, vout, amount })
+      });
+    })
+
+    beforeEach(async () => {
+      await snapshot.restore();
+      utxos = [];
+      total = 0n;
+      for (let i = 0; i < 5; i++) {
+        const amount = 100_000n * BigInt(i+1);
+        total += amount;
+        const utxo = {
+          txId,
+          vout: BigInt(i),
+          amount,
+          recipient: dstAddress
+        };
+        utxos.push(utxo);
+
+        await deliverUtxoData(
+          sar,
+          txId,
+          i,
+          Number(amount),
+          dstAddress,
+          pubKey,
+          tweak,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+      }
+    })
+
+    afterEach(async () => {
+      events.length = 0;
+    })
+
+    /*
+    1. < 1st utxo
+    2. exact 1 utxo
+    3. 1st utxo + 1satoshi
+    3. 9/10
+    4. all utxos
+     */
+
+    const args = [
+      {
+        name: 'debt = 1sat',
+        debt: () => 1n,
+        rebalancedUtxos: () => utxos.slice(4)
+      },
+      {
+        name: 'debt = last utxo',
+        debt: () => utxos[4].amount,
+        rebalancedUtxos: () => utxos.slice(4)
+      },
+      {
+        name: 'debt = last utxo + 1sat',
+        debt: () => utxos[4].amount + 1n,
+        rebalancedUtxos: () => utxos.slice(3)
+      },
+      {
+        name: 'debt is = Sum(4..1) utxos',
+        debt: () => total - utxos[0].amount,
+        rebalancedUtxos: () => utxos.slice(1)
+      },
+      {
+        name: 'debt = total - 1sat',
+        debt: () => total - 1n,
+        rebalancedUtxos: () => utxos
+      },
+      {
+        name: 'debt = total',
+        debt: () => total,
+        rebalancedUtxos: () => utxos
+      }
+    ];
+
+    args.forEach((arg) => {
+      it(arg.name, async function () {
+        const balanceBefore = await nativeLbtc.balanceOf(recipient);
+        expect(balanceBefore).to.be.eq(total);
+
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, arg.debt());
+        const balanceAfter = await nativeLbtc.balanceOf(recipient);
+
+        expect(balanceBefore - balanceAfter).to.be.eq(arg.debt());
+
+        const tx = await sar.connect(signer1).rebalance(recipient);
+        await tx.wait();
+
+        await sleep(100);
+
+        const expectedEvents = arg.rebalancedUtxos();
+        expect(events).to.have.deep.members(expectedEvents);
+
+      });
+    })
+  })
+
+
+  describe('Rebalancing 1', function () {
     const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
     const vout = 0;
     const amount = 12345;
     const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
     const vout1 = 2;
     const amount1 = 12325;
-    const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
+    const dstAddress = RECIPIENT_ADDRESS;
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
     const tweakPart2 =
       '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -863,7 +953,7 @@ describe('SmartAccountsRegistry', function () {
       const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
       const vout1 = 0;
       const amount1 = 12325;
-      const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
+      const dstAddress = RECIPIENT_ADDRESS;
       const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
       const tweak =
         '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
