@@ -373,12 +373,18 @@ describe('SmartAccountsRegistry', function () {
   });
 
   describe('Rebalancing', function () {
-    const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-    const vout = 0;
-    const amount = 12345;
-    const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-    const vout1 = 2;
-    const amount1 = 12325;
+    const txId1 = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+    const vout1 = 0;
+    const amount1 = 12345;
+    const txId2 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+    const vout2 = 2;
+    const amount2 = 22325;
+    const txId3 = '0x78a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+    const vout3 = 1;
+    const amount3 = 32325;
+    const txId4 = '0x79a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
+    const vout4 = 3;
+    const amount4 = 42325;
     const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
     const tweakPart2 =
@@ -392,9 +398,9 @@ describe('SmartAccountsRegistry', function () {
 
         await deliverUtxoData(
           sar,
-          txId,
-          vout,
-          amount,
+          txId1,
+          vout1,
+          amount1,
           dstAddress,
           pubKey,
           tweakPart2,
@@ -406,9 +412,88 @@ describe('SmartAccountsRegistry', function () {
         );
         await deliverUtxoData(
           sar,
+          txId2,
+          vout2,
+          amount2,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+      });
+
+      it(`reject if rebalancing is not required`, async function () {
+        const sender = signer1;
+        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      });
+
+      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId2]), vout2, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+
+        const sender = signer1;
+        const tx = await sar.connect(sender).rebalance(recipient);
+
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId2, vout2, amount2);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+        const status = await sar.getUTXOStatus(txId1, vout1);
+        expect(status).to.be.equal(2); // SpentOnRebalance
+
+        const status1 = await sar.getUTXOStatus(txId2, vout2);
+        expect(status1).to.be.equal(3); // CollateralActive
+      });
+    });
+
+    describe('Rebalance with FIFO strategy', function () {
+      before(async function () {
+        await snapshot.restore();
+
+        // RebalanceStrategy
+        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
+          'SimpleRebalanceStrategy',
+          [],
+          false
+        );
+        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
+        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
+
+        await deliverUtxoData(
+          sar,
           txId1,
           vout1,
           amount1,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId2,
+          vout2,
+          amount2,
           dstAddress,
           pubKey,
           tweakPart2,
@@ -448,20 +533,21 @@ describe('SmartAccountsRegistry', function () {
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-        const status = await sar.getUTXOStatus(txId, vout);
-        expect(status).to.be.equal(2); // SpentOnRebalance
+        const status = await sar.getUTXOStatus(txId1, vout1);
+        expect(status).to.be.equal(3); // SpentOnRebalance
 
-        const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(3); // CollateralActive
+        const status1 = await sar.getUTXOStatus(txId2, vout2);
+        expect(status1).to.be.equal(2); // CollateralActive
       });
     });
-    describe('Rebalance with FIFO strategy', function () {
+
+    describe('Rebalance with "the highest value UTXO first" strategy', function () {
       before(async function () {
         await snapshot.restore();
 
         // RebalanceStrategy
         const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-          'SimpleRebalanceStrategy',
+          'HighestValueRebalanceStrategy',
           [],
           false
         );
@@ -470,9 +556,136 @@ describe('SmartAccountsRegistry', function () {
 
         await deliverUtxoData(
           sar,
-          txId,
-          vout,
-          amount,
+          txId1,
+          vout1,
+          amount1,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId4,
+          vout4,
+          amount4,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId2,
+          vout2,
+          amount2,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId3,
+          vout3,
+          amount3,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+      });
+
+      it(`reject if rebalancing is not required`, async function () {
+        const sender = signer1;
+        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      });
+
+      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+
+        const sender = signer1;
+        const tx = await sar.connect(sender).rebalance(recipient);
+
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId4, vout4, amount4);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+        const status1 = await sar.getUTXOStatus(txId1, vout1);
+        expect(status1).to.be.equal(2); // SpentOnRebalance
+
+        const status2 = await sar.getUTXOStatus(txId2, vout2);
+        expect(status2).to.be.equal(2); // CollateralActive
+
+        const status3 = await sar.getUTXOStatus(txId3, vout3);
+        expect(status3).to.be.equal(2); // CollateralActive
+
+        const status4 = await sar.getUTXOStatus(txId4, vout4);
+        expect(status4).to.be.equal(3); // CollateralActive
+      });
+    });
+
+    describe('Rebalance with "the lowest value UTXO first" strategy', function () {
+      before(async function () {
+        await snapshot.restore();
+
+        // RebalanceStrategy
+        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
+          'LowestValueRebalanceStrategy',
+          [],
+          false
+        );
+        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
+        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
+
+        await deliverUtxoData(
+          sar,
+          txId2,
+          vout2,
+          amount2,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          sar,
+          txId4,
+          vout4,
+          amount4,
           dstAddress,
           pubKey,
           tweakPart2,
@@ -496,6 +709,20 @@ describe('SmartAccountsRegistry', function () {
           [true, true],
           signer1
         );
+        await deliverUtxoData(
+          sar,
+          txId3,
+          vout3,
+          amount3,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
       });
 
       it(`reject if rebalancing is not required`, async function () {
@@ -504,7 +731,7 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -521,16 +748,22 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         const tx = await sar.connect(sender).rebalance(recipient);
 
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId, vout, amount);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-        const status = await sar.getUTXOStatus(txId, vout);
-        expect(status).to.be.equal(3); // SpentOnRebalance
-
         const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(2); // CollateralActive
+        expect(status1).to.be.equal(3); // SpentOnRebalance
+
+        const status2 = await sar.getUTXOStatus(txId2, vout2);
+        expect(status2).to.be.equal(2); // CollateralActive
+
+        const status3 = await sar.getUTXOStatus(txId3, vout3);
+        expect(status3).to.be.equal(2); // CollateralActive
+
+        const status4 = await sar.getUTXOStatus(txId4, vout4);
+        expect(status4).to.be.equal(2); // CollateralActive
       });
     });
   });
