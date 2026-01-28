@@ -39,7 +39,7 @@ contract SmartAccountsRegistry is
         IRebalanceStrategy rebalanceStrategy;
     }
 
-    uint32 private constant EXPIRATION_THRESHOLD = 5184000; // 60 days
+    uint32 private constant MAX_TIME_TILL_EXPIRATION = 63072000; // 2 years, ToDO: deside wthat should be here
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
     struct SmartAccountsRegistryStorage {
@@ -64,6 +64,8 @@ contract SmartAccountsRegistry is
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION =
         0x07d96eb36877928c5d8c5acc3dacb65d83cc3eafe87f24247b9f5d23f0955e00;
+
+    bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -112,7 +114,7 @@ contract SmartAccountsRegistry is
      */
     function addDefiProtocol(
         IDeFiProtocolAdapter protocol_
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+    ) external onlyRole(OPERATOR_ROLE) {
         _getSmartAccountsRegistryStorage().defiProtocols.push(protocol_);
 
         emit AddedDefiProtocol(address(protocol_));
@@ -215,10 +217,9 @@ contract SmartAccountsRegistry is
      * Emits a {ArbiterVersionSet} event.
      */
     function setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_,
-        bool overrideCheck
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _setArbiterVersionValidity(validity_, overrideCheck);
+        ArbiterVersionValidity calldata validity_
+    ) external onlyRole(OPERATOR_ROLE) {
+        _setArbiterVersionValidity(validity_);
     }
 
     /**
@@ -794,8 +795,7 @@ contract SmartAccountsRegistry is
     }
 
     function _setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_,
-        bool overrideCheck
+        ArbiterVersionValidity calldata validity_
     ) internal {
         if (validity_.pcr0.length != 48) {
             revert ArbiterPcr0Malformed();
@@ -805,9 +805,8 @@ contract SmartAccountsRegistry is
             storage current = _getSmartAccountsRegistryStorage()
                 .arbiterVersions[key];
         if (
-            !overrideCheck &&
-            (current.expiration > validity_.expiration ||
-                block.timestamp + EXPIRATION_THRESHOLD < validity_.expiration)
+            current.expiration > validity_.expiration ||
+            block.timestamp + MAX_TIME_TILL_EXPIRATION < validity_.expiration
         ) {
             revert ArbiterVersionExpirationMalformed();
         }
