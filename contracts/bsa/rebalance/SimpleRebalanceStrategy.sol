@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import "./interfaces/IRebalanceStrategy.sol";
+import "../interfaces/IRebalanceStrategy.sol";
 
 /// A simple rebalancing strategy, it is primitive FIFO
 /// without any optimizations

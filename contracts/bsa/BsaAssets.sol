@@ -18,10 +18,8 @@ library BsaAssets {
         uint256 amount;
         address dstAddress;
         bytes tweak;
-        bytes depositorUnboundChallengeSig;
-        bytes depositorRebalanceSig;
-        bytes operatorUnboundChallengeResolutionSig;
-        bytes oparatorRebalanceChallengeResolutionSig;
+        bytes unbondingChallengeResolutionSig;
+        bytes rebalanceChallengeResolutionSig;
         bytes operatorUnboundSig;
         bytes32 tweakKey;
     }
@@ -44,7 +42,7 @@ library BsaAssets {
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
-    uint256 internal constant SIG_SECTION_LENGTH = SIG_SIZE * 5;
+    uint256 internal constant SIG_SECTION_LENGTH = SIG_SIZE * 3;
     uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LEN_WO_SIG =
         4 + 9 * ABI_SLOT_SIZE;
     uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LENGTH =
@@ -110,8 +108,6 @@ library BsaAssets {
         bytes memory sig1 = new bytes(SIG_SIZE);
         bytes memory sig2 = new bytes(SIG_SIZE);
         bytes memory sig3 = new bytes(SIG_SIZE);
-        bytes memory sig4 = new bytes(SIG_SIZE);
-        bytes memory sig5 = new bytes(SIG_SIZE);
         assembly {
             let src := add(sigArray, 0x20)
             let end := add(src, SIG_SIZE)
@@ -135,27 +131,11 @@ library BsaAssets {
                 mstore(dst, mload(src))
                 src := add(src, 0x20)
             }
-            end := add(end, SIG_SIZE)
-            dst := sig4
-            for {} lt(src, end) {} {
-                dst := add(dst, 0x20)
-                mstore(dst, mload(src))
-                src := add(src, 0x20)
-            }
-            end := add(end, SIG_SIZE)
-            dst := sig5
-            for {} lt(src, end) {} {
-                dst := add(dst, 0x20)
-                mstore(dst, mload(src))
-                src := add(src, 0x20)
-            }
         }
         bondPendingMsg.tweak = tweakArray;
-        bondPendingMsg.depositorUnboundChallengeSig = sig1;
-        bondPendingMsg.depositorRebalanceSig = sig2;
-        bondPendingMsg.operatorUnboundChallengeResolutionSig = sig3;
-        bondPendingMsg.oparatorRebalanceChallengeResolutionSig = sig4;
-        bondPendingMsg.operatorUnboundSig = sig5;
+        bondPendingMsg.unbondingChallengeResolutionSig = sig1;
+        bondPendingMsg.rebalanceChallengeResolutionSig = sig2;
+        bondPendingMsg.operatorUnboundSig = sig3;
         bondPendingMsg.tweakKey = keccak256(tweakArray);
     }
 
