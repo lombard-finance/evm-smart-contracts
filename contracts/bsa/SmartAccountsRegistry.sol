@@ -40,6 +40,7 @@ contract SmartAccountsRegistry is
     }
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 63072000; // 2 years, ToDO: deside wthat should be here
+    uint32 private constant MIN_TIME_TILL_EXPIRATION = 2592000; // 1 month
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
     struct SmartAccountsRegistryStorage {
@@ -804,11 +805,15 @@ contract SmartAccountsRegistry is
         ArbiterVersionValidity
             storage current = _getSmartAccountsRegistryStorage()
                 .arbiterVersions[key];
+        if (current.expiration <= block.timestamp) {
+            revert ArbiterVersionExpiredAlready();
+        }
         if (
             current.expiration > validity_.expiration ||
-            block.timestamp + MAX_TIME_TILL_EXPIRATION < validity_.expiration
+            block.timestamp + MAX_TIME_TILL_EXPIRATION < validity_.expiration ||
+            block.timestamp + MIN_TIME_TILL_EXPIRATION > validity_.expiration
         ) {
-            revert ArbiterVersionExpirationMalformed();
+            revert ArbiterVersionExpirationWrong();
         }
         _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
         emit ArbiterVersionSet(key, validity_.pcr0, validity_.expiration);
