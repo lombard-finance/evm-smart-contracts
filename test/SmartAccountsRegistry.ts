@@ -40,6 +40,11 @@ import { bigint, string } from 'hardhat/internal/core/params/argumentTypes';
 import { threadId } from 'node:worker_threads';
 import { lbtc } from '../typechain-types/contracts';
 import { sleep } from '../scripts/helpers';
+import {
+  OutputObject,
+  SpentOnRebalanceEvent
+} from '../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
+import { MessageSentEvent } from '../typechain-types/contracts/gmp/IMailbox';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 
@@ -54,7 +59,7 @@ describe('SmartAccountsRegistry', function () {
     notary1: Signer,
     notary2: Signer,
     signer1: Signer,
-    signer2: Signer
+    signer2: Signer;
   let nativeLbtc: NativeLBTC & Addressable;
   let snapshot: SnapshotRestorer;
   let consortium: Consortium & Addressable;
@@ -67,19 +72,8 @@ describe('SmartAccountsRegistry', function () {
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
-    [
-      _,
-      owner,
-      treasury,
-      minter,
-      claimer,
-      operator,
-      pauser,
-      notary1,
-      notary2,
-      signer1,
-      signer2
-    ] = await getSignersWithPrivateKeys();
+    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2] =
+      await getSignersWithPrivateKeys();
 
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
     consortium.address = await consortium.getAddress();
@@ -660,48 +654,62 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing with synthetic data', function() {
-    let utxos : Array<{
-      txId: string;
-      vout: bigint;
-      amount: bigint;
-      recipient: string;
-    }>;
-    let total : bigint;
+  describe('Rebalancing with synthetic data', function () {
+    const eventsSpent: Array<SpentOnRebalanceEvent.OutputObject> = [];
+    const eventsMsgSent: Array<MessageSentEvent.OutputObject> = [];
 
-    const events : Array<{
-      recipient: string;
-      txId: string;
-      vout: bigint;
-      amount: bigint;
-    }> = [];
+    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
+    let gmpMsgs: Array<MessageSentEvent.OutputObject>;
+    let total: bigint;
 
     before(async () => {
-      await sar.on(sar.getEvent('SpentOnRebalance'), (recipient, txId, vout, amount) => {
-        events.push({ recipient, txId, vout, amount })
+      await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
+        eventsSpent.push({ account, txId, vout, value });
       });
-    })
+      await mailbox.on(mailbox.getEvent('MessageSent'), (destinationLChainId, msgSender, recipient, payload) => {
+        eventsMsgSent.push({ destinationLChainId, msgSender, recipient, payload });
+      });
+    });
 
     beforeEach(async () => {
       await snapshot.restore();
       utxos = [];
+      gmpMsgs = [];
       total = 0n;
       for (let i = 0; i < 5; i++) {
-        const amount = 100_000n * BigInt(i+1);
-        total += amount;
-        const utxo = {
+        const vout = BigInt(i);
+        const value = 100_000n * BigInt(i + 1);
+        total += value;
+        utxos.push({
           txId,
-          vout: BigInt(i),
-          amount,
-          recipient: dstAddress
-        };
-        utxos.push(utxo);
+          vout,
+          value,
+          account: dstAddress
+        });
+
+        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const payload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          5 - i, //LIFO
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          body
+        );
+        gmpMsgs.push({
+          destinationLChainId: LEDGER_CHAIN_ID,
+          msgSender: sar.address,
+          recipient: BSA_MODULE_ADDRESS,
+          payload
+        });
 
         await deliverUtxoData(
           sar,
           txId,
           i,
-          Number(amount),
+          Number(value),
           dstAddress,
           pubKey,
           tweak,
@@ -712,75 +720,91 @@ describe('SmartAccountsRegistry', function () {
           signer1
         );
       }
-    })
+    });
 
     afterEach(async () => {
-      events.length = 0;
-    })
-
-    /*
-    1. < 1st utxo
-    2. exact 1 utxo
-    3. 1st utxo + 1satoshi
-    3. 9/10
-    4. all utxos
-     */
+      eventsSpent.length = 0;
+      eventsMsgSent.length = 0;
+    });
 
     const args = [
       {
         name: 'debt = 1sat',
         debt: () => 1n,
-        rebalancedUtxos: () => utxos.slice(4)
+        rebalancedUtxos: () => utxos.slice(4),
+        gmpMsgs: () => gmpMsgs.slice(4)
       },
       {
         name: 'debt = last utxo',
-        debt: () => utxos[4].amount,
-        rebalancedUtxos: () => utxos.slice(4)
+        debt: () => utxos[4].value,
+        rebalancedUtxos: () => utxos.slice(4),
+        gmpMsgs: () => gmpMsgs.slice(4)
       },
       {
         name: 'debt = last utxo + 1sat',
-        debt: () => utxos[4].amount + 1n,
-        rebalancedUtxos: () => utxos.slice(3)
+        debt: () => utxos[4].value + 1n,
+        rebalancedUtxos: () => utxos.slice(3),
+        gmpMsgs: () => gmpMsgs.slice(3)
       },
       {
         name: 'debt is = Sum(4..1) utxos',
-        debt: () => total - utxos[0].amount,
-        rebalancedUtxos: () => utxos.slice(1)
+        debt: () => total - utxos[0].value,
+        rebalancedUtxos: () => utxos.slice(1),
+        gmpMsgs: () => gmpMsgs.slice(1)
       },
       {
         name: 'debt = total - 1sat',
         debt: () => total - 1n,
-        rebalancedUtxos: () => utxos
+        rebalancedUtxos: () => utxos,
+        gmpMsgs: () => gmpMsgs
       },
       {
         name: 'debt = total',
         debt: () => total,
-        rebalancedUtxos: () => utxos
+        rebalancedUtxos: () => utxos,
+        gmpMsgs: () => gmpMsgs
       }
     ];
 
-    args.forEach((arg) => {
+    args.forEach(arg => {
       it(arg.name, async function () {
         const balanceBefore = await nativeLbtc.balanceOf(recipient);
         expect(balanceBefore).to.be.eq(total);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, arg.debt());
-        const balanceAfter = await nativeLbtc.balanceOf(recipient);
-
-        expect(balanceBefore - balanceAfter).to.be.eq(arg.debt());
 
         const tx = await sar.connect(signer1).rebalance(recipient);
         await tx.wait();
 
-        await sleep(100);
+        await sleep(50); //listener need some time to catch events
 
-        const expectedEvents = arg.rebalancedUtxos();
-        expect(events).to.have.deep.members(expectedEvents);
+        const balanceAfter = await nativeLbtc.balanceOf(recipient);
+
+        const expectedSpentEvents = arg.rebalancedUtxos();
+        let expectedBurn = expectedSpentEvents.reduce((acc, u) => acc + u.value, 0n);
+
+        expect(balanceBefore - balanceAfter).to.be.eq(expectedBurn);
+
+        expect(balanceBefore - balanceAfter).to.be.eq(arg.debt());
+        expect(eventsSpent).to.have.deep.members(expectedSpentEvents);
+
+        const expectedGmpEvents = arg.gmpMsgs();
+        expect(eventsMsgSent).to.have.deep.members(expectedGmpEvents);
+
+        //TODO: more assertions
 
       });
-    })
-  })
+    });
 
+    it('Rebalance one by one', async () => {
+      for (const utxo of utxos.reverse()) {
+
+
+
+
+      }
+    });
+  });
 
   describe('Rebalancing 1', function () {
     const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
