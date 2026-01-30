@@ -63,7 +63,7 @@ contract ERC4626VaultWrapper is
         mapping(address => IERC20) sabAsset;
         IERC20 bsaToken;
         IQueue vaultQueue;
-        mapping(address => uint256) basBalance;
+        mapping(address => uint256) bsaBalance;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.ERC4626VaultWrapper")) - 1)) & ~bytes32(uint256(0xff))
@@ -174,7 +174,7 @@ contract ERC4626VaultWrapper is
             assets,
             minShareAmount
         );
-        $.basBalance[receiver] += shares;
+        $.bsaBalance[receiver] += shares;
     }
 
     /**
@@ -241,7 +241,7 @@ contract ERC4626VaultWrapper is
         address depositor
     ) external view returns (uint256 bsaAmount) {
         ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
-        bsaAmount = $.basBalance[depositor];
+        bsaAmount = $.bsaBalance[depositor];
         IQueue.AtomicRequest memory request = $.vaultQueue.getUserAtomicRequest(
             depositor,
             IERC20($.teller.vault()),
@@ -443,10 +443,10 @@ contract ERC4626VaultWrapper is
         super._withdraw(caller, receiver, owner, assets, shares);
         _checkAssetTotalBalance();
         ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
-        if ($.basBalance[owner] < shares) {
-            $.basBalance[owner] = 0;
+        if ($.bsaBalance[owner] < shares) {
+            $.bsaBalance[owner] = 0;
         } else {
-            $.basBalance[owner] -= shares;
+            $.bsaBalance[owner] -= shares;
         }
     }
 
