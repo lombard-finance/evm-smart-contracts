@@ -39,7 +39,7 @@ contract SmartAccountsRegistry is
         IRebalanceStrategy rebalanceStrategy;
     }
 
-    uint32 private constant MAX_TIME_TILL_EXPIRATION = 63072000; // 2 years, ToDO: deside wthat should be here
+    uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
     uint32 private constant MIN_TIME_TILL_EXPIRATION = 2592000; // 1 month
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
@@ -220,7 +220,10 @@ contract SmartAccountsRegistry is
     function setArbiterVersionValidity(
         ArbiterVersionValidity calldata validity_
     ) external onlyRole(OPERATOR_ROLE) {
-        _setArbiterVersionValidity(validity_);
+        _setArbiterVersionValidity(
+            _getSmartAccountsRegistryStorage(),
+            validity_
+        );
     }
 
     /**
@@ -314,6 +317,17 @@ contract SmartAccountsRegistry is
             BsaAssets.BondConfirmedMsg memory decodedMsg = BsaAssets
                 .decodeBondConfirmedMsg(rawPayload);
             _verifyAndMint($, decodedMsg);
+        } else if (selector == BsaAssets.ARBITER_VERSION_MSG_SELECTOR) {
+            BsaAssets.ArbiterVersionMsg memory decodedMsg = BsaAssets
+                .decodeArbiterVersionMsg(rawPayload);
+            _setArbiterVersionValidity(
+                $,
+                ArbiterVersionValidity(
+                    decodedMsg.pcr0,
+                    decodedMsg.expiration,
+                    decodedMsg.signature
+                )
+            );
         } else {
             revert UnknownMesageType(selector);
         }
@@ -796,26 +810,23 @@ contract SmartAccountsRegistry is
     }
 
     function _setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+        SmartAccountsRegistryStorage storage $,
+        ArbiterVersionValidity memory validity_
     ) internal {
         if (validity_.pcr0.length != 48) {
             revert ArbiterPcr0Malformed();
         }
         bytes32 key = keccak256(validity_.pcr0);
-        ArbiterVersionValidity
-            storage current = _getSmartAccountsRegistryStorage()
-                .arbiterVersions[key];
-        if (current.expiration <= block.timestamp) {
-            revert ArbiterVersionExpiredAlready();
-        }
         if (
-            current.expiration > validity_.expiration ||
-            block.timestamp + MAX_TIME_TILL_EXPIRATION < validity_.expiration ||
-            block.timestamp + MIN_TIME_TILL_EXPIRATION > validity_.expiration
+            validity_.expiration != 0 &&
+            (block.timestamp + MAX_TIME_TILL_EXPIRATION <
+                validity_.expiration ||
+                block.timestamp + MIN_TIME_TILL_EXPIRATION >
+                validity_.expiration)
         ) {
             revert ArbiterVersionExpirationWrong();
         }
-        _getSmartAccountsRegistryStorage().arbiterVersions[key] = validity_;
+        $.arbiterVersions[key] = validity_;
         emit ArbiterVersionSet(key, validity_.pcr0, validity_.expiration);
     }
 

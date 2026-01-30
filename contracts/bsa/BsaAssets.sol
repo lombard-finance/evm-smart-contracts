@@ -29,6 +29,12 @@ library BsaAssets {
         uint32 vout;
     }
 
+    struct ArbiterVersionMsg {
+        bytes pcr0; // the version identifier
+        uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
+        bytes signature; // consortium signature
+    }
+
     // bytes4(keccak256("BondPending(bytes32,uint32,uint256,bytes,bytes)"))
     //                                 txid   vout   amount tweak signatures
     bytes4 internal constant BOND_PENDING_MSG_SELECTOR = 0xf5ad3f59;
@@ -38,6 +44,9 @@ library BsaAssets {
     // bytes4(keccak256("BondDiscarded(bytes32,uint32,uint8)"))
     //                                   txid   vout  status
     bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0x720ddbef;
+    // bytes4(keccak256("ArbiterVersion(bytes,uint256,bytes)"))
+    //                                          pcr0  xpiration signature
+    bytes4 internal constant ARBITER_VERSION_MSG_SELECTOR = 0x4c86f081;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -165,6 +174,29 @@ library BsaAssets {
             rawPayloadShifted,
             (bytes32, uint32)
         );
+    }
+
+    function decodeArbiterVersionMsg(
+        bytes memory rawPayload
+    ) internal pure returns (ArbiterVersionMsg memory arbiterVersionMsg) {
+        bytes4 selector;
+        bytes memory rawPayloadShifted;
+        assembly {
+            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
+            rawPayloadShifted := add(rawPayload, 0x04)
+        }
+
+        if (selector != ARBITER_VERSION_MSG_SELECTOR) {
+            revert BsaAssets_InvalidSelector(
+                ARBITER_VERSION_MSG_SELECTOR,
+                selector
+            );
+        }
+        (
+            arbiterVersionMsg.pcr0,
+            arbiterVersionMsg.expiration,
+            arbiterVersionMsg.signature
+        ) = abi.decode(rawPayloadShifted, (bytes, uint256, bytes));
     }
 
     function encodeDepositDiscarded(
