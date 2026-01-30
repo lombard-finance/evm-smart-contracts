@@ -793,6 +793,14 @@ contract SmartAccountsRegistry is
         return bytes32((uint256(txId_) << 32) | vout_);
     }
 
+    // alternative version
+    function _utxoIdentifier_(
+        bytes32 txId_,
+        uint32 vout_
+    ) internal pure returns (bytes32) {
+        return keccak256(abi.encode(txId_, vout_));
+    }
+
     function _changeMailbox(address newVal) internal {
         if (address(newVal) == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
