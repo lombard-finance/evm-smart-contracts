@@ -12,6 +12,7 @@ import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/
 import {IDepositor} from "../IDepositor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ITeller} from "./ITeller.sol";
+import {IQueue} from "./IQueue.sol";
 
 /**
  * @title DeFi Vault Token Wrapper.
@@ -46,16 +47,23 @@ contract ERC4626VaultWrapper is
         uint256 totalSharesSupply,
         uint256 assetBalance
     );
+    /// @dev error thrown if value can be set only once and setter gets caller second time
+    error AlreadySet();
 
     event NameAndSymbolChanged(string name, string symbol);
     event StakeAndBakeAdded(address stakeAndBake, address token);
     event StakeAndBakeRemoved(address stakeAndBake);
     event TellerChanged(ITeller indexed prevVal, ITeller indexed newVal);
+    event VaultQueueChanged(IQueue indexed prevVal, IQueue indexed newVal);
+    event BsaTokenSet(IERC20 indexed token);
 
     /// @custom:storage-location erc7201:lombardfinance.storage.ERC4626VaultWrapper
     struct ERC4626VaultWrapperStorage {
         ITeller teller;
         mapping(address => IERC20) sabAsset;
+        IERC20 bsaToken;
+        IQueue vaultQueue;
+        mapping(address => uint256) basBalance;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.ERC4626VaultWrapper")) - 1)) & ~bytes32(uint256(0xff))
@@ -70,6 +78,8 @@ contract ERC4626VaultWrapper is
         0xa16a46d94261c7517cc8ff89f61c0ce93598e3c849801011dee649a6a557d100;
 
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
+
+    bytes32 public constant BSA_OPERATOR_ROLE = keccak256("BSA_OPERATOR_ROLE");
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -152,6 +162,27 @@ contract ERC4626VaultWrapper is
      * @param receiver The address of the user who will receive the shares
      */
     function deposit(
+        uint256 assets,
+        address receiver,
+        uint256 minShareAmount
+    ) external onlyRole(BSA_OPERATOR_ROLE) returns (uint256 shares) {
+        ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
+        shares = _depositCustom(
+            $.bsaToken,
+            _msgSender(),
+            receiver,
+            assets,
+            minShareAmount
+        );
+        $.basBalance[receiver] += shares;
+    }
+
+    /**
+     * @notice Deposit function.
+     * @param assets The amount asset to deposit
+     * @param receiver The address of the user who will receive the shares
+     */
+    function deposit(
         IERC20 token,
         uint256 assets,
         address receiver,
@@ -167,6 +198,59 @@ contract ERC4626VaultWrapper is
             );
     }
 
+    // Probably we do not need this function.
+    // /**
+    //  * @notice Function to request withdraw from Vault.
+    //  * @param request Details of user request on vault queue format
+    //  * @param accountant The address of the vault accountant
+    //  * @param discount The discount to apply to the rate in quote
+    //  */
+    // function requestWithdraw(
+    //     IQueue.AtomicRequest calldata request,
+    //     address accountant,
+    //     uint256 discount
+    // ) external {
+    //     ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
+    //     address requestor = _msgSender();
+    //     uint256 maxAssets = maxWithdraw(requestor);
+    //     if (request.offerAmount > maxAssets) {
+    //         revert ERC4626ExceededMaxWithdraw(
+    //             requestor,
+    //             request.offerAmount,
+    //             maxAssets
+    //         );
+    //     }
+
+    //     uint256 shares = previewWithdraw(request.offerAmount);
+    //     _withdraw(requestor, requestor, requestor, request.offerAmount, shares);
+
+    //     $.vaultQueue.safeUpdateAtomicRequest(
+    //         $.bsaToken,
+    //         IERC20($.teller.vault()),
+    //         request,
+    //         accountant,
+    //         discount
+    //     );
+    // }
+
+    /**
+     * @notice Returns current deposited BSA amount.
+     * @param depositor The address of the depositor
+     */
+    function getDepositedBsaBalance(
+        address depositor
+    ) external view returns (uint256 bsaAmount) {
+        ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
+        bsaAmount = $.basBalance[depositor];
+        IQueue.AtomicRequest memory request = $.vaultQueue.getUserAtomicRequest(
+            depositor,
+            IERC20($.teller.vault()),
+            $.bsaToken
+        );
+        bsaAmount += _convertToShares(request.offerAmount, Math.Rounding.Ceil);
+        // ToDO: get rate for BTC.b and apply it or maybe do it on adapter side?
+    }
+
     /**
      * @notice Changes teller address.
      * @param teller_ The address of the teller
@@ -179,6 +263,23 @@ contract ERC4626VaultWrapper is
         if (teller_.vault() != oldTeller.vault()) revert VaultCannotBeChanged();
         emit TellerChanged(oldTeller, teller_);
         _getERC4626VaultWrapperStorage().teller = teller_;
+    }
+
+    function changeVaultQueue(
+        IQueue queue_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (address(queue_) == address(0)) revert ZeroAddress();
+        IQueue oldQueue = _getERC4626VaultWrapperStorage().vaultQueue;
+        emit VaultQueueChanged(oldQueue, queue_);
+        _getERC4626VaultWrapperStorage().vaultQueue = queue_;
+    }
+
+    function setBsaToken(IERC20 token_) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (address(token_) == address(0)) revert ZeroAddress();
+        IERC20 oldToken = _getERC4626VaultWrapperStorage().bsaToken;
+        if (address(oldToken) != address(0)) revert AlreadySet();
+        emit BsaTokenSet(token_);
+        _getERC4626VaultWrapperStorage().bsaToken = token_;
     }
 
     /**
@@ -208,6 +309,14 @@ contract ERC4626VaultWrapper is
 
     function teller() public view returns (ITeller) {
         return _getERC4626VaultWrapperStorage().teller;
+    }
+
+    function vaultQueue() public view returns (IQueue) {
+        return _getERC4626VaultWrapperStorage().vaultQueue;
+    }
+
+    function bsaToken() public view returns (IERC20) {
+        return _getERC4626VaultWrapperStorage().bsaToken;
     }
 
     /**
@@ -333,6 +442,12 @@ contract ERC4626VaultWrapper is
     ) internal override {
         super._withdraw(caller, receiver, owner, assets, shares);
         _checkAssetTotalBalance();
+        ERC4626VaultWrapperStorage storage $ = _getERC4626VaultWrapperStorage();
+        if ($.basBalance[owner] < shares) {
+            $.basBalance[owner] = 0;
+        } else {
+            $.basBalance[owner] -= shares;
+        }
     }
 
     function _changeNameAndSymbol(
