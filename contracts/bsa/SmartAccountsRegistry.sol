@@ -772,7 +772,7 @@ contract SmartAccountsRegistry is
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 txId_,
                 vout_,
-                uint8(UTXOStatus.Unknown)
+                uint8(UTXOStatus.Rejected)
             );
 
             $.mailbox.send(
