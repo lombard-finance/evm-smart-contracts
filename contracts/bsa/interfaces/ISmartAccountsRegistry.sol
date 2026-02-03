@@ -15,7 +15,7 @@ interface ISmartAccountRegistry {
     error WrongTotalUnbondAmount();
     error RebalanceStargegyUnknown();
     error RebalanceStargegyAlreadyKnown();
-    error ArbiterVersionExpirationMalformed();
+    error ArbiterVersionExpirationWrong();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -106,7 +106,9 @@ interface ISmartAccountRegistry {
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
         // the utxo has been unbonded from the account
-        Unbonded
+        Unbonded,
+        // the token mint was rejected for this utxo
+        Rejected
     }
 
     /**
