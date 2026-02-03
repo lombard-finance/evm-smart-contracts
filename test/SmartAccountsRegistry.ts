@@ -454,7 +454,7 @@ notary1 and notary2 must be the 1st signers
       });
 
       it('processBond() BondPending sends back GMP BondDiscarded', async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -471,7 +471,7 @@ notary1 and notary2 must be the 1st signers
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
       });
 
       it('processBond() rejects BondCompleted', async function () {
@@ -483,9 +483,10 @@ notary1 and notary2 must be the 1st signers
 
       //TODO: verify if that is ok
       it('processBond() rejects repeated BondPending when confirmed', async function () {
-        const tx = await sar.connect(signer1).processBond(payloadDP, proofDP);
-        await expect(tx).to.not.emit(mailbox, 'MessageSent');
-        // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+        await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+          sar,
+          'GmpMessageProcessingError'
+        );
       });
     });
 
@@ -522,7 +523,7 @@ notary1 and notary2 must be the 1st signers
       it('processBond() BondConfirmed sends back GMP BondDiscarded', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -541,16 +542,17 @@ notary1 and notary2 must be the 1st signers
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
 
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
       //TODO: verify if that is ok
       it('processBond() rejects repeated BondConfirmed', async function () {
-        const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
-        await expect(tx).to.not.emit(mailbox, 'MessageSent');
-        // .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, anyValue);
+        await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+          sar,
+          'GmpMessageProcessingError'
+        );
       });
     });
 
@@ -648,7 +650,7 @@ notary1 and notary2 must be the 1st signers
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
       });
     });
 
@@ -723,7 +725,7 @@ notary1 and notary2 must be the 1st signers
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
           LEDGER_CHAIN_ID,
-          i+1,
+          i + 1,
           encode(['address'], [sar.address]),
           BSA_MODULE_ADDRESS,
           LEDGER_CALLER,
@@ -1031,7 +1033,6 @@ notary1 and notary2 must be the 1st signers
       }
       expect(await sar.getUTXOsForAccount(dstAddress)).to.be.empty;
     });
-
   });
 
   describe('Rebalancing by value descending', function () {
