@@ -23,6 +23,7 @@ interface ITeller {
     ) external returns (uint256 shares);
 
     function vault() external view returns (address);
+    function accountant() external view returns (IAccountant);
 
     error TellerWithMultiAssetSupport__ShareLockPeriodTooLong();
     error TellerWithMultiAssetSupport__SharesAreLocked();
@@ -42,4 +43,8 @@ interface ITeller {
         address operator
     );
     error TellerWithMultiAssetSupport__SharePremiumTooLarge();
+}
+
+interface IAccountant {
+    function getRateInQuoteSafe(IERC20 quote) external view returns (uint256);
 }
