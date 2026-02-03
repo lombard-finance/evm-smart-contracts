@@ -645,6 +645,7 @@ contract SmartAccountsRegistry is
                 $
             )
         ) {
+            delete $.utxos[utxoIdentifier_];
             return;
         }
 
@@ -781,6 +782,7 @@ contract SmartAccountsRegistry is
                 BsaAssets.LEDGER_CALLER,
                 rawPayload
             );
+            $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
             return true;
         }
         return false;
