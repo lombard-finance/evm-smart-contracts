@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {IPoolDataProvider} from "./interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "./interfaces/IDeFiProtocolAdapter.sol";
 
-contract AAVEProtocolAdapter is IDeFiProtocolAdapter {
+contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     uint256 internal constant RAY = 1e27;
 
     address public immutable aaveLendingPool;
