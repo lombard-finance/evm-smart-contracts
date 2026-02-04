@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity ^0.8.24;
 
-import {IHub, ISpoke} from "./interfaces/IAAVE.sol";
-import {IDeFiProtocolAdapter} from "./interfaces/IDeFiProtocolAdapter.sol";
+import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
+import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 
 contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     IHub[] public aaveV4Hubs;

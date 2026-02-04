@@ -414,7 +414,7 @@ contract SmartAccountsRegistry is
                 accountInfo_.utxoIds.length - 1
             ];
             accountInfo_.utxoIds.pop(); // ToDO: Change logic to delete this UTXO later
-            delete $.utxos[utxoId]; // ToDO: Change logic to delete this UTXO later
+            // delete $.utxos[utxoId]; // ToDO: Change logic to delete this UTXO later
 
             unchecked {
                 i++;
@@ -645,7 +645,7 @@ contract SmartAccountsRegistry is
                 $
             )
         ) {
-            delete $.utxos[utxoIdentifier_];
+            // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
             return;
         }
 
@@ -721,7 +721,7 @@ contract SmartAccountsRegistry is
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
-            delete $.utxos[utxoIdentifier_];
+            // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 utxo_.txId,
