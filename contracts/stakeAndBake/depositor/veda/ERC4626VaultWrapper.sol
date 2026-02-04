@@ -11,6 +11,7 @@ import {ERC4626Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC2
 import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import {IDepositor} from "../IDepositor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IDeFiVault} from "../../../interfaces/IDeFiVault.sol";
 import {ITeller} from "./ITeller.sol";
 import {IQueue} from "./IQueue.sol";
 import {FixedPointMathLib} from "../../../libs/FixedPointMathLib.sol";
@@ -26,6 +27,7 @@ import {FixedPointMathLib} from "../../../libs/FixedPointMathLib.sol";
  */
 contract ERC4626VaultWrapper is
     IDepositor,
+    IDeFiVault,
     ERC4626Upgradeable,
     ERC20PausableUpgradeable,
     ERC20PermitUpgradeable,
@@ -324,7 +326,7 @@ contract ERC4626VaultWrapper is
         return _getERC4626VaultWrapperStorage().vaultQueue;
     }
 
-    function bsaToken() public view returns (IERC20) {
+    function btcb() public view returns (IERC20) {
         return _getERC4626VaultWrapperStorage().btcb;
     }
 
