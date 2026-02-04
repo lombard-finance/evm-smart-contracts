@@ -414,7 +414,7 @@ contract SmartAccountsRegistry is
                 accountInfo_.utxoIds.length - 1
             ];
             accountInfo_.utxoIds.pop(); // ToDO: Change logic to delete this UTXO later
-            delete $.utxos[utxoId]; // ToDO: Change logic to delete this UTXO later
+            // delete $.utxos[utxoId]; // ToDO: Change logic to delete this UTXO later
 
             unchecked {
                 i++;
@@ -645,6 +645,7 @@ contract SmartAccountsRegistry is
                 $
             )
         ) {
+            // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
             return;
         }
 
@@ -720,7 +721,7 @@ contract SmartAccountsRegistry is
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
-            delete $.utxos[utxoIdentifier_];
+            // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 utxo_.txId,
@@ -772,7 +773,7 @@ contract SmartAccountsRegistry is
             bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
                 txId_,
                 vout_,
-                uint8(UTXOStatus.Unknown)
+                uint8(UTXOStatus.Rejected)
             );
 
             $.mailbox.send(
@@ -781,20 +782,13 @@ contract SmartAccountsRegistry is
                 BsaAssets.LEDGER_CALLER,
                 rawPayload
             );
+            $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
             return true;
         }
         return false;
     }
 
     function _utxoIdentifier(
-        bytes32 txId_,
-        uint32 vout_
-    ) internal pure returns (bytes32) {
-        return bytes32((uint256(txId_) << 32) | vout_);
-    }
-
-    // alternative version
-    function _utxoIdentifier_(
         bytes32 txId_,
         uint32 vout_
     ) internal pure returns (bytes32) {

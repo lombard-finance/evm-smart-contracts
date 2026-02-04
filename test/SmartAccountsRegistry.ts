@@ -151,7 +151,7 @@ describe('SmartAccountsRegistry', function () {
     snapshotTimestamp = (await ethers.provider.getBlock('latest'))!.timestamp;
 
     // Temp
-    const selectorStr = 'RoleGranted(bytes32,address,address)';
+    const selectorStr = 'ArbiterVersion(bytes,uint256,bytes)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
   });
@@ -278,7 +278,7 @@ describe('SmartAccountsRegistry', function () {
         );
         const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -342,7 +342,7 @@ describe('SmartAccountsRegistry', function () {
         );
         const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,

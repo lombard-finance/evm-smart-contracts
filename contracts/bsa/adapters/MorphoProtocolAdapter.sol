@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Id, IMorphoStaticTyping, MarketParams, Position} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
-import {IDeFiProtocolAdapter} from "./interfaces/IDeFiProtocolAdapter.sol";
+import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 
 contract MorphoProtocolAdapter is IDeFiProtocolAdapter, Ownable {
     using MarketParamsLib for MarketParams;
