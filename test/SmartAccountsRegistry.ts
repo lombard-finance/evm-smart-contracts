@@ -26,6 +26,7 @@ import {
 import {
   Consortium,
   IRebalanceStrategy,
+  ISmartAccountRegistry,
   Mailbox,
   NativeLBTC,
   RatioFeedMock,
@@ -1791,91 +1792,160 @@ notary1 and notary2 must be the 1st signers
     });
   });
 
-  describe('Unbonding', function () {
-    describe('Unbonding UTXO', function () {
-      const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-      const vout = 0;
-      const amount = 12345;
-      const txId1 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-      const vout1 = 0;
-      const amount1 = 12325;
-      const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
-      const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-      const tweakPart2 =
-        '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      const signatures =
-        '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
+  describe('Unbonding many utxo', function () {
+    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
+    let gmpMsgs: Array<MessageSentEvent.OutputObject>;
+    let totalDeposited: bigint;
+    const numberOfUtxos = 10;
 
-      before(async function () {
-        await snapshot.restore();
+    beforeEach(async () => {
+      await snapshot.restore();
+
+      utxos = [];
+      gmpMsgs = [];
+      totalDeposited = 0n;
+      for (let i = 0; i < numberOfUtxos; i++) {
+        const vout = BigInt(i);
+        const value = 100_000n * BigInt(i + 1);
+        totalDeposited += value;
+        utxos.push({
+          txId,
+          vout,
+          value,
+          account: dstAddress
+        });
+
+        // const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 4], BOND_DISCARDED_MSG_SELECTOR);
+        // const payload = getGMPPayload(
+        //   encode(['address'], [mailbox.address]),
+        //   CHAIN_ID,
+        //   LEDGER_CHAIN_ID,
+        //   i + 1,
+        //   encode(['address'], [sar.address]),
+        //   BSA_MODULE_ADDRESS,
+        //   LEDGER_CALLER,
+        //   body
+        // );
+        // gmpMsgs.push({
+        //   destinationLChainId: LEDGER_CHAIN_ID,
+        //   msgSender: sar.address,
+        //   recipient: BSA_MODULE_ADDRESS,
+        //   payload
+        // });
 
         await deliverUtxoData(
           sar,
           txId,
-          vout,
-          amount,
+          Number(vout),
+          Number(value),
           dstAddress,
           pubKey,
-          tweakPart2,
+          tweak,
           signatures,
           sarBytes,
           [notary1, notary2],
           [true, true],
           signer1
         );
-        await deliverUtxoData(
-          sar,
-          txId1,
-          vout1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      });
+      }
+    });
 
-      // it(`reject if rebalancing is not required`, async function () {
-      //   const sender = signer1;
-      //   await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
-      // });
-
-      it(`unbond 1st UTXO: success`, async function () {
+    it('unbond one by one', async () => {
+      for (let i = 0; i < numberOfUtxos; i++) {
         const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        expect(utxosBefore.length).to.be.equal(2);
+        expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 4], BOND_DISCARDED_MSG_SELECTOR);
+        const utxo = utxosBefore[0].utxo;
+        console.log(`i = ${i}\tvout=${utxo.vout}`);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+          BOND_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
           LEDGER_CHAIN_ID,
-          1,
+          i + 1,
           encode(['address'], [sar.address]),
           BSA_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
 
-        const tx = await sar.connect(recipient).unbond([0], amount);
+        const tx = await sar.connect(recipient).unbond([0], utxo.value);
 
-        await expect(tx).to.emit(sar, 'Unbonded').withArgs(recipient, txId, vout, amount);
+        await expect(tx).to.emit(sar, 'Unbonded').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -amount);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
-        const status = await sar.getUTXOStatus(txId, vout);
+        const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unbonded
 
-        const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(2); // CollateralActive
-
         const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        expect(utxosAfter.length).to.be.equal(1);
+        expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
+      }
+    });
+
+    const args = [
+      {
+        name: 'all',
+        unbondedUtxos: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        activeUtxo: []
+      },
+      {
+        name: 'even',
+        unbondedUtxos: [0, 2, 4, 6, 8],
+        activeUtxo: [1, 3, 5, 7, 9]
+      }
+    ];
+
+    args.forEach(arg => {
+      it(`unbonding ${arg.name}`, async function () {
+        const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+
+        let totalAmount = 0n;
+        const expectedGmpMessages: RegExp[] = [];
+        arg.unbondedUtxos.forEach(id => {
+          const utxo = utxosBefore[id].utxo;
+          totalAmount += utxo.value;
+
+          const rBody = getPayloadForAction(
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+            BOND_DISCARDED_MSG_SELECTOR
+          );
+          const rPayload = getGMPPayload(
+            encode(['address'], [mailbox.address]),
+            CHAIN_ID,
+            LEDGER_CHAIN_ID,
+            123456789,
+            encode(['address'], [sar.address]),
+            BSA_MODULE_ADDRESS,
+            LEDGER_CALLER,
+            rBody
+          );
+
+          //Make pattern nonce insensitive
+          const regex = new RegExp(rPayload.replace('75bcd15', '[0-9a-f]{7}'));
+          expectedGmpMessages.push(regex);
+        });
+
+        const tx = await sar.connect(recipient).unbond(arg.unbondedUtxos, totalAmount);
+
+        for (const regex of expectedGmpMessages) {
+          await expect(tx)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+        }
+
+        const expectedActiveUtxos: ISmartAccountRegistry.UTXOWithStatusStructOutput[] = [];
+        arg.activeUtxo.forEach(id => {
+          expectedActiveUtxos.push(utxosBefore[id]);
+        });
+
+        const utxoAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        await expect([...utxoAfter]).to.have.deep.members(expectedActiveUtxos);
       });
     });
   });
