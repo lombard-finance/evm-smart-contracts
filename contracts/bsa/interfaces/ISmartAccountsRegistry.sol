@@ -228,6 +228,19 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOWithStatus memory utxo);
 
     /**
+     * Returns the details of pending of a utxo with tweak data.
+     *
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return utxo the utxo details
+     * @return tweak the raw tweak data
+     */
+    function getUTXODetailsWithTweak(
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (UTXOWithStatus memory utxo, bytes memory tweak);
+
+    /**
      * Returns the list of all user's utxo.
      *
      * @param account the account owning UTXO

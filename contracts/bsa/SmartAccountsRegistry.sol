@@ -507,6 +507,25 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function getUTXODetailsWithTweak(
+        bytes32 txId_,
+        uint32 vout_
+    ) external view override returns (UTXOWithStatus memory, bytes memory) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
+        return (
+            UTXOWithStatus(
+                $.utxos[utxoIndentifier],
+                $.utxoStatus[utxoIndentifier]
+            ),
+            $.tweaks[$.utxos[utxoIndentifier].tweakKey]
+        );
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function getUTXOsForAccount(
         address account_
     ) external view returns (UTXOWithStatus[] memory utxos) {
