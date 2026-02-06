@@ -11,6 +11,8 @@ library BsaAssets {
     error BsaAssets_ZeroAddress();
     error BsaAssets_ZeroTxId();
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
+    error BsaAssets_ZeroTimestamp();
+    error BsaAssets_EmptyScriptPubKey();
 
     struct BondPendingMsg {
         bytes32 txId;
@@ -22,6 +24,8 @@ library BsaAssets {
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnboundSig;
         bytes32 tweakKey;
+        uint64 timestamp;
+        bytes returnScriptPubKey;
     }
 
     struct BondConfirmedMsg {
@@ -35,9 +39,14 @@ library BsaAssets {
         bytes signature; // consortium signature
     }
 
-    // bytes4(keccak256("BondPending(bytes32,uint32,uint256,bytes,bytes)"))
-    //                                 txid   vout   amount tweak signatures
-    bytes4 internal constant BOND_PENDING_MSG_SELECTOR = 0xf5ad3f59;
+    struct FeeUpdatedMsg {
+        uint64 timestamp; // timestamp when fee is becomes applicable
+        uint32 fee; // The fee amount in satoshis
+    }
+
+    // bytes4(keccak256("BondPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
+    //                                 txid  out|timestamp amount dstAddress tweak signatures returnScriptPubKey
+    bytes4 internal constant BOND_PENDING_MSG_SELECTOR = 0x5666cf66;
     // bytes4(keccak256("BondConfirmed(bytes32,uint32)"))
     //                                   txid   vout
     bytes4 internal constant BOND_CONFIRMED_MSG_SELECTOR = 0x814b223f;
@@ -45,8 +54,21 @@ library BsaAssets {
     //                                   txid   vout  status
     bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0x720ddbef;
     // bytes4(keccak256("ArbiterVersion(bytes,uint256,bytes)"))
-    //                                          pcr0  xpiration signature
+    //                                   pcr0 expiration signature
     bytes4 internal constant ARBITER_VERSION_MSG_SELECTOR = 0x4c86f081;
+    // bytes4(keccak256("FeeUpdated(uint256)"))
+    //                            fee|timestamp
+    bytes4 internal constant FEE_UPDATED_MSG_SELECTOR = 0x8c4d35e5;
+
+    uint256 internal constant VOUT_SHIFT = 256 - 32;
+    uint256 internal constant VOUT_MASK = 0xFFFFFFFF << VOUT_SHIFT;
+
+    uint256 internal constant TIMESTAMP_SHIFT = 256 - 32 - 64;
+    uint256 internal constant TIMESTAMP_MASK =
+        0xFFFFFFFFFFFFFFFF << TIMESTAMP_SHIFT;
+
+    uint256 internal constant FEE_SHIFT = 256 - 32;
+    uint256 internal constant FEE_MASK = 0xFFFFFFFF << FEE_SHIFT;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -76,7 +98,6 @@ library BsaAssets {
             );
         }
         bytes4 selector;
-        bytes memory tweakArray;
         bytes memory sigArray;
         bytes memory rawPayloadShifted;
         assembly {
@@ -92,16 +113,18 @@ library BsaAssets {
         }
 
         bytes32 rawDstAddress;
+        uint256 voutAndTimestamp;
         (
             bondPendingMsg.txId,
-            bondPendingMsg.vout,
+            voutAndTimestamp,
             bondPendingMsg.amount,
             rawDstAddress,
-            tweakArray,
-            sigArray
+            bondPendingMsg.tweak,
+            sigArray,
+            bondPendingMsg.returnScriptPubKey
         ) = abi.decode(
             rawPayloadShifted,
-            (bytes32, uint32, uint256, bytes32, bytes, bytes)
+            (bytes32, uint256, uint256, bytes32, bytes, bytes, bytes)
         );
         if (bondPendingMsg.amount == 0) {
             revert BsaAssets_ZeroAmount();
@@ -112,6 +135,18 @@ library BsaAssets {
         bondPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
         if (bondPendingMsg.dstAddress == address(0)) {
             revert BsaAssets_ZeroAddress();
+        }
+        bondPendingMsg.vout = uint32(
+            (voutAndTimestamp & VOUT_MASK) >> VOUT_SHIFT
+        );
+        bondPendingMsg.timestamp = uint64(
+            (voutAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
+        );
+        if (bondPendingMsg.timestamp == 0) {
+            revert BsaAssets_ZeroTimestamp();
+        }
+        if (bondPendingMsg.returnScriptPubKey.length == 0) {
+            revert BsaAssets_EmptyScriptPubKey();
         }
 
         bytes memory sig1 = new bytes(SIG_SIZE);
@@ -141,11 +176,10 @@ library BsaAssets {
                 src := add(src, 0x20)
             }
         }
-        bondPendingMsg.tweak = tweakArray;
         bondPendingMsg.unbondingChallengeResolutionSig = sig1;
         bondPendingMsg.rebalanceChallengeResolutionSig = sig2;
         bondPendingMsg.operatorUnboundSig = sig3;
-        bondPendingMsg.tweakKey = keccak256(tweakArray);
+        bondPendingMsg.tweakKey = keccak256(bondPendingMsg.tweak);
     }
 
     function decodeBondConfirmedMsg(
@@ -197,6 +231,33 @@ library BsaAssets {
             arbiterVersionMsg.expiration,
             arbiterVersionMsg.signature
         ) = abi.decode(rawPayloadShifted, (bytes, uint256, bytes));
+    }
+
+    function decodeFeeUpdatedMsg(
+        bytes memory rawPayload
+    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        bytes4 selector;
+        bytes memory rawPayloadShifted;
+        assembly {
+            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
+            rawPayloadShifted := add(rawPayload, 0x04)
+        }
+
+        if (selector != FEE_UPDATED_MSG_SELECTOR) {
+            revert BsaAssets_InvalidSelector(
+                FEE_UPDATED_MSG_SELECTOR,
+                selector
+            );
+        }
+        uint256 feeAndTimestamp;
+        (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
+        feeUpdatedMsg.fee = uint32((feeAndTimestamp & FEE_MASK) >> FEE_SHIFT);
+        feeUpdatedMsg.timestamp = uint64(
+            (feeAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
+        );
+        if (feeUpdatedMsg.timestamp == 0) {
+            revert BsaAssets_ZeroTimestamp();
+        }
     }
 
     function encodeDepositDiscarded(

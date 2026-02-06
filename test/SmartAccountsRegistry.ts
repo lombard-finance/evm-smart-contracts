@@ -156,18 +156,30 @@ describe('SmartAccountsRegistry', function () {
   async function prepareDepositMsgs(
     txId: string,
     vout: number,
+    timestamp: number,
     amount: number,
     dstAddress: string,
     pubKey: string,
     tweak: string,
-    signatures: string
+    signatures: string,
+    returnScriptPubKey: string
   ): Promise<{
     payloadDP: string;
     proofDP: string;
     payloadDC: string;
     proofDC: string;
   }> {
-    const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
+    const bodyDP = buildBondPendingPayload(
+      txId,
+      vout,
+      timestamp,
+      amount,
+      dstAddress,
+      pubKey,
+      tweak,
+      signatures,
+      returnScriptPubKey
+    );
     let nonce = Number(randomBigInt(8));
     const payloadDP = getGMPPayload(
       LEDGER_MAILBOX,
@@ -203,6 +215,7 @@ describe('SmartAccountsRegistry', function () {
 
   const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
   const vout = 0;
+  const timestamp = Math.round(Date.now() / 1000) - 1;
   const amount = 12345;
   const dstAddress = RECIPIENT_ADDRESS;
   const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
@@ -215,6 +228,8 @@ describe('SmartAccountsRegistry', function () {
   const signature3 =
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
   const signatures = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+  const returnScriptPubKey = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
+  const returnScriptPubKey1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
   /*
 notary1 and notary2 must be the 1st signers
@@ -265,7 +280,17 @@ notary1 and notary2 must be the 1st signers
         let proofDP = '';
         const tries = 100n;
         for (let j = 0n; j < tries; j++) {
-          const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
+          const bodyDP = buildBondPendingPayload(
+            txId,
+            vout,
+            timestamp,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures,
+            returnScriptPubKey
+          );
           let nonce = Number(randomBigInt(8));
           const payloadDP = getGMPPayload(
             LEDGER_MAILBOX,
@@ -324,11 +349,13 @@ notary1 and notary2 must be the 1st signers
       ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
         txId,
         vout,
+        timestamp,
         amount,
         dstAddress,
         pubKey,
         tweak,
-        signatures
+        signatures,
+        returnScriptPubKey
       ));
     });
 
@@ -396,7 +423,6 @@ notary1 and notary2 must be the 1st signers
       await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
-
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(txId, vout);
@@ -445,11 +471,13 @@ notary1 and notary2 must be the 1st signers
         ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
+          timestamp,
           amount,
           dstAddress,
           pubKey,
           tweak,
-          signatures
+          signatures,
+          returnScriptPubKey
         ));
       });
 
@@ -508,10 +536,12 @@ notary1 and notary2 must be the 1st signers
           txId,
           vout,
           amount,
+          timestamp,
           dstAddress,
           pubKey,
           tweak,
-          signatures
+          signatures,
+          returnScriptPubKey
         ));
       });
 
@@ -553,6 +583,37 @@ notary1 and notary2 must be the 1st signers
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
+      it('processBond() BondPending sends back GMP BondDiscarded if public script key is different', async function () {
+        let { payloadDP: payloadDP1, proofDP: proofDP1 } = await prepareDepositMsgs(
+          txId,
+          vout + 10,
+          amount,
+          timestamp,
+          dstAddress,
+          pubKey,
+          tweak,
+          signatures,
+          returnScriptPubKey1
+        );
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BOND_DISCARDED_MSG_SELECTOR);
+        const rPayload1 = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          2,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+        const txDP1 = await sar.connect(signer1).processBond(payloadDP1, proofDP1);
+        await expect(txDP1)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload1);
+
+        expect(await sar.getUTXOStatus(txId, vout + 10)).to.be.equal(5);
+      });
+
       //TODO: verify if that is ok
       it('processBond() rejects repeated BondConfirmed', async function () {
         await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
@@ -573,11 +634,13 @@ notary1 and notary2 must be the 1st signers
         ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
+          timestamp,
           amount,
           dstAddress,
           pubKey,
           tweak,
-          signatures
+          signatures,
+          returnScriptPubKey
         ));
       });
 
@@ -606,11 +669,13 @@ notary1 and notary2 must be the 1st signers
         ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
+          timestamp,
           amount,
           dstAddress,
           pubKey,
           tweak,
-          signatures
+          signatures,
+          returnScriptPubKey
         ));
       });
 
@@ -671,11 +736,13 @@ notary1 and notary2 must be the 1st signers
         ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
+          timestamp,
           amount,
           dstAddress,
           pubKey,
           tweak,
-          signatures
+          signatures,
+          returnScriptPubKey
         ));
       });
 
@@ -698,14 +765,37 @@ notary1 and notary2 must be the 1st signers
   describe('Rebalancing FIFO', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<MessageSentEvent.OutputObject>;
+    let bodies: Array<string>;
     let total: bigint;
     const numberOfUtxos = 10;
+    const generateGmpMsgList = (bodies: string[]): any[] => {
+      const msgList = [];
+      for (let i = 0; i < bodies.length; i++) {
+        const payload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          bodies.length - i,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          bodies[i]
+        );
+        msgList.push({
+          destinationLChainId: LEDGER_CHAIN_ID,
+          msgSender: sar.address,
+          recipient: BSA_MODULE_ADDRESS,
+          payload
+        });
+      }
+      return msgList;
+    };
 
     beforeEach(async () => {
       await snapshot.restore();
 
       const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-        'SimpleRebalanceStrategy',
+        'FifoRebalanceStrategy',
         [],
         false
       );
@@ -714,6 +804,7 @@ notary1 and notary2 must be the 1st signers
 
       utxos = [];
       gmpMsgs = [];
+      bodies = [];
       total = 0n;
       for (let i = 0; i < numberOfUtxos; i++) {
         const vout = BigInt(i);
@@ -727,32 +818,19 @@ notary1 and notary2 must be the 1st signers
         });
 
         const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          i + 1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push({
-          destinationLChainId: LEDGER_CHAIN_ID,
-          msgSender: sar.address,
-          recipient: BSA_MODULE_ADDRESS,
-          payload
-        });
+        bodies.push(body);
 
         await deliverUtxoData(
           sar,
           txId,
           i,
+          timestamp,
           Number(value),
           dstAddress,
           pubKey,
           tweak,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -761,48 +839,53 @@ notary1 and notary2 must be the 1st signers
       }
     });
 
+    afterEach(async () => {
+      eventsSpent.length = 0;
+      eventsMsgSent.length = 0;
+    });
+
     const args = [
       {
         name: 'debt = 1sat',
         debt: () => 1n,
         rebalancedUtxos: () => [utxos[0]],
         activeUtxos: () => utxos.slice(1),
-        gmpMsgs: () => [gmpMsgs[0]]
+        gmpMsgs: () => generateGmpMsgList([bodies[0]])
       },
       {
-        name: 'debt = last utxo',
+        name: 'debt = first utxo',
         debt: () => utxos[0].value,
         rebalancedUtxos: () => [utxos[0]],
         activeUtxos: () => utxos.slice(1),
-        gmpMsgs: () => [gmpMsgs[0]]
+        gmpMsgs: () => generateGmpMsgList([bodies[0]])
       },
       {
-        name: 'debt = last utxo + 1sat',
+        name: 'debt = first utxo + 1sat',
         debt: () => utxos[0].value + 1n,
         rebalancedUtxos: () => utxos.slice(0, 2),
         activeUtxos: () => utxos.slice(2),
-        gmpMsgs: () => gmpMsgs.slice(0, 2)
+        gmpMsgs: () => generateGmpMsgList(bodies.slice(0, 2))
       },
       {
         name: 'debt is = Sum(1..4) utxos',
-        debt: () => total - utxos[numberOfUtxos - 1].value,
-        rebalancedUtxos: () => utxos.slice(0, 3),
+        debt: () => total - utxos.slice(4).reduce((res, a) => res + a.value, 0n),
+        rebalancedUtxos: () => utxos.slice(0, 4),
         activeUtxos: () => utxos.slice(4),
-        gmpMsgs: () => gmpMsgs.slice(0, 3)
+        gmpMsgs: () => generateGmpMsgList(bodies.slice(0, 4))
       },
       {
         name: 'debt = total - 1sat',
         debt: () => total - 1n,
         rebalancedUtxos: () => utxos,
         activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
+        gmpMsgs: () => generateGmpMsgList(bodies)
       },
       {
         name: 'debt = total',
         debt: () => total,
         rebalancedUtxos: () => utxos,
         activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
+        gmpMsgs: () => generateGmpMsgList(bodies)
       }
     ];
 
@@ -917,11 +1000,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId,
           i,
+          timestamp,
           Number(value),
           dstAddress,
           pubKey,
           tweak,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1076,11 +1161,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId,
           i,
+          timestamp,
           Number(value),
           dstAddress,
           pubKey,
           tweak,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1223,9 +1310,32 @@ notary1 and notary2 must be the 1st signers
 
   describe('Rebalancing by value ascending', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<MessageSentEvent.OutputObject>;
+    let bodies: Array<{ order: Number; body: string; value: BigInt }>;
     let total: bigint;
     const numberOfUtxos = 10;
+    const generateGmpMsgList = (bodies: { order: Number; body: string; value: BigInt }[]): any[] => {
+      const msgList = [];
+      const sortedBodies = bodies.sort((a, b) => Number(b.order) - Number(a.order));
+      for (let i = 0; i < sortedBodies.length; i++) {
+        const payload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          i + 1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          sortedBodies[i].body
+        );
+        msgList.push({
+          destinationLChainId: LEDGER_CHAIN_ID,
+          msgSender: sar.address,
+          recipient: BSA_MODULE_ADDRESS,
+          payload
+        });
+      }
+      return msgList;
+    };
 
     beforeEach(async () => {
       await snapshot.restore();
@@ -1239,7 +1349,7 @@ notary1 and notary2 must be the 1st signers
       rebalanceStrategy.address = await rebalanceStrategy.getAddress();
       await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
-      gmpMsgs = [];
+      bodies = [];
       total = 0n;
       let utxosUnsorted: Array<SpentOnRebalanceEvent.OutputObject> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
@@ -1252,15 +1362,19 @@ notary1 and notary2 must be the 1st signers
           value,
           account: dstAddress
         });
+        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        bodies.push({ order: i, body: body, value: value });
         await deliverUtxoData(
           sar,
           txId,
           i,
+          timestamp,
           Number(value),
           dstAddress,
           pubKey,
           tweak,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1269,25 +1383,7 @@ notary1 and notary2 must be the 1st signers
       }
 
       utxos = utxosUnsorted.sort((a, b) => Number(b.value - a.value));
-      for (let i = 0; i < utxos.length; i++) {
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), utxos[i].vout, 3], BOND_DISCARDED_MSG_SELECTOR);
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          utxos.length - i,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push({
-          destinationLChainId: LEDGER_CHAIN_ID,
-          msgSender: sar.address,
-          recipient: BSA_MODULE_ADDRESS,
-          payload
-        });
-      }
+      bodies = bodies.sort((a, b) => (b.value > a.value ? 1 : b.value < a.value ? -1 : 0));
     });
 
     const args = [
@@ -1296,42 +1392,42 @@ notary1 and notary2 must be the 1st signers
         debt: () => 1n,
         rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
         activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
+        gmpMsgs: () => generateGmpMsgList([bodies[numberOfUtxos - 1]])
       },
       {
         name: 'debt = last utxo',
         debt: () => utxos[numberOfUtxos - 1].value,
         rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
         activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
+        gmpMsgs: () => generateGmpMsgList([bodies[numberOfUtxos - 1]])
       },
       {
         name: 'debt = last utxo + 1sat',
         debt: () => utxos[numberOfUtxos - 1].value + 1n,
         rebalancedUtxos: () => utxos.slice(numberOfUtxos - 2),
         activeUtxos: () => utxos.slice(0, numberOfUtxos - 2),
-        gmpMsgs: () => gmpMsgs.slice(numberOfUtxos - 2)
+        gmpMsgs: () => generateGmpMsgList(bodies.slice(numberOfUtxos - 2))
       },
       {
         name: 'debt is = Sum(4..1) utxos',
         debt: () => total - utxos[0].value,
         rebalancedUtxos: () => utxos.slice(1),
         activeUtxos: () => [utxos[0]],
-        gmpMsgs: () => gmpMsgs.slice(1)
+        gmpMsgs: () => generateGmpMsgList(bodies.slice(1))
       },
       {
         name: 'debt = total - 1sat',
         debt: () => total - 1n,
         rebalancedUtxos: () => utxos,
         activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
+        gmpMsgs: () => generateGmpMsgList(bodies)
       },
       {
         name: 'debt = total',
         debt: () => total,
         rebalancedUtxos: () => utxos,
         activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
+        gmpMsgs: () => generateGmpMsgList(bodies)
       }
     ];
 
@@ -1404,15 +1500,19 @@ notary1 and notary2 must be the 1st signers
   describe('Rebalancing', function () {
     const txId1 = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
     const vout1 = 0;
+    const timestamp1 = Date.now() / 1000 - 5;
     const amount1 = 12345;
     const txId2 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
     const vout2 = 2;
+    const timestamp2 = Date.now() / 1000 - 3;
     const amount2 = 22325;
     const txId3 = '0x78a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
     const vout3 = 1;
+    const timestamp3 = Date.now() / 1000 - 1;
     const amount3 = 32325;
     const txId4 = '0x79a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
     const vout4 = 3;
+    const timestamp4 = Date.now() / 1000 - 2;
     const amount4 = 42325;
     const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
@@ -1429,11 +1529,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId1,
           vout1,
+          timestamp1,
           amount1,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1443,11 +1545,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId2,
           vout2,
+          timestamp2,
           amount2,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1508,11 +1612,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId1,
           vout1,
+          timestamp1,
           amount1,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1522,11 +1628,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId2,
           vout2,
+          timestamp2,
           amount2,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1587,11 +1695,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId1,
           vout1,
+          timestamp1,
           amount1,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1601,11 +1711,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId4,
           vout4,
+          timestamp4,
           amount4,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1615,11 +1727,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId2,
           vout2,
+          timestamp2,
           amount2,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1629,11 +1743,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId3,
           vout3,
+          timestamp3,
           amount3,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1700,11 +1816,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId2,
           vout2,
+          timestamp2,
           amount2,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1714,11 +1832,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId4,
           vout4,
+          timestamp4,
           amount4,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1728,11 +1848,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId1,
           vout1,
+          timestamp1,
           amount1,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1742,11 +1864,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId3,
           vout3,
+          timestamp3,
           amount3,
           dstAddress,
           pubKey,
           tweakPart2,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1812,6 +1936,7 @@ notary1 and notary2 must be the 1st signers
       for (let i = 0; i < numberOfUtxos; i++) {
         const vout = BigInt(i);
         const value = 100_000n * BigInt(i + 1);
+        const timestamp = Date.now() / 1000 - i;
         totalDeposited += value;
         utxos.push({
           txId,
@@ -1842,11 +1967,13 @@ notary1 and notary2 must be the 1st signers
           sar,
           txId,
           Number(vout),
+          Number(timestamp),
           Number(value),
           dstAddress,
           pubKey,
           tweak,
           signatures,
+          returnScriptPubKey,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1959,15 +2086,18 @@ notary1 and notary2 must be the 1st signers
 function buildBondPendingPayload(
   txid: string,
   vout: number,
+  timestamp: number,
   amount: number,
   dstAddress: string,
   pubKey: string,
   tweak: string,
-  signatures: string
+  signatures: string,
+  returnScriptPubKey: string
 ): string {
+  const voutAndTimestamp = (BigInt(vout) << (256n - 32n)) | (BigInt(Math.round(timestamp)) << (256n - 96n));
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-    ['bytes32', 'uint32', 'uint256', 'address', 'bytes', 'bytes'],
-    [txid, vout, amount, dstAddress, tweak, signatures]
+    ['bytes32', 'uint256', 'uint256', 'address', 'bytes', 'bytes', 'bytes'],
+    [txid, voutAndTimestamp, amount, dstAddress, tweak, signatures, returnScriptPubKey]
   );
   return BSA_BOND_PENDING_SELECTOR + encoded.substring(2);
 }
@@ -1981,17 +2111,29 @@ async function deliverUtxoData(
   sar: SmartAccountsRegistry & Addressable,
   txId: string,
   vout: number,
+  timestamp: number,
   amount: number,
   dstAddress: string,
   pubKey: string,
   tweak: string,
   signatures: string,
+  returnScriptPubKey: string,
   sarBytes: string,
   notaries: Signer[],
   sigFlags: boolean[],
   signer: Signer
 ): Promise<undefined> {
-  const bodyDP = buildBondPendingPayload(txId, vout, amount, dstAddress, pubKey, tweak, signatures);
+  const bodyDP = buildBondPendingPayload(
+    txId,
+    vout,
+    timestamp,
+    amount,
+    dstAddress,
+    pubKey,
+    tweak,
+    signatures,
+    returnScriptPubKey
+  );
   let nonce = Number(randomBigInt(8));
   const payloadDP = getGMPPayload(
     LEDGER_MAILBOX,

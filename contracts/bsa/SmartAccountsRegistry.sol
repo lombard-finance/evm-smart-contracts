@@ -14,6 +14,7 @@ import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
 import "./interfaces/IRebalanceStrategy.sol";
 import "./BsaAssets.sol";
+import {BytesArrays} from "./libraries/Arrays.sol";
 
 contract SmartAccountsRegistry is
     ISmartAccountRegistry,
@@ -29,14 +30,17 @@ contract SmartAccountsRegistry is
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
     error ArbiterPcr0Malformed();
+    error FeeNotLatest();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
+    event NewFeeAdded(uint64 timestamp, uint32 fee);
 
     struct AccountInfo {
         uint256 expectedBalance;
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
+        bytes returnScriptPubKey;
     }
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
@@ -60,6 +64,7 @@ contract SmartAccountsRegistry is
         mapping(bytes32 => UTXO) utxos;
         mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
         IRebalanceStrategy[] rebalanceStrategies;
+        Fee[] feeList;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -328,6 +333,10 @@ contract SmartAccountsRegistry is
                     decodedMsg.signature
                 )
             );
+        } else if (selector == BsaAssets.FEE_UPDATED_MSG_SELECTOR) {
+            BsaAssets.FeeUpdatedMsg memory decodedMsg = BsaAssets
+                .decodeFeeUpdatedMsg(rawPayload);
+            _addNewFee($, decodedMsg.timestamp, decodedMsg.fee);
         } else {
             revert UnknownMesageType(selector);
         }
@@ -510,7 +519,12 @@ contract SmartAccountsRegistry is
     function getUTXODetailsWithTweak(
         bytes32 txId_,
         uint32 vout_
-    ) external view override returns (UTXOWithStatus memory, bytes memory) {
+    )
+        external
+        view
+        override
+        returns (UTXOWithStatus memory, bytes memory, bytes memory)
+    {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
@@ -519,7 +533,10 @@ contract SmartAccountsRegistry is
                 $.utxos[utxoIndentifier],
                 $.utxoStatus[utxoIndentifier]
             ),
-            $.tweaks[$.utxos[utxoIndentifier].tweakKey]
+            $.tweaks[$.utxos[utxoIndentifier].tweakKey],
+            $
+                .accountInfo[$.utxos[utxoIndentifier].dstAddress]
+                .returnScriptPubKey
         );
     }
 
@@ -550,6 +567,24 @@ contract SmartAccountsRegistry is
         bytes32 key_
     ) external view returns (bytes memory tweak) {
         return _getSmartAccountsRegistryStorage().tweaks[key_];
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getFeeHistory() external view returns (Fee[] memory) {
+        return _getSmartAccountsRegistryStorage().feeList;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getCurrentFee() external view returns (Fee memory) {
+        return
+            _getFee(
+                _getSmartAccountsRegistryStorage(),
+                uint64(block.timestamp)
+            );
     }
 
     /* internal functions */
@@ -609,6 +644,17 @@ contract SmartAccountsRegistry is
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
             revert UTXOAlreadyUsed();
         }
+        bytes storage returnScriptPubKey = $
+            .accountInfo[bondMsg.dstAddress]
+            .returnScriptPubKey;
+        if (returnScriptPubKey.length == 0) {
+            $.accountInfo[bondMsg.dstAddress].returnScriptPubKey = bondMsg
+                .returnScriptPubKey;
+        } else if (
+            !BytesArrays.Same(returnScriptPubKey, bondMsg.returnScriptPubKey)
+        ) {
+            $.rejectedUtxos[bondMsg.dstAddress][utxoIdentifier_] = true;
+        }
 
         if (
             _checkAndNotifyIfRejected(
@@ -625,10 +671,15 @@ contract SmartAccountsRegistry is
         if ($.tweaks[bondMsg.tweakKey].length == 0) {
             $.tweaks[bondMsg.tweakKey] = bondMsg.tweak;
         }
+        // console.logString("Here!!!");
+        Fee memory fee = _getFee($, bondMsg.timestamp);
+
         $.utxos[utxoIdentifier_] = UTXO(
             bondMsg.amount,
             bondMsg.txId,
             bondMsg.vout,
+            bondMsg.timestamp,
+            fee.fee,
             bondMsg.tweakKey,
             bondMsg.dstAddress,
             bondMsg.unbondingChallengeResolutionSig,
@@ -900,6 +951,40 @@ contract SmartAccountsRegistry is
             }
         }
         revert RebalanceStargegyUnknown();
+    }
+
+    function _getFee(
+        SmartAccountsRegistryStorage storage $,
+        uint64 timestamp
+    ) internal view returns (Fee memory) {
+        if ($.feeList.length == 0) {
+            return Fee(0, 0);
+        }
+        for (uint256 i = $.feeList.length - 1; i < type(uint256).max; ) {
+            Fee storage fee = $.feeList[i];
+            if (fee.timestamp < timestamp) {
+                return fee;
+            }
+            unchecked {
+                i--;
+            }
+        }
+        return Fee(0, 0);
+    }
+
+    function _addNewFee(
+        SmartAccountsRegistryStorage storage $,
+        uint64 timestamp,
+        uint32 fee
+    ) internal {
+        if (
+            $.feeList.length > 0 &&
+            $.feeList[$.feeList.length - 1].timestamp > timestamp
+        ) {
+            revert FeeNotLatest();
+        }
+        $.feeList.push(Fee(timestamp, fee));
+        emit NewFeeAdded(timestamp, fee);
     }
 
     function _getSmartAccountsRegistryStorage()

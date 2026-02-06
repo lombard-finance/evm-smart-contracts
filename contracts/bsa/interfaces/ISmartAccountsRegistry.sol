@@ -70,6 +70,8 @@ interface ISmartAccountRegistry {
         uint256 value;
         bytes32 txId;
         uint32 vout;
+        uint64 timestamp;
+        uint32 fee;
         bytes32 tweakKey;
         address dstAddress;
         bytes unbondingChallengeResolutionSig;
@@ -91,6 +93,11 @@ interface ISmartAccountRegistry {
         bytes pcr0; // the version identifier
         uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
         bytes signature; // consortium signature
+    }
+
+    struct Fee {
+        uint64 timestamp; // timestamp when fee is becomes applicable
+        uint32 fee; // The fee amount in satoshis
     }
 
     /**
@@ -234,11 +241,19 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
+     * @return returnScriptPubKey the bitcoin scriot pubkey that will receive unbonded BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,
         uint32 vout
-    ) external view returns (UTXOWithStatus memory utxo, bytes memory tweak);
+    )
+        external
+        view
+        returns (
+            UTXOWithStatus memory utxo,
+            bytes memory tweak,
+            bytes memory returnScriptPubKey
+        );
 
     /**
      * Returns the list of all user's utxo.
@@ -286,4 +301,18 @@ interface ISmartAccountRegistry {
         external
         view
         returns (IRebalanceStrategy strategy);
+
+    /**
+     * Returns fee history
+     *
+     * @return fees the array with historical fee data
+     */
+    function getFeeHistory() external view returns (Fee[] memory fees);
+
+    /**
+     * Returns currently applicable fee
+     *
+     * @return fee the current fee
+     */
+    function getCurrentFee() external view returns (Fee memory fee);
 }
