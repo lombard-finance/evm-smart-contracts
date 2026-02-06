@@ -390,10 +390,12 @@ notary1 and notary2 must be the 1st signers
 
     it('processBond() BondConfirmed', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const balanceBefore = await sar.currentBalance(recipient);
 
       const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
       await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
@@ -408,6 +410,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.operatorUnboundSig).to.be.equal(signature3);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      const balanceAfter = await sar.currentBalance(recipient);
+      expect(balanceAfter - balanceBefore).to.be.eq(amount);
 
       const totalSupplyAfter = await nativeLbtc.totalSupply();
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
