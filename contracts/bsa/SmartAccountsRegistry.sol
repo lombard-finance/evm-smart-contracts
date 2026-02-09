@@ -16,6 +16,7 @@ import "./interfaces/IRebalanceStrategy.sol";
 import "./BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
 
+/// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
     ISmartAccountRegistry,
     IHandler,
@@ -447,14 +448,12 @@ contract SmartAccountsRegistry is
         _unlock($, msg.sender, utxoIndexes_, amount_);
     }
 
-    // /**
-    //  * @inheritdoc ISmartAccountRegistry
-    //  */
-    // function unlock(
-    //     UTXOshort[] calldata utxos_
-    // ) external override {
-    //     _unlock(msg.sender, utxos_);
-    // }
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function unlock(UTXOshort[] calldata utxos_) external override {
+        _unlock(msg.sender, utxos_);
+    }
 
     /* getters */
 
@@ -834,30 +833,29 @@ contract SmartAccountsRegistry is
         emit NewAccountBalance(account_, accountInfo_.expectedBalance);
     }
 
-    // function _unlock(
-    //     address account_,
-    //     UTXOshort[] calldata utxos_
-    // ) internal {
-    //     uint256[] memory utxoIndexes = new uint256[](utxos_.length);
-    //     SmartAccountsRegistryStorage
-    //         storage $ = _getSmartAccountsRegistryStorage();
-    //     bool found;
-    //     for (uint256 i; i < utxos_.length; i++) {
-    //         found = false;
-    //         bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
-    //         for (uint256 j; j < utxoIds_.length; j++) {
-    //             UTXO storage utxo = $.utxos[utxoIds_[i]];
-    //             if (utxo.txId == utxos_[i].txId && utxo.vout == utxos_[i].vout) {
-    //                 utxoIndexes[i] = j;
-    //                 found = true;
-    //             }
-    //             if (!found) {
-    //                 revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
-    //             }
-    //         }
-    //     }
-    //     _unlock($, account_, utxoIndexes, uint256(0));
-    // }
+    function _unlock(address account_, UTXOshort[] calldata utxos_) internal {
+        uint256[] memory utxoIndexes = new uint256[](utxos_.length);
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        bool found;
+        for (uint256 i; i < utxos_.length; i++) {
+            found = false;
+            bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
+            for (uint256 j; j < utxoIds_.length; j++) {
+                UTXO storage utxo = $.utxos[utxoIds_[i]];
+                if (
+                    utxo.txId == utxos_[i].txId && utxo.vout == utxos_[i].vout
+                ) {
+                    utxoIndexes[i] = j;
+                    found = true;
+                }
+                if (!found) {
+                    revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
+                }
+            }
+        }
+        _unlock($, account_, utxoIndexes, uint256(0));
+    }
 
     function _isRejected(
         address account_,

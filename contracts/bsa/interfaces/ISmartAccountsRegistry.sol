@@ -164,12 +164,12 @@ interface ISmartAccountRegistry {
      */
     function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
 
-    // /**
-    //  * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
-    //  *
-    //  * @param utxos_ the the utxos to withdraw
-    //  */
-    // function unlock(UTXOshort[] calldata utxos_) external;
+    /**
+     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+     *
+     * @param utxos_ the the utxos to withdraw
+     */
+    function unlock(UTXOshort[] calldata utxos_) external;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on

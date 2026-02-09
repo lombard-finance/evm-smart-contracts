@@ -21,9 +21,11 @@ import {
   NEW_VALSET,
   randomBigInt,
   Signer,
-  signPayload
+  signPayload,
+  deployContractWithExternalLibs
 } from './helpers';
 import {
+  BsaAssets,
   Consortium,
   IRebalanceStrategy,
   ISmartAccountRegistry,
@@ -117,14 +119,14 @@ describe('SmartAccountsRegistry', function () {
     rebalanceStrategy.address = await rebalanceStrategy.getAddress();
 
     // SmartAccountsRegistry
-    sar = await deployContract<SmartAccountsRegistry & Addressable>('SmartAccountsRegistry', [
-      owner.address,
-      0n,
-      mailbox.address,
-      nativeLbtc.address,
-      LEDGER_CHAIN_ID,
-      rebalanceStrategy.address
-    ]);
+    const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+    const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
+      'SmartAccountsRegistry',
+      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, rebalanceStrategy.address],
+      true,
+      { BsaAssets: bsaAssetLibAddress }
+    );
     sar.address = await sar.getAddress();
     sarBytes = encode(['address'], [sar.address]);
 
@@ -2007,7 +2009,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const tx = await sar.connect(recipient).unlock([0], utxo.value);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value);
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx)
@@ -2066,7 +2068,7 @@ notary1 and notary2 must be the 1st signers
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient).unlock(arg.unlockedUtxos, totalAmount);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)'](arg.unlockedUtxos, totalAmount);
 
         for (const regex of expectedGmpMessages) {
           await expect(tx)

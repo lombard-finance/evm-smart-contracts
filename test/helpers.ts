@@ -4,6 +4,7 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { AddressLike, BaseContract, BigNumberish, ContractMethodArgs, randomBytes, Signature } from 'ethers';
 import { Consortium, NativeLBTC, StakedLBTC } from '../typechain-types';
 import { BytesLike } from 'ethers/lib.commonjs/utils/data';
+import { Libraries } from '@nomicfoundation/hardhat-ethers/types';
 
 export type Signer = HardhatEthersSigner & {
   publicKey: string;
@@ -276,6 +277,18 @@ export async function deployContract<T extends BaseContract>(
   return factory.attach(contract.target) as T;
 }
 
+export async function deployContractWithExternalLibs<T extends BaseContract>(
+  contractName: string,
+  args: any[],
+  isProxy: boolean = true,
+  libs?: Libraries
+): Promise<T> {
+  const factory = await ethers.getContractFactory(contractName, { libraries: libs });
+  const contract = await (isProxy ? upgrades.deployProxy(factory, args) : factory.deploy(...args));
+  await contract.waitForDeployment();
+
+  return factory.attach(contract.target) as T;
+}
 export async function getSignersWithPrivateKeys(phrase?: string): Promise<Signer[]> {
   return (await ethers.getSigners()).map((signer, i) => {
     const mnemonic = ethers.Mnemonic.fromPhrase(phrase || config.networks.hardhat.accounts.mnemonic);

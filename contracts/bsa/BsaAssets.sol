@@ -90,7 +90,7 @@ library BsaAssets {
 
     function decodeLockPendingMsg(
         bytes memory rawPayload
-    ) internal pure returns (LockPendingMsg memory lockPendingMsg) {
+    ) public pure returns (LockPendingMsg memory lockPendingMsg) {
         if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_PENDING_MSG_MIN_LENGTH,
@@ -184,7 +184,7 @@ library BsaAssets {
 
     function decodeLockConfirmedMsg(
         bytes memory rawPayload
-    ) internal pure returns (LockConfirmedMsg memory lockConfirmedMsg) {
+    ) public pure returns (LockConfirmedMsg memory lockConfirmedMsg) {
         if (rawPayload.length != DEPOSIT_CONFIRMED_MSG_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_CONFIRMED_MSG_LENGTH,
@@ -212,7 +212,7 @@ library BsaAssets {
 
     function decodeArbiterVersionMsg(
         bytes memory rawPayload
-    ) internal pure returns (ArbiterVersionMsg memory arbiterVersionMsg) {
+    ) public pure returns (ArbiterVersionMsg memory arbiterVersionMsg) {
         bytes4 selector;
         bytes memory rawPayloadShifted;
         assembly {
@@ -235,7 +235,7 @@ library BsaAssets {
 
     function decodeFeeUpdatedMsg(
         bytes memory rawPayload
-    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
         bytes4 selector;
         bytes memory rawPayloadShifted;
         assembly {
@@ -264,7 +264,7 @@ library BsaAssets {
         bytes32 txId,
         uint32 vout,
         uint8 status
-    ) internal pure returns (bytes memory) {
+    ) public pure returns (bytes memory) {
         if (txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
         }
