@@ -20,9 +20,9 @@ library BsaAssets {
         uint256 amount;
         address dstAddress;
         bytes tweak;
-        bytes unbondingChallengeResolutionSig;
+        bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
-        bytes operatorUnboundSig;
+        bytes operatorUnlockSig;
         bytes32 tweakKey;
         uint64 timestamp;
         bytes returnScriptPubKey;
@@ -88,9 +88,9 @@ library BsaAssets {
         bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
-    function decodeBondPendingMsg(
+    function decodeLockPendingMsg(
         bytes memory rawPayload
-    ) internal pure returns (LockPendingMsg memory bondPendingMsg) {
+    ) internal pure returns (LockPendingMsg memory lockPendingMsg) {
         if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_PENDING_MSG_MIN_LENGTH,
@@ -115,37 +115,37 @@ library BsaAssets {
         bytes32 rawDstAddress;
         uint256 voutAndTimestamp;
         (
-            bondPendingMsg.txId,
+            lockPendingMsg.txId,
             voutAndTimestamp,
-            bondPendingMsg.amount,
+            lockPendingMsg.amount,
             rawDstAddress,
-            bondPendingMsg.tweak,
+            lockPendingMsg.tweak,
             sigArray,
-            bondPendingMsg.returnScriptPubKey
+            lockPendingMsg.returnScriptPubKey
         ) = abi.decode(
             rawPayloadShifted,
             (bytes32, uint256, uint256, bytes32, bytes, bytes, bytes)
         );
-        if (bondPendingMsg.amount == 0) {
+        if (lockPendingMsg.amount == 0) {
             revert BsaAssets_ZeroAmount();
         }
-        if (bondPendingMsg.txId == bytes32(0)) {
+        if (lockPendingMsg.txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
         }
-        bondPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
-        if (bondPendingMsg.dstAddress == address(0)) {
+        lockPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
+        if (lockPendingMsg.dstAddress == address(0)) {
             revert BsaAssets_ZeroAddress();
         }
-        bondPendingMsg.vout = uint32(
+        lockPendingMsg.vout = uint32(
             (voutAndTimestamp & VOUT_MASK) >> VOUT_SHIFT
         );
-        bondPendingMsg.timestamp = uint64(
+        lockPendingMsg.timestamp = uint64(
             (voutAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
         );
-        if (bondPendingMsg.timestamp == 0) {
+        if (lockPendingMsg.timestamp == 0) {
             revert BsaAssets_ZeroTimestamp();
         }
-        if (bondPendingMsg.returnScriptPubKey.length == 0) {
+        if (lockPendingMsg.returnScriptPubKey.length == 0) {
             revert BsaAssets_EmptyScriptPubKey();
         }
 
@@ -176,15 +176,15 @@ library BsaAssets {
                 src := add(src, 0x20)
             }
         }
-        bondPendingMsg.unbondingChallengeResolutionSig = sig1;
-        bondPendingMsg.rebalanceChallengeResolutionSig = sig2;
-        bondPendingMsg.operatorUnboundSig = sig3;
-        bondPendingMsg.tweakKey = keccak256(bondPendingMsg.tweak);
+        lockPendingMsg.unlockingChallengeResolutionSig = sig1;
+        lockPendingMsg.rebalanceChallengeResolutionSig = sig2;
+        lockPendingMsg.operatorUnlockSig = sig3;
+        lockPendingMsg.tweakKey = keccak256(lockPendingMsg.tweak);
     }
 
-    function decodeBondConfirmedMsg(
+    function decodeLockConfirmedMsg(
         bytes memory rawPayload
-    ) internal pure returns (LockConfirmedMsg memory bondConfirmedMsg) {
+    ) internal pure returns (LockConfirmedMsg memory lockConfirmedMsg) {
         if (rawPayload.length != DEPOSIT_CONFIRMED_MSG_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_CONFIRMED_MSG_LENGTH,
@@ -204,7 +204,7 @@ library BsaAssets {
                 selector
             );
         }
-        (bondConfirmedMsg.txId, bondConfirmedMsg.vout) = abi.decode(
+        (lockConfirmedMsg.txId, lockConfirmedMsg.vout) = abi.decode(
             rawPayloadShifted,
             (bytes32, uint32)
         );
