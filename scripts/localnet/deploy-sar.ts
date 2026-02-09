@@ -62,8 +62,8 @@ async function deploy<T extends BaseContract>(
   return contract as T;
 }
 
-task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hardhat network')
-  .setAction(async (taskArgs, hre) => {
+task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hardhat network').setAction(
+  async (taskArgs, hre) => {
     let tx: ContractTransactionResponse;
 
     // Derive role accounts from Hardhat default mnemonic
@@ -90,23 +90,15 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     addresses.consortium = await consortium.getAddress();
 
     // 2. NativeLBTC
-    const nativeLBTC = await deployProxy<NativeLBTC>('NativeLBTC', [
-      addresses.consortium,
-      accounts.treasury.address,
-      'Native LBTC',
-      'BTCb',
-      accounts.owner.address,
-      0n
-    ], hre);
+    const nativeLBTC = await deployProxy<NativeLBTC>(
+      'NativeLBTC',
+      [addresses.consortium, accounts.treasury.address, 'Native LBTC', 'BTCb', accounts.owner.address, 0n],
+      hre
+    );
     addresses.nativeLBTC = await nativeLBTC.getAddress();
 
     // 3. Mailbox
-    const mailbox = await deployProxy<Mailbox>('Mailbox', [
-      accounts.owner.address,
-      addresses.consortium,
-      0n,
-      0n
-    ], hre);
+    const mailbox = await deployProxy<Mailbox>('Mailbox', [accounts.owner.address, addresses.consortium, 0n, 0n], hre);
     addresses.mailbox = await mailbox.getAddress();
 
     // Mailbox role setup
@@ -124,21 +116,29 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
     // 5. SmartAccountsRegistry
-    const smartAccountsRegistry = await deployProxy<SmartAccountsRegistry>('SmartAccountsRegistry', [
-      accounts.owner.address,
-      0n,
-      addresses.mailbox,
-      addresses.nativeLBTC,
-      LEDGER_CHAIN_ID,
-      addresses.simpleRebalanceStrategy
-    ], hre);
+    const smartAccountsRegistry = await deployProxy<SmartAccountsRegistry>(
+      'SmartAccountsRegistry',
+      [
+        accounts.owner.address,
+        0n,
+        addresses.mailbox,
+        addresses.nativeLBTC,
+        LEDGER_CHAIN_ID,
+        addresses.simpleRebalanceStrategy
+      ],
+      hre
+    );
     addresses.smartAccountsRegistry = await smartAccountsRegistry.getAddress();
 
     // SmartAccountsRegistry setup
     console.log('Setting up SmartAccountsRegistry...');
-    tx = await mailbox.connect(accounts.owner).setSenderConfig(addresses.smartAccountsRegistry, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
+    tx = await mailbox
+      .connect(accounts.owner)
+      .setSenderConfig(addresses.smartAccountsRegistry, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await tx.wait();
-    tx = await nativeLBTC.connect(accounts.owner).grantRole(await nativeLBTC.MINTER_ROLE(), addresses.smartAccountsRegistry);
+    tx = await nativeLBTC
+      .connect(accounts.owner)
+      .grantRole(await nativeLBTC.MINTER_ROLE(), addresses.smartAccountsRegistry);
     await tx.wait();
     console.log('  SmartAccountsRegistry configured');
 
@@ -157,4 +157,5 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     console.log('\nAddresses saved to localnet/addresses.json');
 
     return addresses;
-  });
+  }
+);

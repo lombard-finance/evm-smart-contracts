@@ -71,15 +71,15 @@ task('accept-bond', 'Calls acceptBond on SmartAccountsRegistry')
     console.log(`Sender: ${sender.address}`);
 
     // Get SmartAccountsRegistry contract
-    const sar = await hre.ethers.getContractAt(
+    const sar = (await hre.ethers.getContractAt(
       'SmartAccountsRegistry',
       addresses.smartAccountsRegistry
-    ) as SmartAccountsRegistry;
+    )) as SmartAccountsRegistry;
 
     console.log(`SmartAccountsRegistry: ${addresses.smartAccountsRegistry}`);
     console.log(`Calling acceptBond...`);
 
-    const tx = await sar.connect(sender).processBond(payload, proof);
+    const tx = await sar.connect(sender).processLock(payload, proof);
     const receipt = await tx.wait();
 
     console.log(`Transaction hash: ${receipt?.hash}`);

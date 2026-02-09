@@ -12,10 +12,11 @@ interface ISmartAccountRegistry {
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
-    error WrongTotalUnbondAmount();
+    error WrongTotalUnlockAmount();
     error RebalanceStargegyUnknown();
     error RebalanceStargegyAlreadyKnown();
     error ArbiterVersionExpirationWrong();
+    error UTXOUnknown(bytes32 txId, uint32 vout);
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -26,19 +27,19 @@ interface ISmartAccountRegistry {
         uint32 indexed vout,
         uint256 value
     );
-    event Unbonded(
+    event Unlocked(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value
     );
-    event BondPending(
+    event LockPending(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value
     );
-    event BondActivated(
+    event LockActivated(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
@@ -74,9 +75,9 @@ interface ISmartAccountRegistry {
         uint32 fee;
         bytes32 tweakKey;
         address dstAddress;
-        bytes unbondingChallengeResolutionSig;
+        bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
-        bytes operatorUnboundSig;
+        bytes operatorUnlockSig;
     }
 
     struct UTXOshort {
@@ -112,8 +113,8 @@ interface ISmartAccountRegistry {
         CollateralActive,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
-        // the utxo has been unbonded from the account
-        Unbonded,
+        // the utxo has been unlocked from the account
+        Unlocked,
         // the token mint was rejected for this utxo
         Rejected
     }
@@ -137,12 +138,12 @@ interface ISmartAccountRegistry {
     function removeDefiProtocol(uint256 index_) external;
 
     /**
-     * Triggers minting of assets.
+     * Triggers asset minting.
      *
      * @param rawPayload the raw payload that includes bitcoin txid, vout, signatures required by the protocol
      * @param proof the set of signatures proving that this mint was attestend by Consortium
      */
-    function processBond(
+    function processLock(
         bytes calldata rawPayload,
         bytes calldata proof
     ) external;
@@ -156,12 +157,19 @@ interface ISmartAccountRegistry {
     function rebalance(address account_) external;
 
     /**
-     * Unbonds the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
-     * @param amount_ the total amount of BTC caler is willingn to unbond
+     * @param amount_ the total amount of BTC caler is willing to unlock
      */
-    function unbond(uint256[] calldata utxoIndexes_, uint256 amount_) external;
+    function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
+
+    // /**
+    //  * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+    //  *
+    //  * @param utxos_ the the utxos to withdraw
+    //  */
+    // function unlock(UTXOshort[] calldata utxos_) external;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
@@ -241,7 +249,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
-     * @return returnScriptPubKey the bitcoin scriot pubkey that will receive unbonded BTC
+     * @return returnScriptPubKey the bitcoin scriot pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,

@@ -3,9 +3,9 @@ import { expect } from 'chai';
 import { takeSnapshot } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import {
   Addressable,
-  BOND_DISCARDED_MSG_SELECTOR,
-  BSA_BOND_CONFIRMED_SELECTOR,
-  BSA_BOND_PENDING_SELECTOR,
+  BSA_LOCK_DISCARDED_MSG_SELECTOR,
+  BSA_LOCK_CONFIRMED_SELECTOR,
+  BSA_LOCK_PENDING_SELECTOR,
   BSA_MODULE_ADDRESS,
   CHAIN_ID,
   deployContract,
@@ -136,7 +136,7 @@ describe('SmartAccountsRegistry', function () {
     snapshot = await takeSnapshot();
 
     // Temp
-    const selectorStr = 'ArbiterVersion(bytes,uint256,bytes)';
+    const selectorStr = 'LockDiscarded(bytes32,uint32,uint8)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
 
@@ -169,7 +169,7 @@ describe('SmartAccountsRegistry', function () {
     payloadDC: string;
     proofDC: string;
   }> {
-    const bodyDP = buildBondPendingPayload(
+    const bodyDP = buildLockPendingPayload(
       txId,
       vout,
       timestamp,
@@ -192,7 +192,7 @@ describe('SmartAccountsRegistry', function () {
       bodyDP
     );
     const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
-    const bodyDC = buildBondConfirmedPayload(txId, vout);
+    const bodyDC = buildLockConfirmedPayload(txId, vout);
     const payloadDC = getGMPPayload(
       LEDGER_MAILBOX,
       LEDGER_CHAIN_ID,
@@ -269,7 +269,7 @@ notary1 and notary2 must be the 1st signers
         // console.log(await consortium.getValidatorSet(i));
       });
 
-      it('process Bond', async () => {
+      it('process Lock', async () => {
         const validators = signers.slice(0, i + 1);
         const sigs = new Array<boolean>(i + 1).fill(true, 0, threshold).fill(false, threshold, i + 1);
         // const sigs = new Array<boolean>(i + 1).fill(true);
@@ -280,7 +280,7 @@ notary1 and notary2 must be the 1st signers
         let proofDP = '';
         const tries = 100n;
         for (let j = 0n; j < tries; j++) {
-          const bodyDP = buildBondPendingPayload(
+          const bodyDP = buildLockPendingPayload(
             txId,
             vout,
             timestamp,
@@ -304,7 +304,7 @@ notary1 and notary2 must be the 1st signers
           );
           ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
 
-          const bodyDC = buildBondConfirmedPayload(txId, vout);
+          const bodyDC = buildLockConfirmedPayload(txId, vout);
           const payloadDC = getGMPPayload(
             LEDGER_MAILBOX,
             LEDGER_CHAIN_ID,
@@ -318,8 +318,8 @@ notary1 and notary2 must be the 1st signers
           const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
 
           const sender = signer1;
-          const txPending = await sar.connect(sender).processBond(payloadDP, proofDP);
-          const txConfirmed = await sar.connect(sender).processBond(payloadDC, proofDC);
+          const txPending = await sar.connect(sender).processLock(payloadDP, proofDP);
+          const txConfirmed = await sar.connect(sender).processLock(payloadDC, proofDC);
           vout++;
 
           const txPendingResult = await txPending.wait();
@@ -359,7 +359,7 @@ notary1 and notary2 must be the 1st signers
       ));
     });
 
-    it('getUTXOStatus before bond', async () => {
+    it('getUTXOStatus before lock', async () => {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
 
       const details = await sar.getUTXODetails(txId, vout);
@@ -368,25 +368,25 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(0n);
       expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
-      expect(details.utxo.unbondingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
-      expect(details.utxo.operatorUnboundSig).to.be.equal('0x');
+      expect(details.utxo.operatorUnlockSig).to.be.equal('0x');
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
     });
 
-    it('processBond() rejects BondConfirmed ahead of BondPending', async function () {
-      await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+    it('processLock() rejects LockConfirmed ahead of LockPending', async function () {
+      await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
         sar,
         'GmpMessageProcessingError'
       );
     });
 
-    it('processBond() BondPending', async function () {
+    it('processLock() LockPending', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-      const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
-      await expect(txDP).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
+      const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
+      await expect(txDP).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
       await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
@@ -397,9 +397,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unbondingChallengeResolutionSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnboundSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -408,18 +408,18 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
     });
 
-    it('processBond() rejects repeated BondPending', async function () {
-      await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+    it('processLock() rejects repeated LockPending', async function () {
+      await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
         sar,
         'GmpMessageProcessingError'
       );
     });
 
-    it('processBond() BondConfirmed', async function () {
+    it('processLock() LockConfirmed', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
       const balanceBefore = await sar.currentBalance(recipient);
 
-      const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+      const tx = await sar.connect(signer1).processLock(payloadDC, proofDC);
       await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
@@ -431,9 +431,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unbondingChallengeResolutionSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnboundSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -444,15 +444,15 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
-    it('processBond() rejects repeated BondConfirmed', async function () {
-      await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+    it('processLock() rejects repeated LockConfirmed', async function () {
+      await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
         sar,
         'GmpMessageProcessingError'
       );
     });
 
-    it('processBond() rejects repeated BondPending when confirmed', async function () {
-      await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+    it('processLock() rejects repeated LockPending when confirmed', async function () {
+      await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
         sar,
         'GmpMessageProcessingError'
       );
@@ -460,7 +460,7 @@ notary1 and notary2 must be the 1st signers
   });
 
   describe('Reject', function () {
-    describe('Reject is ahead of BondPending', async function () {
+    describe('Reject is ahead of LockPending', async function () {
       let payloadDP: string;
       let proofDP: string;
       let payloadDC: string;
@@ -481,14 +481,14 @@ notary1 and notary2 must be the 1st signers
         ));
       });
 
-      it('reject() recipient can reject before BondPending delivered', async function () {
+      it('reject() recipient can reject before LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
         await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
       });
 
-      it('processBond() BondPending sends back GMP BondDiscarded', async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
+      it('processLock() LockPending sends back GMP LockDiscarded', async function () {
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -500,7 +500,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
+        const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -508,23 +508,23 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
       });
 
-      it('processBond() rejects BondCompleted', async function () {
-        await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+      it('processLock() rejects LockCompleted', async function () {
+        await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
           sar,
           'GmpMessageProcessingError'
         );
       });
 
       //TODO: verify if that is ok
-      it('processBond() rejects repeated BondPending when confirmed', async function () {
-        await expect(sar.connect(signer1).processBond(payloadDP, proofDP)).to.be.revertedWithCustomError(
+      it('processLock() rejects repeated LockPending when confirmed', async function () {
+        await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
           sar,
           'GmpMessageProcessingError'
         );
       });
     });
 
-    describe('Reject between BondPending and BondConfirmed', async function () {
+    describe('Reject between LockPending and LockConfirmed', async function () {
       let payloadDP: string;
       let proofDP: string;
       let payloadDC: string;
@@ -545,21 +545,21 @@ notary1 and notary2 must be the 1st signers
         ));
       });
 
-      it('processBond() deliver BondPending', async function () {
-        await sar.connect(signer1).processBond(payloadDP, proofDP);
+      it('processLock() deliver LockPending', async function () {
+        await sar.connect(signer1).processLock(payloadDP, proofDP);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
-      it('reject() by recipient after BondPending delivered', async function () {
+      it('reject() by recipient after LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
         await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
-      it('processBond() BondConfirmed sends back GMP BondDiscarded', async function () {
+      it('processLock() LockConfirmed sends back GMP LockDiscarded', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -571,7 +571,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDC = await sar.connect(signer1).processBond(payloadDC, proofDC);
+        const txDC = await sar.connect(signer1).processLock(payloadDC, proofDC);
         await expect(txDC).not.to.emit(nativeLbtc, 'Transfer');
         await expect(txDC).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
         await expect(txDC)
@@ -583,7 +583,7 @@ notary1 and notary2 must be the 1st signers
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
-      it('processBond() BondPending sends back GMP BondDiscarded if public script key is different', async function () {
+      it('processLock() LockPending sends back GMP LockDiscarded if public script key is different', async function () {
         let { payloadDP: payloadDP1, proofDP: proofDP1 } = await prepareDepositMsgs(
           txId,
           vout + 10,
@@ -595,7 +595,7 @@ notary1 and notary2 must be the 1st signers
           signatures,
           returnScriptPubKey1
         );
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload1 = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -606,7 +606,7 @@ notary1 and notary2 must be the 1st signers
           LEDGER_CALLER,
           rBody
         );
-        const txDP1 = await sar.connect(signer1).processBond(payloadDP1, proofDP1);
+        const txDP1 = await sar.connect(signer1).processLock(payloadDP1, proofDP1);
         await expect(txDP1)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload1);
@@ -615,15 +615,15 @@ notary1 and notary2 must be the 1st signers
       });
 
       //TODO: verify if that is ok
-      it('processBond() rejects repeated BondConfirmed', async function () {
-        await expect(sar.connect(signer1).processBond(payloadDC, proofDC)).to.be.revertedWithCustomError(
+      it('processLock() rejects repeated LockConfirmed', async function () {
+        await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
           sar,
           'GmpMessageProcessingError'
         );
       });
     });
 
-    describe('Reject after BondConfirmed', async function () {
+    describe('Reject after LockConfirmed', async function () {
       let payloadDP: string;
       let proofDP: string;
       let payloadDC: string;
@@ -644,9 +644,9 @@ notary1 and notary2 must be the 1st signers
         ));
       });
 
-      it('reject() reverts after bond confirmed', async function () {
-        await sar.connect(signer1).processBond(payloadDP, proofDP);
-        await sar.connect(signer1).processBond(payloadDC, proofDC);
+      it('reject() reverts after lock confirmed', async function () {
+        await sar.connect(signer1).processLock(payloadDP, proofDP);
+        await sar.connect(signer1).processLock(payloadDC, proofDC);
 
         await expect(sar.connect(recipient).reject([{ txId, vout: 0 }])).to.be.revertedWithCustomError(
           sar,
@@ -679,22 +679,22 @@ notary1 and notary2 must be the 1st signers
         ));
       });
 
-      it('reject() before BondPending', async function () {
+      it('reject() before LockPending', async function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await sar.connect(signer1).processBond(payloadDP, proofDP);
-        await expect(tx).to.emit(sar, 'BondPending').withArgs(dstAddress, txId, vout, amount);
+        const tx = await sar.connect(signer1).processLock(payloadDP, proofDP);
+        await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
       });
 
-      it('reject() between BondPending and BondConfirmed', async function () {
-        await sar.connect(signer1).processBond(payloadDP, proofDP);
+      it('reject() between LockPending and LockConfirmed', async function () {
+        await sar.connect(signer1).processLock(payloadDP, proofDP);
 
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await sar.connect(signer1).processBond(payloadDC, proofDC);
+        const tx = await sar.connect(signer1).processLock(payloadDC, proofDC);
         await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
@@ -704,7 +704,7 @@ notary1 and notary2 must be the 1st signers
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
         await sar.connect(recipient).reject([{ txId, vout: 0 }]);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -716,7 +716,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDP = await sar.connect(signer1).processBond(payloadDP, proofDP);
+        const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -747,8 +747,8 @@ notary1 and notary2 must be the 1st signers
       });
 
       it('reject reverts when UTXO is rebalanced', async function () {
-        await sar.connect(signer1).processBond(payloadDP, proofDP);
-        await sar.connect(signer1).processBond(payloadDC, proofDC);
+        await sar.connect(signer1).processLock(payloadDP, proofDP);
+        await sar.connect(signer1).processLock(payloadDC, proofDC);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
         await sar.connect(signer1).rebalance(recipient);
@@ -817,7 +817,7 @@ notary1 and notary2 must be the 1st signers
           account: dstAddress
         });
 
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         bodies.push(body);
 
         await deliverUtxoData(
@@ -978,7 +978,7 @@ notary1 and notary2 must be the 1st signers
           account: dstAddress
         });
 
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const payload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1177,7 +1177,10 @@ notary1 and notary2 must be the 1st signers
 
       utxos = utxosUnsorted.sort((a, b) => Number(a.value - b.value));
       for (let i = 0; i < utxos.length; i++) {
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), utxos[i].vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const body = getPayloadForAction(
+          [encode(['bytes32'], [txId]), utxos[i].vout, 3],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const payload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1362,7 +1365,7 @@ notary1 and notary2 must be the 1st signers
           value,
           account: dstAddress
         });
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         bodies.push({ order: i, body: body, value: value });
         await deliverUtxoData(
           sar,
@@ -1565,7 +1568,7 @@ notary1 and notary2 must be the 1st signers
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId2]), vout2, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId2]), vout2, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1648,7 +1651,7 @@ notary1 and notary2 must be the 1st signers
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1763,7 +1766,7 @@ notary1 and notary2 must be the 1st signers
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1884,7 +1887,7 @@ notary1 and notary2 must be the 1st signers
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BOND_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1921,7 +1924,7 @@ notary1 and notary2 must be the 1st signers
     });
   });
 
-  describe('Unbonding many utxo', function () {
+  describe('Unlocking many utxo', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<MessageSentEvent.OutputObject>;
     let totalDeposited: bigint;
@@ -1945,7 +1948,7 @@ notary1 and notary2 must be the 1st signers
           account: dstAddress
         });
 
-        // const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 4], BOND_DISCARDED_MSG_SELECTOR);
+        // const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 4], LOCK_DISCARDED_MSG_SELECTOR);
         // const payload = getGMPPayload(
         //   encode(['address'], [mailbox.address]),
         //   CHAIN_ID,
@@ -1982,7 +1985,7 @@ notary1 and notary2 must be the 1st signers
       }
     });
 
-    it('unbond one by one', async () => {
+    it('unlock one by one', async () => {
       for (let i = 0; i < numberOfUtxos; i++) {
         const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
@@ -1991,7 +1994,7 @@ notary1 and notary2 must be the 1st signers
         console.log(`i = ${i}\tvout=${utxo.vout}`);
         const rBody = getPayloadForAction(
           [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
-          BOND_DISCARDED_MSG_SELECTOR
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
@@ -2004,16 +2007,16 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const tx = await sar.connect(recipient).unbond([0], utxo.value);
+        const tx = await sar.connect(recipient).unlock([0], utxo.value);
 
-        await expect(tx).to.emit(sar, 'Unbonded').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
-        expect(status).to.be.equal(4); // Unbonded
+        expect(status).to.be.equal(4); // Unlocked
 
         const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
@@ -2023,29 +2026,29 @@ notary1 and notary2 must be the 1st signers
     const args = [
       {
         name: 'all',
-        unbondedUtxos: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        unlockedUtxos: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
         activeUtxo: []
       },
       {
         name: 'even',
-        unbondedUtxos: [0, 2, 4, 6, 8],
+        unlockedUtxos: [0, 2, 4, 6, 8],
         activeUtxo: [1, 3, 5, 7, 9]
       }
     ];
 
     args.forEach(arg => {
-      it(`unbonding ${arg.name}`, async function () {
+      it(`unlocking ${arg.name}`, async function () {
         const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
 
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
-        arg.unbondedUtxos.forEach(id => {
+        arg.unlockedUtxos.forEach(id => {
           const utxo = utxosBefore[id].utxo;
           totalAmount += utxo.value;
 
           const rBody = getPayloadForAction(
             [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
-            BOND_DISCARDED_MSG_SELECTOR
+            BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
             encode(['address'], [mailbox.address]),
@@ -2063,7 +2066,7 @@ notary1 and notary2 must be the 1st signers
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient).unbond(arg.unbondedUtxos, totalAmount);
+        const tx = await sar.connect(recipient).unlock(arg.unlockedUtxos, totalAmount);
 
         for (const regex of expectedGmpMessages) {
           await expect(tx)
@@ -2083,7 +2086,7 @@ notary1 and notary2 must be the 1st signers
   });
 });
 
-function buildBondPendingPayload(
+function buildLockPendingPayload(
   txid: string,
   vout: number,
   timestamp: number,
@@ -2099,12 +2102,12 @@ function buildBondPendingPayload(
     ['bytes32', 'uint256', 'uint256', 'address', 'bytes', 'bytes', 'bytes'],
     [txid, voutAndTimestamp, amount, dstAddress, tweak, signatures, returnScriptPubKey]
   );
-  return BSA_BOND_PENDING_SELECTOR + encoded.substring(2);
+  return BSA_LOCK_PENDING_SELECTOR + encoded.substring(2);
 }
 
-function buildBondConfirmedPayload(txid: string, vout: number): string {
+function buildLockConfirmedPayload(txid: string, vout: number): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32'], [txid, vout]);
-  return BSA_BOND_CONFIRMED_SELECTOR + encoded.substring(2);
+  return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
 
 async function deliverUtxoData(
@@ -2123,7 +2126,7 @@ async function deliverUtxoData(
   sigFlags: boolean[],
   signer: Signer
 ): Promise<undefined> {
-  const bodyDP = buildBondPendingPayload(
+  const bodyDP = buildLockPendingPayload(
     txId,
     vout,
     timestamp,
@@ -2146,7 +2149,7 @@ async function deliverUtxoData(
     bodyDP
   );
   const { proof: proofDP } = await signPayload(notaries, sigFlags, payloadDP);
-  const bodyDC = buildBondConfirmedPayload(txId, vout);
+  const bodyDC = buildLockConfirmedPayload(txId, vout);
   const payloadDC = getGMPPayload(
     LEDGER_MAILBOX,
     LEDGER_CHAIN_ID,
@@ -2161,6 +2164,6 @@ async function deliverUtxoData(
 
   const sender = signer;
   // @ts-ignore
-  await sar.connect(sender).processBond(payloadDP, proofDP);
-  await sar.connect(sender).processBond(payloadDC, proofDC);
+  await sar.connect(sender).processLock(payloadDP, proofDP);
+  await sar.connect(sender).processLock(payloadDC, proofDC);
 }

@@ -30,10 +30,7 @@ task('set-initial-valset', 'Sets initial validator set on Consortium')
     console.log(`Owner: ${owner.address}`);
 
     // Get Consortium contract
-    const consortium = await hre.ethers.getContractAt(
-      'Consortium',
-      addresses.consortium
-    ) as Consortium;
+    const consortium = (await hre.ethers.getContractAt('Consortium', addresses.consortium)) as Consortium;
 
     console.log(`Consortium: ${addresses.consortium}`);
     console.log(`Setting initial validator set...`);

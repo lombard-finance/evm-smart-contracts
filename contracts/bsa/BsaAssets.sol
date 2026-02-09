@@ -14,7 +14,7 @@ library BsaAssets {
     error BsaAssets_ZeroTimestamp();
     error BsaAssets_EmptyScriptPubKey();
 
-    struct BondPendingMsg {
+    struct LockPendingMsg {
         bytes32 txId;
         uint32 vout;
         uint256 amount;
@@ -28,7 +28,7 @@ library BsaAssets {
         bytes returnScriptPubKey;
     }
 
-    struct BondConfirmedMsg {
+    struct LockConfirmedMsg {
         bytes32 txId;
         uint32 vout;
     }
@@ -44,15 +44,15 @@ library BsaAssets {
         uint32 fee; // The fee amount in satoshis
     }
 
-    // bytes4(keccak256("BondPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
+    // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
     //                                 txid  out|timestamp amount dstAddress tweak signatures returnScriptPubKey
-    bytes4 internal constant BOND_PENDING_MSG_SELECTOR = 0x5666cf66;
-    // bytes4(keccak256("BondConfirmed(bytes32,uint32)"))
+    bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xe1745705;
+    // bytes4(keccak256("LockConfirmed(bytes32,uint32)"))
     //                                   txid   vout
-    bytes4 internal constant BOND_CONFIRMED_MSG_SELECTOR = 0x814b223f;
-    // bytes4(keccak256("BondDiscarded(bytes32,uint32,uint8)"))
+    bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0xdb9ee7d1;
+    // bytes4(keccak256("LockDiscarded(bytes32,uint32,uint8)"))
     //                                   txid   vout  status
-    bytes4 internal constant BOND_DISCARDED_MSG_SELECTOR = 0x720ddbef;
+    bytes4 internal constant LOCK_DISCARDED_MSG_SELECTOR = 0xac9a33fd;
     // bytes4(keccak256("ArbiterVersion(bytes,uint256,bytes)"))
     //                                   pcr0 expiration signature
     bytes4 internal constant ARBITER_VERSION_MSG_SELECTOR = 0x4c86f081;
@@ -90,7 +90,7 @@ library BsaAssets {
 
     function decodeBondPendingMsg(
         bytes memory rawPayload
-    ) internal pure returns (BondPendingMsg memory bondPendingMsg) {
+    ) internal pure returns (LockPendingMsg memory bondPendingMsg) {
         if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_PENDING_MSG_MIN_LENGTH,
@@ -105,9 +105,9 @@ library BsaAssets {
             rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != BOND_PENDING_MSG_SELECTOR) {
+        if (selector != LOCK_PENDING_MSG_SELECTOR) {
             revert BsaAssets_InvalidSelector(
-                BOND_PENDING_MSG_SELECTOR,
+                LOCK_PENDING_MSG_SELECTOR,
                 selector
             );
         }
@@ -184,7 +184,7 @@ library BsaAssets {
 
     function decodeBondConfirmedMsg(
         bytes memory rawPayload
-    ) internal pure returns (BondConfirmedMsg memory bondConfirmedMsg) {
+    ) internal pure returns (LockConfirmedMsg memory bondConfirmedMsg) {
         if (rawPayload.length != DEPOSIT_CONFIRMED_MSG_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
                 DEPOSIT_CONFIRMED_MSG_LENGTH,
@@ -198,9 +198,9 @@ library BsaAssets {
             rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != BOND_CONFIRMED_MSG_SELECTOR) {
+        if (selector != LOCK_CONFIRMED_MSG_SELECTOR) {
             revert BsaAssets_InvalidSelector(
-                BOND_PENDING_MSG_SELECTOR,
+                LOCK_PENDING_MSG_SELECTOR,
                 selector
             );
         }
@@ -260,7 +260,7 @@ library BsaAssets {
         }
     }
 
-    function encodeDepositDiscarded(
+    function encodeLockDiscarded(
         bytes32 txId,
         uint32 vout,
         uint8 status
@@ -270,7 +270,7 @@ library BsaAssets {
         }
         return
             abi.encodeWithSelector(
-                BOND_DISCARDED_MSG_SELECTOR,
+                LOCK_DISCARDED_MSG_SELECTOR,
                 txId,
                 vout,
                 status

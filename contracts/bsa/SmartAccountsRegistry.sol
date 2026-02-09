@@ -93,6 +93,7 @@ contract SmartAccountsRegistry is
             initialOwnerDelay_,
             initialOwner_
         );
+        __ReentrancyGuard_init();
 
         __SmartAccountsRegistry_init(
             ledgerChainId_,
@@ -283,7 +284,7 @@ contract SmartAccountsRegistry is
         $.accountInfo[msg.sender].rebalanceStrategy = strategy_;
     }
 
-    function processBond(
+    function processLock(
         bytes calldata rawPayload,
         bytes calldata proof
     ) external override nonReentrant {
@@ -314,13 +315,13 @@ contract SmartAccountsRegistry is
         assembly {
             selector := mload(add(rawPayload, 0x20)) // first 4 bytes
         }
-        if (selector == BsaAssets.BOND_PENDING_MSG_SELECTOR) {
-            BsaAssets.BondPendingMsg memory decodedMsg = BsaAssets
-                .decodeBondPendingMsg(rawPayload);
-            _verifyAndStoreBondData($, payload.msgNonce, decodedMsg);
-        } else if (selector == BsaAssets.BOND_CONFIRMED_MSG_SELECTOR) {
-            BsaAssets.BondConfirmedMsg memory decodedMsg = BsaAssets
-                .decodeBondConfirmedMsg(rawPayload);
+        if (selector == BsaAssets.LOCK_PENDING_MSG_SELECTOR) {
+            BsaAssets.LockPendingMsg memory decodedMsg = BsaAssets
+                .decodeLockPendingMsg(rawPayload);
+            _verifyAndStoreLockData($, payload.msgNonce, decodedMsg);
+        } else if (selector == BsaAssets.LOCK_CONFIRMED_MSG_SELECTOR) {
+            BsaAssets.LockConfirmedMsg memory decodedMsg = BsaAssets
+                .decodeLockConfirmedMsg(rawPayload);
             _verifyAndMint($, decodedMsg);
         } else if (selector == BsaAssets.ARBITER_VERSION_MSG_SELECTOR) {
             BsaAssets.ArbiterVersionMsg memory decodedMsg = BsaAssets
@@ -407,7 +408,7 @@ contract SmartAccountsRegistry is
                 spentUtxo.value
             );
 
-            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
                 spentUtxo.txId,
                 spentUtxo.vout,
                 uint8(UTXOStatus.SpentOnRebalance)
@@ -437,12 +438,23 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function unbond(
+    function unlock(
         uint256[] calldata utxoIndexes_,
         uint256 amount_
     ) external override {
-        _unbond(msg.sender, utxoIndexes_, amount_);
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        _unlock($, msg.sender, utxoIndexes_, amount_);
     }
+
+    // /**
+    //  * @inheritdoc ISmartAccountRegistry
+    //  */
+    // function unlock(
+    //     UTXOshort[] calldata utxos_
+    // ) external override {
+    //     _unlock(msg.sender, utxos_);
+    // }
 
     /* getters */
 
@@ -634,74 +646,74 @@ contract SmartAccountsRegistry is
         return controlledAmount_;
     }
 
-    function _verifyAndStoreBondData(
+    function _verifyAndStoreLockData(
         SmartAccountsRegistryStorage storage $,
         uint256,
-        BsaAssets.BondPendingMsg memory bondMsg
+        BsaAssets.LockPendingMsg memory lockMsg
     ) internal {
         // we use a single bytes32 to identify the utxo by shifting the txId to the left and adding the vout
-        bytes32 utxoIdentifier_ = _utxoIdentifier(bondMsg.txId, bondMsg.vout);
+        bytes32 utxoIdentifier_ = _utxoIdentifier(lockMsg.txId, lockMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
             revert UTXOAlreadyUsed();
         }
         bytes storage returnScriptPubKey = $
-            .accountInfo[bondMsg.dstAddress]
+            .accountInfo[lockMsg.dstAddress]
             .returnScriptPubKey;
         if (returnScriptPubKey.length == 0) {
-            $.accountInfo[bondMsg.dstAddress].returnScriptPubKey = bondMsg
+            $.accountInfo[lockMsg.dstAddress].returnScriptPubKey = lockMsg
                 .returnScriptPubKey;
         } else if (
-            !BytesArrays.Same(returnScriptPubKey, bondMsg.returnScriptPubKey)
+            !BytesArrays.Same(returnScriptPubKey, lockMsg.returnScriptPubKey)
         ) {
-            $.rejectedUtxos[bondMsg.dstAddress][utxoIdentifier_] = true;
+            $.rejectedUtxos[lockMsg.dstAddress][utxoIdentifier_] = true;
         }
 
         if (
             _checkAndNotifyIfRejected(
-                bondMsg.dstAddress,
+                lockMsg.dstAddress,
                 utxoIdentifier_,
-                bondMsg.txId,
-                bondMsg.vout,
+                lockMsg.txId,
+                lockMsg.vout,
                 $
             )
         ) {
             return;
         }
 
-        if ($.tweaks[bondMsg.tweakKey].length == 0) {
-            $.tweaks[bondMsg.tweakKey] = bondMsg.tweak;
+        if ($.tweaks[lockMsg.tweakKey].length == 0) {
+            $.tweaks[lockMsg.tweakKey] = lockMsg.tweak;
         }
         // console.logString("Here!!!");
-        Fee memory fee = _getFee($, bondMsg.timestamp);
+        Fee memory fee = _getFee($, lockMsg.timestamp);
 
         $.utxos[utxoIdentifier_] = UTXO(
-            bondMsg.amount,
-            bondMsg.txId,
-            bondMsg.vout,
-            bondMsg.timestamp,
+            lockMsg.amount,
+            lockMsg.txId,
+            lockMsg.vout,
+            lockMsg.timestamp,
             fee.fee,
-            bondMsg.tweakKey,
-            bondMsg.dstAddress,
-            bondMsg.unbondingChallengeResolutionSig,
-            bondMsg.rebalanceChallengeResolutionSig,
-            bondMsg.operatorUnboundSig
+            lockMsg.tweakKey,
+            lockMsg.dstAddress,
+            lockMsg.unlockingChallengeResolutionSig,
+            lockMsg.rebalanceChallengeResolutionSig,
+            lockMsg.operatorUnlockSig
         );
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
-        emit BondPending(
-            bondMsg.dstAddress,
-            bondMsg.txId,
-            bondMsg.vout,
-            bondMsg.amount
+        emit LockPending(
+            lockMsg.dstAddress,
+            lockMsg.txId,
+            lockMsg.vout,
+            lockMsg.amount
         );
         return;
     }
 
     function _verifyAndMint(
         SmartAccountsRegistryStorage storage $,
-        BsaAssets.BondConfirmedMsg memory bondMsg
+        BsaAssets.LockConfirmedMsg memory lockMsg
     ) internal {
-        bytes32 utxoIdentifier_ = _utxoIdentifier(bondMsg.txId, bondMsg.vout);
+        bytes32 utxoIdentifier_ = _utxoIdentifier(lockMsg.txId, lockMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.CollateralPending) {
             revert WrongUtxoStatus();
         }
@@ -710,8 +722,8 @@ contract SmartAccountsRegistry is
             _checkAndNotifyIfRejected(
                 utxo.dstAddress,
                 utxoIdentifier_,
-                bondMsg.txId,
-                bondMsg.vout,
+                lockMsg.txId,
+                lockMsg.vout,
                 $
             )
         ) {
@@ -726,7 +738,7 @@ contract SmartAccountsRegistry is
         accountInfo_.expectedBalance += utxo.value;
         IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
 
-        emit BondActivated(utxo.dstAddress, utxo.txId, utxo.vout, utxo.value);
+        emit LockActivated(utxo.dstAddress, utxo.txId, utxo.vout, utxo.value);
     }
 
     function _reject(address account_, UTXOshort[] calldata utxos_) internal {
@@ -749,9 +761,10 @@ contract SmartAccountsRegistry is
         }
     }
 
-    function _unbond(
+    function _unlock(
+        SmartAccountsRegistryStorage storage $,
         address account_,
-        uint256[] calldata utxoIndexes_,
+        uint256[] memory utxoIndexes_,
         uint256 amount_
     ) internal {
         // check that the indexes are sorted
@@ -764,8 +777,6 @@ contract SmartAccountsRegistry is
             }
         }
 
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
         if (utxoIndexes_.length > accountInfo_.utxoIds.length) {
             revert InvalidIndex();
@@ -786,17 +797,17 @@ contract SmartAccountsRegistry is
                 revert UTXONotCollateral();
             }
 
-            $.utxoStatus[utxoIdentifier_] = UTXOStatus.Unbonded;
+            $.utxoStatus[utxoIdentifier_] = UTXOStatus.Unlocked;
             withdrawnAmount_ += utxo_.value;
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
-            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
                 utxo_.txId,
                 utxo_.vout,
-                uint8(UTXOStatus.Unbonded)
+                uint8(UTXOStatus.Unlocked)
             );
 
             $.mailbox.send(
@@ -806,13 +817,13 @@ contract SmartAccountsRegistry is
                 rawPayload
             );
 
-            emit Unbonded(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
                 i--;
             }
         }
-        if (withdrawnAmount_ != amount_) {
-            revert WrongTotalUnbondAmount();
+        if (amount_ != 0 && withdrawnAmount_ != amount_) {
+            revert WrongTotalUnlockAmount();
         }
 
         // update expected balance
@@ -822,6 +833,31 @@ contract SmartAccountsRegistry is
 
         emit NewAccountBalance(account_, accountInfo_.expectedBalance);
     }
+
+    // function _unlock(
+    //     address account_,
+    //     UTXOshort[] calldata utxos_
+    // ) internal {
+    //     uint256[] memory utxoIndexes = new uint256[](utxos_.length);
+    //     SmartAccountsRegistryStorage
+    //         storage $ = _getSmartAccountsRegistryStorage();
+    //     bool found;
+    //     for (uint256 i; i < utxos_.length; i++) {
+    //         found = false;
+    //         bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
+    //         for (uint256 j; j < utxoIds_.length; j++) {
+    //             UTXO storage utxo = $.utxos[utxoIds_[i]];
+    //             if (utxo.txId == utxos_[i].txId && utxo.vout == utxos_[i].vout) {
+    //                 utxoIndexes[i] = j;
+    //                 found = true;
+    //             }
+    //             if (!found) {
+    //                 revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
+    //             }
+    //         }
+    //     }
+    //     _unlock($, account_, utxoIndexes, uint256(0));
+    // }
 
     function _isRejected(
         address account_,
@@ -840,7 +876,7 @@ contract SmartAccountsRegistry is
     ) internal returns (bool) {
         if (_isRejected(dstAddress_, utxoIdentifier_, $)) {
             // revert UTXORejected();
-            bytes memory rawPayload = BsaAssets.encodeDepositDiscarded(
+            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
                 txId_,
                 vout_,
                 uint8(UTXOStatus.Rejected)
