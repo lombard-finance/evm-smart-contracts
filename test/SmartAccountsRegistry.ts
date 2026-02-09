@@ -485,7 +485,7 @@ notary1 and notary2 must be the 1st signers
 
       it('reject() recipient can reject before LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
+        await expect(rTx).to.emit(sar, 'LockRejected').withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
       });
 
@@ -554,7 +554,7 @@ notary1 and notary2 must be the 1st signers
 
       it('reject() by recipient after LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'DepositRejected').withArgs(recipient.address, txId, 0);
+        await expect(rTx).to.emit(sar, 'LockRejected').withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 

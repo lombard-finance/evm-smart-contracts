@@ -756,7 +756,7 @@ contract SmartAccountsRegistry is
             unchecked {
                 i++;
             }
-            emit DepositRejected(account_, utxo_.txId, utxo_.vout);
+            emit LockRejected(account_, utxo_.txId, utxo_.vout);
         }
     }
 

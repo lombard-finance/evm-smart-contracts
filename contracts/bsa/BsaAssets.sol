@@ -74,15 +74,14 @@ library BsaAssets {
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
     uint256 internal constant SIG_SECTION_LENGTH = SIG_SIZE * 3;
-    uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LEN_WO_SIG =
+    uint256 internal constant LOCK_PENDING_MSG_MIN_LEN_WO_SIG =
         4 + 9 * ABI_SLOT_SIZE;
-    uint256 internal constant DEPOSIT_PENDING_MSG_MIN_LENGTH =
-        DEPOSIT_PENDING_MSG_MIN_LEN_WO_SIG +
+    uint256 internal constant LOCK_PENDING_MSG_MIN_LENGTH =
+        LOCK_PENDING_MSG_MIN_LEN_WO_SIG +
             SIG_SECTION_LENGTH +
             2 *
             ABI_SLOT_SIZE;
-    uint256 internal constant DEPOSIT_CONFIRMED_MSG_LENGTH =
-        4 + 2 * ABI_SLOT_SIZE;
+    uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 2 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
         bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
@@ -91,9 +90,9 @@ library BsaAssets {
     function decodeLockPendingMsg(
         bytes memory rawPayload
     ) public pure returns (LockPendingMsg memory lockPendingMsg) {
-        if (rawPayload.length < DEPOSIT_PENDING_MSG_MIN_LENGTH) {
+        if (rawPayload.length < LOCK_PENDING_MSG_MIN_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
-                DEPOSIT_PENDING_MSG_MIN_LENGTH,
+                LOCK_PENDING_MSG_MIN_LENGTH,
                 rawPayload.length
             );
         }
@@ -185,9 +184,9 @@ library BsaAssets {
     function decodeLockConfirmedMsg(
         bytes memory rawPayload
     ) public pure returns (LockConfirmedMsg memory lockConfirmedMsg) {
-        if (rawPayload.length != DEPOSIT_CONFIRMED_MSG_LENGTH) {
+        if (rawPayload.length != LOCK_CONFIRMED_MSG_LENGTH) {
             revert BsaAssets_InvalidPayloadSize(
-                DEPOSIT_CONFIRMED_MSG_LENGTH,
+                LOCK_CONFIRMED_MSG_LENGTH,
                 rawPayload.length
             );
         }

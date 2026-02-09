@@ -46,7 +46,7 @@ interface ISmartAccountRegistry {
         uint256 value
     );
 
-    event DepositRejected(
+    event LockRejected(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout
