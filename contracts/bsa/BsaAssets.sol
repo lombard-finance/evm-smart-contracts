@@ -12,7 +12,7 @@ library BsaAssets {
     error BsaAssets_ZeroTxId();
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
     error BsaAssets_ZeroTimestamp();
-    error BsaAssets_EmptyScriptPubKey();
+    error BsaAssets_EmptyAddressScript();
 
     struct LockPendingMsg {
         bytes32 txId;
@@ -25,7 +25,7 @@ library BsaAssets {
         bytes operatorUnlockSig;
         bytes32 tweakKey;
         uint64 timestamp;
-        bytes returnScriptPubKey;
+        bytes unlockAddressScript;
     }
 
     struct LockConfirmedMsg {
@@ -45,7 +45,7 @@ library BsaAssets {
     }
 
     // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
-    //                                 txid  out|timestamp amount dstAddress tweak signatures returnScriptPubKey
+    //                                 txid  out|timestamp amount dstAddress tweak signatures unlockAddressScript
     bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xe1745705;
     // bytes4(keccak256("LockConfirmed(bytes32,uint32)"))
     //                                   txid   vout
@@ -120,7 +120,7 @@ library BsaAssets {
             rawDstAddress,
             lockPendingMsg.tweak,
             sigArray,
-            lockPendingMsg.returnScriptPubKey
+            lockPendingMsg.unlockAddressScript
         ) = abi.decode(
             rawPayloadShifted,
             (bytes32, uint256, uint256, bytes32, bytes, bytes, bytes)
@@ -144,8 +144,8 @@ library BsaAssets {
         if (lockPendingMsg.timestamp == 0) {
             revert BsaAssets_ZeroTimestamp();
         }
-        if (lockPendingMsg.returnScriptPubKey.length == 0) {
-            revert BsaAssets_EmptyScriptPubKey();
+        if (lockPendingMsg.unlockAddressScript.length == 0) {
+            revert BsaAssets_EmptyAddressScript();
         }
 
         bytes memory sig1 = new bytes(SIG_SIZE);

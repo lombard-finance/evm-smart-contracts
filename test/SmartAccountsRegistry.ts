@@ -164,7 +164,7 @@ describe('SmartAccountsRegistry', function () {
     pubKey: string,
     tweak: string,
     signatures: string,
-    returnScriptPubKey: string
+    unlockAddressScript: string
   ): Promise<{
     payloadDP: string;
     proofDP: string;
@@ -180,7 +180,7 @@ describe('SmartAccountsRegistry', function () {
       pubKey,
       tweak,
       signatures,
-      returnScriptPubKey
+      unlockAddressScript
     );
     let nonce = Number(randomBigInt(8));
     const payloadDP = getGMPPayload(
@@ -230,8 +230,8 @@ describe('SmartAccountsRegistry', function () {
   const signature3 =
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
   const signatures = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
-  const returnScriptPubKey = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
-  const returnScriptPubKey1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
+  const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
+  const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
   /*
 notary1 and notary2 must be the 1st signers
@@ -291,7 +291,7 @@ notary1 and notary2 must be the 1st signers
             pubKey,
             tweak,
             signatures,
-            returnScriptPubKey
+            unlockAddressScript
           );
           let nonce = Number(randomBigInt(8));
           const payloadDP = getGMPPayload(
@@ -357,7 +357,7 @@ notary1 and notary2 must be the 1st signers
         pubKey,
         tweak,
         signatures,
-        returnScriptPubKey
+        unlockAddressScript
       ));
     });
 
@@ -479,7 +479,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey
+          unlockAddressScript
         ));
       });
 
@@ -543,7 +543,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey
+          unlockAddressScript
         ));
       });
 
@@ -595,7 +595,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey1
+          unlockAddressScript1
         );
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload1 = getGMPPayload(
@@ -642,7 +642,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey
+          unlockAddressScript
         ));
       });
 
@@ -677,7 +677,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey
+          unlockAddressScript
         ));
       });
 
@@ -744,7 +744,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey
+          unlockAddressScript
         ));
       });
 
@@ -832,7 +832,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1008,7 +1008,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1169,7 +1169,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1379,7 +1379,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1540,7 +1540,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1556,7 +1556,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1623,7 +1623,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1639,7 +1639,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1706,7 +1706,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1722,7 +1722,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1738,7 +1738,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1754,7 +1754,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1827,7 +1827,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1843,7 +1843,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1859,7 +1859,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1875,7 +1875,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweakPart2,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -1978,7 +1978,7 @@ notary1 and notary2 must be the 1st signers
           pubKey,
           tweak,
           signatures,
-          returnScriptPubKey,
+          unlockAddressScript,
           sarBytes,
           [notary1, notary2],
           [true, true],
@@ -2097,12 +2097,12 @@ function buildLockPendingPayload(
   pubKey: string,
   tweak: string,
   signatures: string,
-  returnScriptPubKey: string
+  unlockAddressScript: string
 ): string {
   const voutAndTimestamp = (BigInt(vout) << (256n - 32n)) | (BigInt(Math.round(timestamp)) << (256n - 96n));
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
     ['bytes32', 'uint256', 'uint256', 'address', 'bytes', 'bytes', 'bytes'],
-    [txid, voutAndTimestamp, amount, dstAddress, tweak, signatures, returnScriptPubKey]
+    [txid, voutAndTimestamp, amount, dstAddress, tweak, signatures, unlockAddressScript]
   );
   return BSA_LOCK_PENDING_SELECTOR + encoded.substring(2);
 }
@@ -2122,7 +2122,7 @@ async function deliverUtxoData(
   pubKey: string,
   tweak: string,
   signatures: string,
-  returnScriptPubKey: string,
+  unlockAddressScript: string,
   sarBytes: string,
   notaries: Signer[],
   sigFlags: boolean[],
@@ -2137,7 +2137,7 @@ async function deliverUtxoData(
     pubKey,
     tweak,
     signatures,
-    returnScriptPubKey
+    unlockAddressScript
   );
   let nonce = Number(randomBigInt(8));
   const payloadDP = getGMPPayload(

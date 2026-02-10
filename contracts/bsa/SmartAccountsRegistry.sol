@@ -41,7 +41,7 @@ contract SmartAccountsRegistry is
         uint256 expectedBalance;
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
-        bytes returnScriptPubKey;
+        bytes unlockAddressScript;
     }
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
@@ -547,7 +547,7 @@ contract SmartAccountsRegistry is
             $.tweaks[$.utxos[utxoIndentifier].tweakKey],
             $
                 .accountInfo[$.utxos[utxoIndentifier].dstAddress]
-                .returnScriptPubKey
+                .unlockAddressScript
         );
     }
 
@@ -655,14 +655,14 @@ contract SmartAccountsRegistry is
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
             revert UTXOAlreadyUsed();
         }
-        bytes storage returnScriptPubKey = $
+        bytes storage unlockAddressScript = $
             .accountInfo[lockMsg.dstAddress]
-            .returnScriptPubKey;
-        if (returnScriptPubKey.length == 0) {
-            $.accountInfo[lockMsg.dstAddress].returnScriptPubKey = lockMsg
-                .returnScriptPubKey;
+            .unlockAddressScript;
+        if (unlockAddressScript.length == 0) {
+            $.accountInfo[lockMsg.dstAddress].unlockAddressScript = lockMsg
+                .unlockAddressScript;
         } else if (
-            !BytesArrays.Same(returnScriptPubKey, lockMsg.returnScriptPubKey)
+            !BytesArrays.Same(unlockAddressScript, lockMsg.unlockAddressScript)
         ) {
             $.rejectedUtxos[lockMsg.dstAddress][utxoIdentifier_] = true;
         }

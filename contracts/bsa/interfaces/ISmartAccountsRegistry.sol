@@ -249,7 +249,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
-     * @return returnScriptPubKey the bitcoin scriot pubkey that will receive unlocked BTC
+     * @return unlockAddressScript the bitcoin scriot pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,
@@ -260,7 +260,7 @@ interface ISmartAccountRegistry {
         returns (
             UTXOWithStatus memory utxo,
             bytes memory tweak,
-            bytes memory returnScriptPubKey
+            bytes memory unlockAddressScript
         );
 
     /**
