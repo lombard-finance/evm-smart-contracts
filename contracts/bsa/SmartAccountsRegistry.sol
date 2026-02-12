@@ -842,7 +842,7 @@ contract SmartAccountsRegistry is
             found = false;
             bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
             for (uint256 j; j < utxoIds_.length; j++) {
-                UTXO storage utxo = $.utxos[utxoIds_[i]];
+                UTXO storage utxo = $.utxos[utxoIds_[j]];
                 if (
                     utxo.txId == utxos_[i].txId && utxo.vout == utxos_[i].vout
                 ) {
