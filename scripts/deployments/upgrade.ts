@@ -26,8 +26,6 @@ task('upgrade-proxy', 'Upgrades proxy contract')
 
     const proxyAdmin = await cre.getProxyAdmin(proxy);
 
-    console.log(`external libs: ${externalLibs}`);
-
     let extLibs = undefined;
     if (externalLibs != undefined) {
       extLibs = JSON.parse(externalLibs);

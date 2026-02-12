@@ -26,7 +26,6 @@ export async function create3(
   }
   await impl.waitForDeployment();
 
-  // const impl = await ethers.getContractAt(contract, '0xc60a46740Ee9e4d27914e369d2CE110a4a5e168c');
   const data = impl.interface.encodeFunctionData('initialize', args);
 
   const tx = await factory.createTransparentProxy(await impl.getAddress(), admin, data, saltHash);
