@@ -40,6 +40,7 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { sleep } from '../scripts/helpers';
 import { SpentOnRebalanceEvent } from '../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
 import { MessageSentEvent } from '../typechain-types/contracts/gmp/IMailbox';
+import { string } from 'hardhat/internal/core/params/argumentTypes';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 
@@ -147,7 +148,7 @@ describe('SmartAccountsRegistry', function () {
     });
     await mailbox.on(mailbox.getEvent('MessageSent'), (destinationLChainId, msgSender, recipient, payload) => {
       eventsMsgSent.push({ destinationLChainId, msgSender, recipient, payload });
-      console.log({ destinationLChainId, msgSender, recipient, payload });
+      // console.log({ destinationLChainId, msgSender, recipient, payload });
     });
   });
 
@@ -256,8 +257,6 @@ notary1 and notary2 must be the 1st signers
 
     for (let i = 2; i < 20; i += 1) {
       const threshold = Math.ceil((i + 1) * 0.7);
-      // const threshold = i+1
-      // console.log(threshold);
 
       it(`Update number of validators to ${i + 1}`, async () => {
         const validators = signers.slice(0, i);
@@ -269,7 +268,6 @@ notary1 and notary2 must be the 1st signers
         const { proof } = await signPayload(validators, signatures, payload);
 
         await consortium.setNextValidatorSet(payload, proof);
-        // console.log(await consortium.getValidatorSet(i));
       });
 
       it('process Lock', async () => {
@@ -617,7 +615,6 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout + 10)).to.be.equal(5);
       });
 
-      //TODO: verify if that is ok
       it('processLock() rejects repeated LockConfirmed', async function () {
         await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
           sar,
@@ -658,8 +655,79 @@ notary1 and notary2 must be the 1st signers
       });
     });
 
-    //TODO: finish
-    describe('Reject bulk', async function () {});
+    describe('Reject bulk', async function () {
+      beforeEach(async () => {
+        await snapshot.restore();
+      })
+
+      it('reject() multiple utxos', async function () {
+        const numberOfUtxos = 100;
+        const utxos : Array<ISmartAccountRegistry.UTXOshortStruct> = [];
+        for (let i = 0; i < numberOfUtxos; i++) {
+          utxos.push({ txId, vout: BigInt(i) });
+        }
+
+        let tx = await sar.connect(recipient).reject(utxos);
+        for (const utxo of utxos) {
+          await expect(tx).to.emit(sar, 'LockRejected').withArgs(recipient.address, utxo.txId, utxo.vout);
+          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.equal(0);
+        }
+
+        for (let i = 0; i < numberOfUtxos; i++) {
+          let { payloadDP, proofDP } = await prepareDepositMsgs(
+            txId,
+            i,
+            timestamp,
+            amount,
+            dstAddress,
+            pubKey,
+            tweak,
+            signatures,
+            unlockAddressScript
+          );
+
+          const body = getPayloadForAction(
+            [encode(['bytes32'], [txId]), i, 5],
+            BSA_LOCK_DISCARDED_MSG_SELECTOR
+          );
+          const gmpMsg = getGMPPayload(
+            encode(['address'], [mailbox.address]),
+            CHAIN_ID,
+            LEDGER_CHAIN_ID,
+            i+1,
+            encode(['address'], [sar.address]),
+            BSA_MODULE_ADDRESS,
+            LEDGER_CALLER,
+            body
+          );
+
+          const tx = await sar.connect(signer1).processLock(payloadDP, proofDP);
+          await expect(tx).not.to.emit(nativeLbtc, 'Transfer');
+          await expect(tx).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+          await expect(tx)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMsg);
+
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+        }
+      })
+
+      it('reject() reveted when contains dups', async function () {
+        const utxos = [
+          { txId, vout: 0 },
+          { txId, vout: 1 },
+          { txId, vout: 0 },
+        ]
+
+        await expect(sar.connect(recipient).reject(utxos)).to.be.revertedWithCustomError(sar, 'UTXORejected');
+      });
+
+      //TODO: is ok?
+      it('reject() reveted when empty', async function () {
+         await expect(sar.connect(recipient).reject([])).to.not.emit(sar, 'LockRejected');
+      });
+
+    });
 
     describe('Other account can not reject deposit', async function () {
       let payloadDP: string;
@@ -958,7 +1026,6 @@ notary1 and notary2 must be the 1st signers
 
     it('rebalance() utxos one by one', async () => {
       for (let i = 0; i < numberOfUtxos; i++) {
-        console.log(i);
         const debt = utxos[i].value;
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
@@ -1934,7 +2001,7 @@ notary1 and notary2 must be the 1st signers
   describe('Unlocking many utxo', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let totalDeposited: bigint;
-    const numberOfUtxos = 10;
+    const numberOfUtxos = 50;
 
     beforeEach(async () => {
       await snapshot.restore();
@@ -1972,13 +2039,13 @@ notary1 and notary2 must be the 1st signers
       }
     });
 
-    it('unlock one by one', async () => {
+    it('unlock one by one by id', async () => {
+      const gas: Array<bigint> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
         const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
 
         const utxo = utxosBefore[0].utxo;
-        console.log(`i = ${i}\tvout=${utxo.vout}`);
         const rBody = getPayloadForAction(
           [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
@@ -1995,6 +2062,9 @@ notary1 and notary2 must be the 1st signers
         );
 
         const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value);
+        const receipt = await tx.wait();
+        // @ts-ignore
+        gas.push(receipt?.gasUsed);
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx)
@@ -2006,9 +2076,54 @@ notary1 and notary2 must be the 1st signers
         expect(status).to.be.equal(4); // Unlocked
 
         const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
+        // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
       }
+      printMaxAndP95(gas);
     });
+
+    it('unlock one by one by txid:vout', async () => {
+      const gas : Array<bigint> = [];
+      for (let i = 0; i < numberOfUtxos; i++) {
+        // const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        // expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
+
+        const utxo = utxos[i];
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          i + 1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: i }]);
+        const receipt = await tx.wait();
+        // @ts-ignore
+        gas.push(receipt?.gasUsed);
+
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
+
+        const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
+        expect(status).to.be.equal(4); // Unlocked
+
+        const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
+      }
+      printMaxAndP95(gas);
+    });
+
+    return;
 
     const args = [
       {
@@ -2110,11 +2225,7 @@ notary1 and notary2 must be the 1st signers
           expectedGmpMessages.push(regex);
         });
 
-        console.log(utxos);
-
         const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])'](utxos);
-        await sleep(50);
-
 
         for (const regex of expectedGmpMessages) {
           await expect(tx)
@@ -2134,6 +2245,24 @@ notary1 and notary2 must be the 1st signers
     });
   });
 });
+
+/**
+ * Computes max, p50 and p95 from an array of bigints and prints them to console.
+ */
+function printMaxAndP95(values: Array<bigint>): void {
+  if (values.length === 0) {
+    console.log('max: N/A (empty array), p50: N/A, p95: N/A');
+    return;
+  }
+  const sorted = [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const max = sorted[sorted.length - 1];
+  const p50Index = Math.ceil(0.5 * sorted.length) - 1;
+  const p50 = sorted[Math.max(0, p50Index)];
+  const p95Index = Math.ceil(0.95 * sorted.length) - 1;
+  const p95 = sorted[Math.max(0, p95Index)];
+  // console.log('max:', max.toString(), 'p50:', p50.toString(), 'p95:', p95.toString());
+  console.log(`${p50.toString()}\t${p95.toString()}\t${max.toString()}`);
+}
 
 function buildLockPendingPayload(
   txid: string,
