@@ -6,7 +6,8 @@ import "./ISmartAccountsRegistry.sol";
 interface IRebalanceStrategy {
     function rebalance(
         ISmartAccountRegistry.UTXO[] memory utxos_,
-        uint256 amount_
+        uint256 amount_,
+        uint256 limit_
     )
         external
         view

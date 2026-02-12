@@ -13,7 +13,7 @@ import {IBaseLBTC} from "../LBTC/interfaces/IBaseLBTC.sol";
 import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
 import "./interfaces/IRebalanceStrategy.sol";
-import "./BsaAssets.sol";
+import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
@@ -285,21 +285,6 @@ contract SmartAccountsRegistry is
         $.accountInfo[msg.sender].rebalanceStrategy = strategy_;
     }
 
-    function processLock(
-        bytes calldata rawPayload,
-        bytes calldata proof
-    ) external override nonReentrant {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        (, bool success, bytes memory result) = $.mailbox.deliverAndHandle(
-            rawPayload,
-            proof
-        );
-        if (!success) {
-            revert GmpMessageProcessingError(result);
-        }
-    }
-
     function handlePayload(
         GMPUtils.Payload memory payload
     ) external override returns (bytes memory) {
@@ -355,7 +340,7 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function rebalance(address account_) external override {
+    function rebalance(address account_, uint256 utxoLimit_) external override {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
@@ -387,7 +372,8 @@ contract SmartAccountsRegistry is
             uint256 newExpectedBalance_
         ) = rebalanceStrategy_.rebalance(
                 utxos,
-                expectedBalance_ - currentBalance_
+                expectedBalance_ - currentBalance_,
+                utxoLimit_
             );
         // TODO: check strategy returned consistent values
 
@@ -557,18 +543,18 @@ contract SmartAccountsRegistry is
     function getUTXOsForAccount(
         address account_
     ) external view returns (UTXOWithStatus[] memory utxos) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        uint256 len = $.accountInfo[account_].utxoIds.length;
-        utxos = new UTXOWithStatus[](len);
-        for (uint256 i; i < len; ) {
-            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
-            UTXO memory utxo = $.utxos[utxoId];
-            utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
-            unchecked {
-                i++;
-            }
-        }
+        return _getUTXOsForAccount(account_, 0, type(uint256).max);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getUTXOsForAccount(
+        address account_,
+        uint256 offset,
+        uint256 limit
+    ) external view returns (UTXOWithStatus[] memory utxos) {
+        return _getUTXOsForAccount(account_, offset, limit);
     }
 
     /**
@@ -1021,6 +1007,25 @@ contract SmartAccountsRegistry is
         }
         $.feeList.push(Fee(timestamp, fee));
         emit NewFeeAdded(timestamp, fee);
+    }
+
+    function _getUTXOsForAccount(
+        address account_,
+        uint256 offset,
+        uint256 limit
+    ) internal view returns (UTXOWithStatus[] memory utxos) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        uint256 len = $.accountInfo[account_].utxoIds.length;
+        utxos = new UTXOWithStatus[](len);
+        for (uint256 i = offset; i < len && i < (offset + limit); ) {
+            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
+            UTXO memory utxo = $.utxos[utxoId];
+            utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
+            unchecked {
+                i++;
+            }
+        }
     }
 
     function _getSmartAccountsRegistryStorage()

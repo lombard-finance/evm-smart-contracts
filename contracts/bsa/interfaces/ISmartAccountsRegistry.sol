@@ -138,23 +138,13 @@ interface ISmartAccountRegistry {
     function removeDefiProtocol(uint256 index_) external;
 
     /**
-     * Triggers asset minting.
-     *
-     * @param rawPayload the raw payload that includes bitcoin txid, vout, signatures required by the protocol
-     * @param proof the set of signatures proving that this mint was attestend by Consortium
-     */
-    function processLock(
-        bytes calldata rawPayload,
-        bytes calldata proof
-    ) external;
-
-    /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
      * based on the rebalance strategy.
      *
      * @param account_ the account to rebalance
+     * @param utxoLimit_ the max number of UTXO to be the target for rebalance
      */
-    function rebalance(address account_) external;
+    function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
      * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
@@ -271,6 +261,20 @@ interface ISmartAccountRegistry {
      */
     function getUTXOsForAccount(
         address account
+    ) external view returns (UTXOWithStatus[] memory utxos);
+
+    /**
+     * Returns the list of all user's utxo.
+     *
+     * @param account the account owning UTXO
+     * @param offset the pagination offset
+     * @param limit the pagination limit
+     * @return utxos the list of utxo
+     */
+    function getUTXOsForAccount(
+        address account,
+        uint256 offset,
+        uint256 limit
     ) external view returns (UTXOWithStatus[] memory utxos);
 
     /**

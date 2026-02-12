@@ -8,7 +8,8 @@ import "../interfaces/IRebalanceStrategy.sol";
 contract SimpleRebalanceStrategy is IRebalanceStrategy {
     function rebalance(
         ISmartAccountRegistry.UTXO[] memory utxos_,
-        uint256 amount_
+        uint256 amount_,
+        uint256 limit_
     )
         external
         pure
@@ -19,7 +20,7 @@ contract SimpleRebalanceStrategy is IRebalanceStrategy {
         newExpectedBalance_ = 0;
         uint256 actualLength = 0;
         for (uint256 i = 0; i < utxos_.length; ) {
-            if (amount_ > 0) {
+            if (amount_ > 0 && limit_ > 0) {
                 spentUtxos_[actualLength] = i;
                 if (amount_ > utxos_[i].value) {
                     amount_ -= utxos_[i].value;

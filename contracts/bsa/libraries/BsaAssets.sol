@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {GMPUtils} from "../gmp/libs/GMPUtils.sol";
+import {GMPUtils} from "../../gmp/libs/GMPUtils.sol";
 
 library BsaAssets {
     /// @dev Error thrown when payload length is too big
