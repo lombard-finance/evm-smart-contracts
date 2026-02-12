@@ -768,7 +768,7 @@ contract SmartAccountsRegistry is
     ) internal {
         // check that the indexes are sorted
         for (uint256 i = 1; i < utxoIndexes_.length; ) {
-            if (utxoIndexes_[i] <= utxoIndexes_[i - 1]) {
+            if (utxoIndexes_[i] > utxoIndexes_[i - 1]) {
                 revert InvalidIndex();
             }
             unchecked {
