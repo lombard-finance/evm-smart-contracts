@@ -11,14 +11,14 @@ export async function create3(
   admin: string,
   hre: HardhatRuntimeEnvironment,
   contractName: string = contract,
-  libs?: Libraries,
+  libs?: Libraries
 ): Promise<{ proxy: any; proxyAdmin: any }> {
   const { ethers, run, upgrades } = hre;
 
   const factory = await getProxyFactoryAt(ethers, factoryAddr);
   const saltHash = getProxySalt(ethers, ledgerNetwork, contractName);
 
-  let impl: Contract
+  let impl: Contract;
   if (libs != undefined) {
     impl = await ethers.deployContract(contract, { libraries: libs });
   } else {

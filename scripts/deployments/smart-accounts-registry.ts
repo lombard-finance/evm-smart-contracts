@@ -68,8 +68,8 @@ task('deploy-rebalance-strategy', 'Deploys the RebalanceStrategy contract')
     console.log(`TokenPool deployed at ${strategyAddr}`);
   });
 
-task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract')
-  .setAction(async (taskArgs, hre, network) => {
+task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract').setAction(
+  async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
     const { contractAddress: bsaAssetLibAddr } = await deploy(
@@ -79,4 +79,5 @@ task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract')
       hre
     );
     console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
-  });
+  }
+);

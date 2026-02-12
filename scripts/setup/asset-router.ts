@@ -77,3 +77,25 @@ task('asset-router-set-token-config-ext', 'Call `changeTokenConfigExt` on AssetR
       );
     }
   });
+
+task('asset-router-set-min-deposit-amount', 'Call `changeDepositMinAmount` on AssetRouter smart-contract')
+  .addParam('target', 'The address of smart-contract')
+  .addParam('token', 'The address of the token')
+  .addParam('minAmount', 'The address of the token')
+  .addFlag('populate', 'Show transaction data and do not broadcast')
+  .setAction(async (taskArgs, hre, network) => {
+    const { ethers } = hre;
+
+    const { target, token, minAmount, populate } = taskArgs;
+
+    const assetRouter = await ethers.getContractAt('AssetRouter', target);
+
+    console.log(`Setting minDepodit on ${target}`);
+
+    if (populate) {
+      const txData1 = await assetRouter.changeDepositMinAmount.populateTransaction(token, minAmount);
+      console.log(`changeDepositMinAmount: ${JSON.stringify(txData1, null, 2)}`);
+    } else {
+      await assetRouter.changeDepositMinAmount(token, minAmount);
+    }
+  });

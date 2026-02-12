@@ -30,7 +30,7 @@ export class CustomRuntimeEnvironment {
 
     console.log(`Deploying ${contract} implementation`);
 
-    let impl: Contract
+    let impl: Contract;
     if (libs != undefined) {
       impl = await this.hre.ethers.deployContract(contract, { libraries: libs });
     } else {

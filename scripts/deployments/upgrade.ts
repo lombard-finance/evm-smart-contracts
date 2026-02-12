@@ -19,7 +19,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
       populate,
       timelock: timelockArg,
       timelockDelay: timelockDelayArg,
-      externalLibs,
+      externalLibs
     } = taskArgs;
 
     const cre = new CustomRuntimeEnvironment(hre);
@@ -28,7 +28,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
 
     console.log(`external libs: ${externalLibs}`);
 
-    let extLibs= undefined
+    let extLibs = undefined;
     if (externalLibs != undefined) {
       extLibs = JSON.parse(externalLibs);
     }
