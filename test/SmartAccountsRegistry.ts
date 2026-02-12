@@ -243,7 +243,8 @@ describe('SmartAccountsRegistry', function () {
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
   const signature3 =
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-  const signatures = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+  const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+  const signatures1 = '0x' + signature1.substring(2);
   const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
   const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
@@ -304,7 +305,7 @@ notary1 and notary2 must be the 1st signers
             dstAddress,
             pubKey,
             tweak,
-            signatures,
+            signatures3,
             unlockAddressScript
           );
           let nonce = Number(randomBigInt(8));
@@ -354,7 +355,7 @@ notary1 and notary2 must be the 1st signers
     }
   });
 
-  describe('Minting', function () {
+  describe('Minting (3 signatures)', function () {
     let payloadDP: string;
     let payloadDPhash: string;
     let proofDP: string;
@@ -372,7 +373,7 @@ notary1 and notary2 must be the 1st signers
         dstAddress,
         pubKey,
         tweak,
-        signatures,
+        signatures3,
         unlockAddressScript
       ));
     });
@@ -415,9 +416,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -449,9 +450,132 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      const balanceAfter = await sar.currentBalance(recipient);
+      expect(balanceAfter - balanceBefore).to.be.eq(amount);
+
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+    });
+
+    it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+    });
+
+    it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+    });
+  });
+
+  describe('Minting (1 signature)', function () {
+    let payloadDP: string;
+    let payloadDPhash: string;
+    let proofDP: string;
+    let payloadDC: string;
+    let payloadDChash: string;
+    let proofDC: string;
+
+    before(async () => {
+      await snapshot.restore();
+      ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures1,
+        unlockAddressScript
+      ));
+    });
+
+    it('getUTXOStatus before lock', async () => {
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(0n); // Unknown
+      expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+      expect(details.utxo.vout).to.be.equal(0n);
+      expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+      expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.operatorUnlockSig).to.be.equal('0x');
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
+    });
+
+    it('deliverAndHandle() rejects LockConfirmed ahead of LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+    });
+
+    it('deliverAndHandle() LockPending', async function () {
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+      const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(txDP).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
+      await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(1); // CollateralPending
+      expect(details.utxo.txId).to.be.equal(txId);
+      expect(details.utxo.vout).to.be.equal(vout);
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      //No changes in total supply
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
+    });
+
+    it('deliverAndHandle() rejects repeated LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+    });
+
+    it('deliverAndHandle() LockConfirmed', async function () {
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const balanceBefore = await sar.currentBalance(recipient);
+
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(2); // CollateralPending
+      expect(details.utxo.txId).to.be.equal(txId);
+      expect(details.utxo.vout).to.be.equal(vout);
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -496,7 +620,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -562,7 +686,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -614,7 +738,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript1
         );
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
@@ -661,7 +785,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -696,7 +820,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -763,7 +887,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -851,7 +975,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1027,7 +1151,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1188,7 +1312,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1398,7 +1522,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1543,9 +1667,7 @@ notary1 and notary2 must be the 1st signers
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
     const tweakPart2 =
       '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-    const signatures =
-      '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-
+    const signatures = signatures3;
     describe('Rebalance with LIFO strategy', function () {
       before(async function () {
         await snapshot.restore();
@@ -1997,7 +2119,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],

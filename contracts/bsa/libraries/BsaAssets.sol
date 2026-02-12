@@ -13,6 +13,7 @@ library BsaAssets {
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
     error BsaAssets_ZeroTimestamp();
     error BsaAssets_EmptyAddressScript();
+    error BsaAssets_UnexpectedSigArrayLength();
 
     struct LockPendingMsg {
         bytes32 txId;
@@ -73,12 +74,13 @@ library BsaAssets {
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
-    uint256 internal constant SIG_SECTION_LENGTH = SIG_SIZE * 3;
+    uint256 internal constant SIG_SECTION_LENGTH_3_SIGS = SIG_SIZE * 3;
+    uint256 internal constant SIG_SECTION_LENGTH_1_SIG = SIG_SIZE * 1;
     uint256 internal constant LOCK_PENDING_MSG_MIN_LEN_WO_SIG =
         4 + 9 * ABI_SLOT_SIZE;
     uint256 internal constant LOCK_PENDING_MSG_MIN_LENGTH =
         LOCK_PENDING_MSG_MIN_LEN_WO_SIG +
-            SIG_SECTION_LENGTH +
+            SIG_SECTION_LENGTH_1_SIG +
             2 *
             ABI_SLOT_SIZE;
     uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 2 * ABI_SLOT_SIZE;
@@ -149,35 +151,54 @@ library BsaAssets {
         }
 
         bytes memory sig1 = new bytes(SIG_SIZE);
-        bytes memory sig2 = new bytes(SIG_SIZE);
-        bytes memory sig3 = new bytes(SIG_SIZE);
-        assembly {
-            let src := add(sigArray, 0x20)
-            let end := add(src, SIG_SIZE)
-            let dst := sig1
-            for {} lt(src, end) {} {
-                dst := add(dst, 0x20)
-                mstore(dst, mload(src))
-                src := add(src, 0x20)
+        bytes memory sig2;
+        bytes memory sig3;
+        if (sigArray.length == SIG_SECTION_LENGTH_3_SIGS) {
+            sig2 = new bytes(SIG_SIZE);
+            sig3 = new bytes(SIG_SIZE);
+            assembly {
+                let src := add(sigArray, 0x20)
+                let end := add(src, SIG_SIZE)
+                let dst := sig1
+                for {} lt(src, end) {} {
+                    dst := add(dst, 0x20)
+                    mstore(dst, mload(src))
+                    src := add(src, 0x20)
+                }
+                end := add(end, SIG_SIZE)
+                dst := sig2
+                for {} lt(src, end) {} {
+                    dst := add(dst, 0x20)
+                    mstore(dst, mload(src))
+                    src := add(src, 0x20)
+                }
+                end := add(end, SIG_SIZE)
+                dst := sig3
+                for {} lt(src, end) {} {
+                    dst := add(dst, 0x20)
+                    mstore(dst, mload(src))
+                    src := add(src, 0x20)
+                }
             }
-            end := add(end, SIG_SIZE)
-            dst := sig2
-            for {} lt(src, end) {} {
-                dst := add(dst, 0x20)
-                mstore(dst, mload(src))
-                src := add(src, 0x20)
+        } else if (sigArray.length == SIG_SECTION_LENGTH_1_SIG) {
+            sig2 = new bytes(0);
+            sig3 = new bytes(0);
+            assembly {
+                let src := add(sigArray, 0x20)
+                let end := add(src, SIG_SIZE)
+                let dst := sig1
+                for {} lt(src, end) {} {
+                    dst := add(dst, 0x20)
+                    mstore(dst, mload(src))
+                    src := add(src, 0x20)
+                }
             }
-            end := add(end, SIG_SIZE)
-            dst := sig3
-            for {} lt(src, end) {} {
-                dst := add(dst, 0x20)
-                mstore(dst, mload(src))
-                src := add(src, 0x20)
-            }
+        } else {
+            revert BsaAssets_UnexpectedSigArrayLength();
         }
-        lockPendingMsg.unlockingChallengeResolutionSig = sig1;
-        lockPendingMsg.rebalanceChallengeResolutionSig = sig2;
-        lockPendingMsg.operatorUnlockSig = sig3;
+        lockPendingMsg.operatorUnlockSig = sig1;
+        lockPendingMsg.unlockingChallengeResolutionSig = sig2;
+        lockPendingMsg.rebalanceChallengeResolutionSig = sig3;
         lockPendingMsg.tweakKey = keccak256(lockPendingMsg.tweak);
     }
 
