@@ -854,6 +854,7 @@ contract SmartAccountsRegistry is
                 }
             }
         }
+        Arrays.sort(utxoIndexes, Comparators.gt);
         _unlock($, account_, utxoIndexes, uint256(0));
     }
 
