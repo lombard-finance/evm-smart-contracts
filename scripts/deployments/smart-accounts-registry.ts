@@ -1,6 +1,6 @@
 import { task } from 'hardhat/config';
 import { DEFAULT_PROXY_FACTORY } from '../helpers/constants';
-import { create3, create3WithLibs } from '../helpers/create3Deployment';
+import { create3 } from '../helpers/create3Deployment';
 import { deploy } from '../helpers/simpleDeployment';
 import { ethers } from 'ethers';
 
@@ -38,13 +38,14 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       libs = { BsaAssets: bsaAssetLib };
     }
 
-    await create3WithLibs(
+    await create3(
       'SmartAccountsRegistry',
       [owner, ownerDelay, mailbox, token, defaultStrategy],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,
       hre,
+      'SmartAccountsRegistry',
       libs
     );
   });
@@ -66,3 +67,17 @@ task('deploy-rebalance-strategy', 'Deploys the RebalanceStrategy contract')
 
     console.log(`TokenPool deployed at ${strategyAddr}`);
   });
+
+task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract').setAction(
+  async (taskArgs, hre, network) => {
+    const { ethers } = hre;
+
+    const { contractAddress: bsaAssetLibAddr } = await deploy(
+      'BsaAssets',
+      [],
+      `contracts/bsa/BsaAssets.sol:BsaAssets`,
+      hre
+    );
+    console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
+  }
+);

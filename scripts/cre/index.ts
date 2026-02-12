@@ -1,6 +1,7 @@
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { verify } from '../helpers';
-import { BytesLike } from 'ethers';
+import { BytesLike, Contract } from 'ethers';
+import { Libraries } from '@nomicfoundation/hardhat-ethers/types';
 
 export class CustomRuntimeEnvironment {
   constructor(private readonly hre: HardhatRuntimeEnvironment) {}
@@ -24,12 +25,17 @@ export class CustomRuntimeEnvironment {
     return proxyAdmin;
   }
 
-  async deployImplementation(contract: string): Promise<string> {
+  async deployImplementation(contract: string, libs?: Libraries): Promise<string> {
     // TODO: verify storage
 
     console.log(`Deploying ${contract} implementation`);
 
-    const impl = await this.hre.ethers.deployContract(contract);
+    let impl: Contract;
+    if (libs != undefined) {
+      impl = await this.hre.ethers.deployContract(contract, { libraries: libs });
+    } else {
+      impl = await this.hre.ethers.deployContract(contract);
+    }
     await impl.waitForDeployment();
 
     const addr = await impl.getAddress();
