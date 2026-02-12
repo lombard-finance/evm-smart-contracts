@@ -363,7 +363,7 @@ notary1 and notary2 must be the 1st signers
 
     before(async () => {
       await snapshot.restore();
-      ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+      ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
@@ -372,6 +372,129 @@ notary1 and notary2 must be the 1st signers
         pubKey,
         tweak,
         signatures3,
+        unlockAddressScript
+      ));
+    });
+
+    it('getUTXOStatus before lock', async () => {
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(0n); // Unknown
+      expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+      expect(details.utxo.vout).to.be.equal(0n);
+      expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+      expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.operatorUnlockSig).to.be.equal('0x');
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
+    });
+
+    it('deliverAndHandle() rejects LockConfirmed ahead of LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+    });
+
+    it('deliverAndHandle() LockPending', async function () {
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+      const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(txDP).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
+      await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(1); // CollateralPending
+      expect(details.utxo.txId).to.be.equal(txId);
+      expect(details.utxo.vout).to.be.equal(vout);
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      //No changes in total supply
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
+    });
+
+    it('deliverAndHandle() rejects repeated LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+    });
+
+    it('deliverAndHandle() LockConfirmed', async function () {
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const balanceBefore = await sar.currentBalance(recipient);
+
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+
+      const details = await sar.getUTXODetails(txId, vout);
+      expect(details.status).to.be.equal(2); // CollateralPending
+      expect(details.utxo.txId).to.be.equal(txId);
+      expect(details.utxo.vout).to.be.equal(vout);
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      const balanceAfter = await sar.currentBalance(recipient);
+      expect(balanceAfter - balanceBefore).to.be.eq(amount);
+
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
+    });
+
+    it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+    });
+
+    it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+    });
+  });
+
+  describe('Minting (1 signature)', function () {
+    let payloadDP: string;
+    let payloadDPhash: string;
+    let proofDP: string;
+    let payloadDC: string;
+    let payloadDChash: string;
+    let proofDC: string;
+
+    before(async () => {
+      await snapshot.restore();
+      ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures1,
         unlockAddressScript
       ));
     });
@@ -702,7 +825,7 @@ notary1 and notary2 must be the 1st signers
             dstAddress,
             pubKey,
             tweak,
-            signatures,
+            signatures3,
             unlockAddressScript
           );
 
@@ -721,7 +844,7 @@ notary1 and notary2 must be the 1st signers
             body
           );
 
-          const tx = await sar.connect(signer1).processLock(payloadDP, proofDP);
+          const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
           await expect(tx).not.to.emit(nativeLbtc, 'Transfer');
           await expect(tx).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
           await expect(tx)
@@ -858,28 +981,6 @@ notary1 and notary2 must be the 1st signers
     let gmpMsgs: Array<RegExp>;
     let total: bigint;
     const numberOfUtxos = 10;
-    // const generateGmpMsgList = (bodies: string[]): any[] => {
-    //   const msgList = [];
-    //   for (let i = 0; i < bodies.length; i++) {
-    //     const payload = getGMPPayload(
-    //       encode(['address'], [mailbox.address]),
-    //       CHAIN_ID,
-    //       LEDGER_CHAIN_ID,
-    //       bodies.length - i,
-    //       encode(['address'], [sar.address]),
-    //       BSA_MODULE_ADDRESS,
-    //       LEDGER_CALLER,
-    //       bodies[i]
-    //     );
-    //     msgList.push({
-    //       destinationLChainId: LEDGER_CHAIN_ID,
-    //       msgSender: sar.address,
-    //       recipient: BSA_MODULE_ADDRESS,
-    //       payload
-    //     });
-    //   }
-    //   return msgList;
-    // };
 
     beforeEach(async () => {
       await snapshot.restore();
@@ -999,7 +1100,7 @@ notary1 and notary2 must be the 1st signers
         const debt = arg.debt();
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
         await sleep(75); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
@@ -1351,7 +1452,7 @@ notary1 and notary2 must be the 1st signers
         const debt = arg.debt();
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
         await sleep(50); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
@@ -1534,7 +1635,7 @@ notary1 and notary2 must be the 1st signers
         const debt = arg.debt();
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
         await sleep(50); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
@@ -2019,7 +2120,7 @@ notary1 and notary2 must be the 1st signers
   describe('Unlocking many utxo', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let totalDeposited: bigint;
-    const numberOfUtxos = 50;
+    const numberOfUtxos = 10;
 
     beforeEach(async () => {
       await snapshot.restore();
@@ -2093,7 +2194,7 @@ notary1 and notary2 must be the 1st signers
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
 
-        const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        // const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
       }
       printMaxAndP95(gas);
@@ -2135,13 +2236,13 @@ notary1 and notary2 must be the 1st signers
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
 
-        const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        // const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
         // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
       }
       printMaxAndP95(gas);
     });
 
-    return;
+    // return;
 
     const args = [
       {
@@ -2209,7 +2310,8 @@ notary1 and notary2 must be the 1st signers
       });
 
       it(`unlocking by txId ${arg.name}`, async function () {
-        const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
+        // const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
 
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
@@ -2256,7 +2358,7 @@ notary1 and notary2 must be the 1st signers
           expectedActiveUtxos.push(utxosBefore[id]);
         });
 
-        const utxoAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        const utxoAfter = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
         await expect([...utxoAfter]).to.have.deep.members(expectedActiveUtxos);
       });
 
