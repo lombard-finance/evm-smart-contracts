@@ -549,10 +549,10 @@ contract SmartAccountsRegistry is
      */
     function getUTXOsForAccount(
         address account_,
-        uint256 offset,
-        uint256 limit
+        uint256 start,
+        uint256 end
     ) external view returns (UTXOWithStatus[] memory utxos) {
-        return _getUTXOsForAccount(account_, offset, limit);
+        return _getUTXOsForAccount(account_, start, end);
     }
 
     /**
@@ -1007,14 +1007,14 @@ contract SmartAccountsRegistry is
 
     function _getUTXOsForAccount(
         address account_,
-        uint256 offset,
-        uint256 limit
+        uint256 start,
+        uint256 end
     ) internal view returns (UTXOWithStatus[] memory utxos) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         uint256 len = $.accountInfo[account_].utxoIds.length;
         utxos = new UTXOWithStatus[](len);
-        for (uint256 i = offset; i < len && i < (offset + limit); ) {
+        for (uint256 i = start; i < len && i < end; ) {
             bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
             UTXO memory utxo = $.utxos[utxoId];
             utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
