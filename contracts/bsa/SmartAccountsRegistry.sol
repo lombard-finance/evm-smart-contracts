@@ -848,10 +848,11 @@ contract SmartAccountsRegistry is
                 ) {
                     utxoIndexes[i] = j;
                     found = true;
+                    break;
                 }
-                if (!found) {
-                    revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
-                }
+            }
+            if (!found) {
+                revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
             }
         }
         Arrays.sort(utxoIndexes, Comparators.gt);
