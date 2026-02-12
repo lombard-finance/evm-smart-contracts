@@ -768,7 +768,7 @@ contract SmartAccountsRegistry is
     ) internal {
         // check that the indexes are sorted
         for (uint256 i = 1; i < utxoIndexes_.length; ) {
-            if (utxoIndexes_[i] > utxoIndexes_[i - 1]) {
+            if (utxoIndexes_[i] <= utxoIndexes_[i - 1]) {
                 revert InvalidIndex();
             }
             unchecked {
@@ -855,7 +855,7 @@ contract SmartAccountsRegistry is
                 revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
             }
         }
-        Arrays.sort(utxoIndexes, Comparators.gt);
+        Arrays.sort(utxoIndexes, Comparators.lt);
         _unlock($, account_, utxoIndexes, uint256(0));
     }
 
