@@ -385,9 +385,7 @@ contract SmartAccountsRegistry is
         for (uint256 i = 0; i < spentUtxos_.length; ) {
             bytes32 utxoId = accountInfo_.utxoIds[spentUtxos_[i]];
             UTXO storage spentUtxo = $.utxos[utxoId];
-            $.utxoStatus[
-                _utxoIdentifier(spentUtxo.txId, spentUtxo.vout)
-            ] = UTXOStatus.SpentOnRebalance;
+            $.utxoStatus[utxoId] = UTXOStatus.SpentOnRebalance;
             emit SpentOnRebalance(
                 account_,
                 spentUtxo.txId,
@@ -827,11 +825,9 @@ contract SmartAccountsRegistry is
         for (uint256 i; i < utxos_.length; i++) {
             found = false;
             bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
+            bytes32 utxoId = _utxoIdentifier(utxos_[i].txId, utxos_[i].vout);
             for (uint256 j; j < utxoIds_.length; j++) {
-                UTXO storage utxo = $.utxos[utxoIds_[j]];
-                if (
-                    utxo.txId == utxos_[i].txId && utxo.vout == utxos_[i].vout
-                ) {
+                if (utxoIds_[j] == utxoId) {
                     utxoIndexes[i] = j;
                     found = true;
                     break;
