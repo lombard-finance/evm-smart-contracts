@@ -17,7 +17,8 @@ contract GenericRebalanceStrategy is IRebalanceStrategy {
 
     function rebalance(
         ISmartAccountRegistry.UTXO[] memory utxos_,
-        uint256 amount_
+        uint256 amount_,
+        uint256 limit_
     )
         external
         view
@@ -29,7 +30,7 @@ contract GenericRebalanceStrategy is IRebalanceStrategy {
         uint256 actualLength = 0;
         uint256[] memory utxoIndexes = UtxoArrays.sort(utxos_, _comparator);
         for (uint256 i = 0; i < utxoIndexes.length; ) {
-            if (amount_ > 0) {
+            if (amount_ > 0 && limit_ > 0) {
                 spentUtxos_[actualLength] = utxoIndexes[i];
                 if (amount_ > utxos_[utxoIndexes[i]].value) {
                     amount_ -= utxos_[utxoIndexes[i]].value;
@@ -37,6 +38,7 @@ contract GenericRebalanceStrategy is IRebalanceStrategy {
                     amount_ = 0;
                 }
                 actualLength++;
+                limit_--;
             } else {
                 newExpectedBalance_ += utxos_[utxoIndexes[i]].value;
             }

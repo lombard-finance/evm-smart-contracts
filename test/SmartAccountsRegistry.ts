@@ -40,9 +40,10 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { sleep } from '../scripts/helpers';
 import { SpentOnRebalanceEvent } from '../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
 import { MessageSentEvent } from '../typechain-types/contracts/gmp/IMailbox';
-import { string } from 'hardhat/internal/core/params/argumentTypes';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
+const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
+const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
 
 describe('SmartAccountsRegistry', function () {
   let _: Signer,
@@ -139,7 +140,7 @@ describe('SmartAccountsRegistry', function () {
     snapshot = await takeSnapshot();
 
     // Temp
-    const selectorStr = 'LockDiscarded(bytes32,uint32,uint8)';
+    const selectorStr = 'WrongUtxoStatus()';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
 
@@ -169,8 +170,10 @@ describe('SmartAccountsRegistry', function () {
     unlockAddressScript: string
   ): Promise<{
     payloadDP: string;
+    payloadDPhash: string;
     proofDP: string;
     payloadDC: string;
+    payloadDChash: string;
     proofDC: string;
   }> {
     const bodyDP = buildLockPendingPayload(
@@ -192,10 +195,14 @@ describe('SmartAccountsRegistry', function () {
       nonce,
       BSA_MODULE_ADDRESS,
       sarBytes,
-      sarBytes,
+      encode(['address'], [ethers.ZeroAddress]),
       bodyDP
     );
-    const { proof: proofDP } = await signPayload([notary1, notary2], [true, true], payloadDP);
+    const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
+      [notary1, notary2],
+      [true, true],
+      payloadDP
+    );
     const bodyDC = buildLockConfirmedPayload(txId, vout);
     const payloadDC = getGMPPayload(
       LEDGER_MAILBOX,
@@ -204,15 +211,21 @@ describe('SmartAccountsRegistry', function () {
       nonce++,
       BSA_MODULE_ADDRESS,
       sarBytes,
-      sarBytes,
+      encode(['address'], [ethers.ZeroAddress]),
       bodyDC
     );
-    const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
+    const { payloadHash: payloadDChash, proof: proofDC } = await signPayload(
+      [notary1, notary2],
+      [true, true],
+      payloadDC
+    );
 
     return {
       payloadDP,
+      payloadDPhash,
       proofDP,
       payloadDC,
+      payloadDChash,
       proofDC
     };
   }
@@ -231,7 +244,8 @@ describe('SmartAccountsRegistry', function () {
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
   const signature3 =
     '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-  const signatures = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+  const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+  const signatures1 = '0x' + signature1.substring(2);
   const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
   const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
@@ -289,7 +303,7 @@ notary1 and notary2 must be the 1st signers
             dstAddress,
             pubKey,
             tweak,
-            signatures,
+            signatures3,
             unlockAddressScript
           );
           let nonce = Number(randomBigInt(8));
@@ -319,8 +333,8 @@ notary1 and notary2 must be the 1st signers
           const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
 
           const sender = signer1;
-          const txPending = await sar.connect(sender).processLock(payloadDP, proofDP);
-          const txConfirmed = await sar.connect(sender).processLock(payloadDC, proofDC);
+          const txPending = await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
+          const txConfirmed = await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
           vout++;
 
           const txPendingResult = await txPending.wait();
@@ -339,10 +353,12 @@ notary1 and notary2 must be the 1st signers
     }
   });
 
-  describe('Minting', function () {
+  describe('Minting (3 signatures)', function () {
     let payloadDP: string;
+    let payloadDPhash: string;
     let proofDP: string;
     let payloadDC: string;
+    let payloadDChash: string;
     let proofDC: string;
 
     before(async () => {
@@ -355,7 +371,7 @@ notary1 and notary2 must be the 1st signers
         dstAddress,
         pubKey,
         tweak,
-        signatures,
+        signatures3,
         unlockAddressScript
       ));
     });
@@ -376,17 +392,17 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
     });
 
-    it('processLock() rejects LockConfirmed ahead of LockPending', async function () {
-      await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
-        sar,
-        'GmpMessageProcessingError'
-      );
+    it('deliverAndHandle() rejects LockConfirmed ahead of LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
     });
 
-    it('processLock() LockPending', async function () {
+    it('deliverAndHandle() LockPending', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-      const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
+      const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
       await expect(txDP).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
       await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
 
@@ -398,9 +414,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -409,18 +425,18 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
     });
 
-    it('processLock() rejects repeated LockPending', async function () {
-      await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
-        sar,
-        'GmpMessageProcessingError'
-      );
+    it('deliverAndHandle() rejects repeated LockPending', async function () {
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
     });
 
-    it('processLock() LockConfirmed', async function () {
+    it('deliverAndHandle() LockConfirmed', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
       const balanceBefore = await sar.currentBalance(recipient);
 
-      const tx = await sar.connect(signer1).processLock(payloadDC, proofDC);
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
       await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
@@ -432,9 +448,9 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature1);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -445,31 +461,33 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
-    it('processLock() rejects repeated LockConfirmed', async function () {
-      await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
-        sar,
-        'GmpMessageProcessingError'
-      );
+    it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
     });
 
-    it('processLock() rejects repeated LockPending when confirmed', async function () {
-      await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
-        sar,
-        'GmpMessageProcessingError'
-      );
+    it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
     });
   });
 
   describe('Reject', function () {
     describe('Reject is ahead of LockPending', async function () {
       let payloadDP: string;
+      let payloadDPhash: string;
       let proofDP: string;
       let payloadDC: string;
+      let payloadDChash: string;
       let proofDC: string;
 
       before(async () => {
         await snapshot.restore();
-        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+        ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
@@ -477,7 +495,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -488,7 +506,7 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
       });
 
-      it('processLock() LockPending sends back GMP LockDiscarded', async function () {
+      it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
@@ -501,7 +519,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
+        const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -509,31 +527,33 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
       });
 
-      it('processLock() rejects LockCompleted', async function () {
-        await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
-          sar,
-          'GmpMessageProcessingError'
-        );
+      it('deliverAndHandle() rejects LockCompleted', async function () {
+        const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageHandleError')
+          .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
       });
 
       //TODO: verify if that is ok
-      it('processLock() rejects repeated LockPending when confirmed', async function () {
-        await expect(sar.connect(signer1).processLock(payloadDP, proofDP)).to.be.revertedWithCustomError(
-          sar,
-          'GmpMessageProcessingError'
-        );
+      it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+        const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageHandleError')
+          .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
       });
     });
 
     describe('Reject between LockPending and LockConfirmed', async function () {
       let payloadDP: string;
+      let payloadDPhash: string;
       let proofDP: string;
       let payloadDC: string;
+      let payloadDChash: string;
       let proofDC: string;
 
       before(async () => {
         await snapshot.restore();
-        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+        ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           amount,
@@ -541,13 +561,13 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
 
-      it('processLock() deliver LockPending', async function () {
-        await sar.connect(signer1).processLock(payloadDP, proofDP);
+      it('deliverAndHandle() deliver LockPending', async function () {
+        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
@@ -557,7 +577,7 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
-      it('processLock() LockConfirmed sends back GMP LockDiscarded', async function () {
+      it('deliverAndHandle() LockConfirmed sends back GMP LockDiscarded', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
@@ -572,7 +592,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDC = await sar.connect(signer1).processLock(payloadDC, proofDC);
+        const txDC = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         await expect(txDC).not.to.emit(nativeLbtc, 'Transfer');
         await expect(txDC).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
         await expect(txDC)
@@ -584,7 +604,7 @@ notary1 and notary2 must be the 1st signers
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
-      it('processLock() LockPending sends back GMP LockDiscarded if public script key is different', async function () {
+      it('deliverAndHandle() LockPending sends back GMP LockDiscarded if public script key is different', async function () {
         let { payloadDP: payloadDP1, proofDP: proofDP1 } = await prepareDepositMsgs(
           txId,
           vout + 10,
@@ -593,7 +613,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript1
         );
         const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
@@ -607,7 +627,7 @@ notary1 and notary2 must be the 1st signers
           LEDGER_CALLER,
           rBody
         );
-        const txDP1 = await sar.connect(signer1).processLock(payloadDP1, proofDP1);
+        const txDP1 = await mailbox.connect(signer1).deliverAndHandle(payloadDP1, proofDP1);
         await expect(txDP1)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload1);
@@ -615,11 +635,11 @@ notary1 and notary2 must be the 1st signers
         expect(await sar.getUTXOStatus(txId, vout + 10)).to.be.equal(5);
       });
 
-      it('processLock() rejects repeated LockConfirmed', async function () {
-        await expect(sar.connect(signer1).processLock(payloadDC, proofDC)).to.be.revertedWithCustomError(
-          sar,
-          'GmpMessageProcessingError'
-        );
+      it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
+        const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        await expect(tx)
+          .to.emit(mailbox, 'MessageHandleError')
+          .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
       });
     });
 
@@ -639,14 +659,14 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
 
       it('reject() reverts after lock confirmed', async function () {
-        await sar.connect(signer1).processLock(payloadDP, proofDP);
-        await sar.connect(signer1).processLock(payloadDC, proofDC);
+        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         await expect(sar.connect(recipient).reject([{ txId, vout: 0 }])).to.be.revertedWithCustomError(
           sar,
@@ -745,7 +765,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
@@ -753,7 +773,7 @@ notary1 and notary2 must be the 1st signers
       it('reject() before LockPending', async function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await sar.connect(signer1).processLock(payloadDP, proofDP);
+        const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
@@ -761,11 +781,11 @@ notary1 and notary2 must be the 1st signers
       });
 
       it('reject() between LockPending and LockConfirmed', async function () {
-        await sar.connect(signer1).processLock(payloadDP, proofDP);
+        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
 
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await sar.connect(signer1).processLock(payloadDC, proofDC);
+        const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
@@ -787,7 +807,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const txDP = await sar.connect(signer1).processLock(payloadDP, proofDP);
+        const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -812,17 +832,17 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript
         ));
       });
 
       it('reject reverts when UTXO is rebalanced', async function () {
-        await sar.connect(signer1).processLock(payloadDP, proofDP);
-        await sar.connect(signer1).processLock(payloadDC, proofDC);
+        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-        await sar.connect(signer1).rebalance(recipient);
+        await sar.connect(signer1).rebalance(recipient, 100);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.eq(3n);
 
         await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
@@ -887,7 +907,7 @@ notary1 and notary2 must be the 1st signers
         });
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId,
           i,
           timestamp,
@@ -895,7 +915,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1001,7 +1021,7 @@ notary1 and notary2 must be the 1st signers
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar.getUTXOsForAccount(recipient))
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
           .filter(u => u.status === 2n)
           .map(u => ({
             txId: u.utxo.txId,
@@ -1011,17 +1031,17 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1029,13 +1049,13 @@ notary1 and notary2 must be the 1st signers
         const debt = utxos[i].value;
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, 100);
         await tx.wait();
         await sleep(50);
 
         expect(eventsSpent).to.deep.contain(utxos[i]);
       }
-      expect(await sar.getUTXOsForAccount(dstAddress)).to.be.empty;
+      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
   });
 
@@ -1080,7 +1100,7 @@ notary1 and notary2 must be the 1st signers
         });
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId,
           i,
           timestamp,
@@ -1088,7 +1108,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1151,7 +1171,7 @@ notary1 and notary2 must be the 1st signers
         const debt = arg.debt();
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, 100);
         await tx.wait();
 
         await sleep(75); //listener need some time to catch events
@@ -1171,7 +1191,7 @@ notary1 and notary2 must be the 1st signers
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar.getUTXOsForAccount(recipient))
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
           .filter(u => u.status === 2n)
           .map(u => ({
             txId: u.utxo.txId,
@@ -1181,17 +1201,17 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1199,13 +1219,13 @@ notary1 and notary2 must be the 1st signers
         const debt = utxos[i].value;
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, 100);
         await tx.wait();
         await sleep(50);
 
         expect(eventsSpent).to.deep.contain(utxos[i]);
       }
-      expect(await sar.getUTXOsForAccount(dstAddress)).to.be.empty;
+      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
   });
 
@@ -1241,7 +1261,7 @@ notary1 and notary2 must be the 1st signers
           account: dstAddress
         });
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId,
           i,
           timestamp,
@@ -1249,7 +1269,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1353,7 +1373,7 @@ notary1 and notary2 must be the 1st signers
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar.getUTXOsForAccount(recipient))
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
           .filter(u => u.status === 2n)
           .map(u => ({
             txId: u.utxo.txId,
@@ -1363,17 +1383,17 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1381,13 +1401,13 @@ notary1 and notary2 must be the 1st signers
         const debt = utxos[i].value;
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, 100);
         await tx.wait();
         await sleep(50);
 
         expect(eventsSpent).to.deep.contain(utxos[i]);
       }
-      expect(await sar.getUTXOsForAccount(dstAddress)).to.be.empty;
+      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
   });
 
@@ -1424,7 +1444,7 @@ notary1 and notary2 must be the 1st signers
         });
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId,
           i,
           timestamp,
@@ -1432,7 +1452,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -1536,7 +1556,7 @@ notary1 and notary2 must be the 1st signers
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar.getUTXOsForAccount(recipient))
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
           .filter(u => u.status === 2n)
           .map(u => ({
             txId: u.utxo.txId,
@@ -1546,17 +1566,17 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1564,13 +1584,13 @@ notary1 and notary2 must be the 1st signers
         const debt = utxos[i].value;
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient);
+        const tx = await sar.connect(signer1).rebalance(recipient, 100);
         await tx.wait();
         await sleep(50);
 
         expect(eventsSpent).to.deep.contain(utxos[i]);
       }
-      expect(await sar.getUTXOsForAccount(dstAddress)).to.be.empty;
+      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
   });
 
@@ -1595,15 +1615,13 @@ notary1 and notary2 must be the 1st signers
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
     const tweakPart2 =
       '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-    const signatures =
-      '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff735';
-
+    const signatures = signatures3;
     describe('Rebalance with LIFO strategy', function () {
       before(async function () {
         await snapshot.restore();
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId1,
           vout1,
           timestamp1,
@@ -1619,7 +1637,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId2,
           vout2,
           timestamp2,
@@ -1638,7 +1656,7 @@ notary1 and notary2 must be the 1st signers
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1657,7 +1675,7 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
 
         const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient);
+        const tx = await sar.connect(sender).rebalance(recipient, 100);
 
         await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId2, vout2, amount2);
         await expect(tx)
@@ -1686,7 +1704,7 @@ notary1 and notary2 must be the 1st signers
         await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId1,
           vout1,
           timestamp1,
@@ -1702,7 +1720,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId2,
           vout2,
           timestamp2,
@@ -1721,7 +1739,7 @@ notary1 and notary2 must be the 1st signers
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1740,7 +1758,7 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
 
         const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient);
+        const tx = await sar.connect(sender).rebalance(recipient, 100);
 
         await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
         await expect(tx)
@@ -1769,7 +1787,7 @@ notary1 and notary2 must be the 1st signers
         await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId1,
           vout1,
           timestamp1,
@@ -1785,7 +1803,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId4,
           vout4,
           timestamp4,
@@ -1801,7 +1819,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId2,
           vout2,
           timestamp2,
@@ -1817,7 +1835,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId3,
           vout3,
           timestamp3,
@@ -1836,7 +1854,7 @@ notary1 and notary2 must be the 1st signers
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1855,7 +1873,7 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
 
         const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient);
+        const tx = await sar.connect(sender).rebalance(recipient, 100);
 
         await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId4, vout4, amount4);
         await expect(tx)
@@ -1890,7 +1908,7 @@ notary1 and notary2 must be the 1st signers
         await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId2,
           vout2,
           timestamp2,
@@ -1906,7 +1924,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId4,
           vout4,
           timestamp4,
@@ -1922,7 +1940,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId1,
           vout1,
           timestamp1,
@@ -1938,7 +1956,7 @@ notary1 and notary2 must be the 1st signers
           signer1
         );
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId3,
           vout3,
           timestamp3,
@@ -1957,7 +1975,7 @@ notary1 and notary2 must be the 1st signers
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1976,7 +1994,7 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
 
         const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient);
+        const tx = await sar.connect(sender).rebalance(recipient, 100);
 
         await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
         await expect(tx)
@@ -2021,7 +2039,7 @@ notary1 and notary2 must be the 1st signers
         });
 
         await deliverUtxoData(
-          sar,
+          mailbox,
           txId,
           Number(vout),
           Number(timestamp),
@@ -2029,7 +2047,7 @@ notary1 and notary2 must be the 1st signers
           dstAddress,
           pubKey,
           tweak,
-          signatures,
+          signatures3,
           unlockAddressScript,
           sarBytes,
           [notary1, notary2],
@@ -2042,7 +2060,7 @@ notary1 and notary2 must be the 1st signers
     it('unlock one by one by id', async () => {
       const gas: Array<bigint> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
-        const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
         expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
 
         const utxo = utxosBefore[0].utxo;
@@ -2145,7 +2163,7 @@ notary1 and notary2 must be the 1st signers
 
     args.forEach(arg => {
       it(`unlocking by id ${arg.name}`, async function () {
-        const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
 
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
@@ -2186,7 +2204,7 @@ notary1 and notary2 must be the 1st signers
           expectedActiveUtxos.push(utxosBefore[id]);
         });
 
-        const utxoAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
+        const utxoAfter = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
         await expect([...utxoAfter]).to.have.deep.members(expectedActiveUtxos);
       });
 
@@ -2289,7 +2307,7 @@ function buildLockConfirmedPayload(txid: string, vout: number): string {
 }
 
 async function deliverUtxoData(
-  sar: SmartAccountsRegistry & Addressable,
+  mailbox: Mailbox & Addressable,
   txId: string,
   vout: number,
   timestamp: number,
@@ -2323,7 +2341,7 @@ async function deliverUtxoData(
     nonce,
     BSA_MODULE_ADDRESS,
     sarBytes,
-    sarBytes,
+    encode(['address'], [ethers.ZeroAddress]),
     bodyDP
   );
   const { proof: proofDP } = await signPayload(notaries, sigFlags, payloadDP);
@@ -2335,13 +2353,13 @@ async function deliverUtxoData(
     nonce++,
     BSA_MODULE_ADDRESS,
     sarBytes,
-    sarBytes,
+    encode(['address'], [ethers.ZeroAddress]),
     bodyDC
   );
   const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
 
   const sender = signer;
   // @ts-ignore
-  await sar.connect(sender).processLock(payloadDP, proofDP);
-  await sar.connect(sender).processLock(payloadDC, proofDC);
+  await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
+  await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
 }
