@@ -1022,7 +1022,7 @@ contract SmartAccountsRegistry is
         for (uint256 i = start; i < end; ) {
             bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
             UTXO memory utxo = $.utxos[utxoId];
-            utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
+            utxos[i - start] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
             unchecked {
                 i++;
             }
