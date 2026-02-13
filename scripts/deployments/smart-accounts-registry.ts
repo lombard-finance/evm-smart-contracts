@@ -15,14 +15,24 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
   .addParam('mailbox', 'The address of mailbox')
   .addParam('token', 'The address of asset token')
+  .addParam('ledgerChainId', 'The Ledger chain Id')
   .addParam('defaultStrategy', 'The address of default rebalance strategy contract')
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, owner, ownerDelay, mailbox, token, defaultStrategy, bsaAssetLib, proxyFactoryAddr } =
-      taskArgs;
+    const {
+      ledgerNetwork,
+      owner,
+      ownerDelay,
+      mailbox,
+      token,
+      ledgerChainId,
+      defaultStrategy,
+      bsaAssetLib,
+      proxyFactoryAddr
+    } = taskArgs;
 
     let libs = {};
     if (bsaAssetLib == ethers.ZeroAddress) {
@@ -40,7 +50,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
 
     await create3(
       'SmartAccountsRegistry',
-      [owner, ownerDelay, mailbox, token, defaultStrategy],
+      [owner, ownerDelay, mailbox, token, ledgerChainId, defaultStrategy],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,
