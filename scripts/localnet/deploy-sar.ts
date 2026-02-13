@@ -62,6 +62,22 @@ async function deploy<T extends BaseContract>(
   return contract as T;
 }
 
+// Helper to deploy upgradeable proxy with linked external libraries
+async function deployProxyWithExternalLibs<T extends BaseContract>(
+  contractName: string,
+  args: any[],
+  hre: HardhatRuntimeEnvironment,
+  libraries: { [libraryName: string]: string }
+): Promise<T> {
+  console.log(`Deploying ${contractName} (proxy with external libs)...`);
+  const factory = await hre.ethers.getContractFactory(contractName, { libraries });
+  const contract = await hre.upgrades.deployProxy(factory, args);
+  await contract.waitForDeployment();
+  const address = await contract.getAddress();
+  console.log(`  ${contractName}: ${address}`);
+  return factory.attach(contract.target) as T;
+}
+
 task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hardhat network').setAction(
   async (taskArgs, hre) => {
     let tx: ContractTransactionResponse;
@@ -116,7 +132,10 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
     // 5. SmartAccountsRegistry
-    const smartAccountsRegistry = await deployProxy<SmartAccountsRegistry>(
+    const bsaAssetsLib = await deploy('BsaAssets', [], hre);
+    const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+
+    const smartAccountsRegistry = await deployProxyWithExternalLibs<SmartAccountsRegistry>(
       'SmartAccountsRegistry',
       [
         accounts.owner.address,
@@ -126,7 +145,8 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         LEDGER_CHAIN_ID,
         addresses.simpleRebalanceStrategy
       ],
-      hre
+      hre,
+      { BsaAssets: bsaAssetLibAddress }
     );
     addresses.smartAccountsRegistry = await smartAccountsRegistry.getAddress();
 
