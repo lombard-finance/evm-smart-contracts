@@ -67,8 +67,6 @@ describe('SmartAccountsRegistry', function () {
   let rebalanceStrategy: SimpleRebalanceStrategy & Addressable;
   let sarBytes: string;
   let recipient: HardhatEthersSigner;
-  const eventsSpent: Array<SpentOnRebalanceEvent.OutputObject> = [];
-  const eventsMsgSent: Array<MessageSentEvent.OutputObject> = [];
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
@@ -145,18 +143,12 @@ describe('SmartAccountsRegistry', function () {
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
 
-    await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
-      eventsSpent.push({ account, txId, vout, value });
-    });
-    await mailbox.on(mailbox.getEvent('MessageSent'), (destinationLChainId, msgSender, recipient, payload) => {
-      eventsMsgSent.push({ destinationLChainId, msgSender, recipient, payload });
-      // console.log({ destinationLChainId, msgSender, recipient, payload });
-    });
-  });
-
-  afterEach(async () => {
-    eventsSpent.length = 0;
-    eventsMsgSent.length = 0;
+    // await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
+    //   console.log({ account, txId, vout, value });
+    // });
+    // await mailbox.on(mailbox.getEvent('MessageSent'), (destinationLChainId, msgSender, recipient, payload) => {
+    //   console.log({ destinationLChainId, msgSender, recipient, payload });
+    // });
   });
 
   async function prepareDepositMsgs(
@@ -1040,11 +1032,6 @@ notary1 and notary2 must be the 1st signers
         );
         gmpMsgs.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
       }
-    });
-
-    afterEach(async () => {
-      eventsSpent.length = 0;
-      eventsMsgSent.length = 0;
     });
 
     const args = [
