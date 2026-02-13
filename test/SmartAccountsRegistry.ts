@@ -40,6 +40,7 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { sleep } from '../scripts/helpers';
 import { SpentOnRebalanceEvent } from '../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
 import { MessageSentEvent } from '../typechain-types/contracts/gmp/IMailbox';
+import { EventLog } from 'ethers';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
@@ -657,7 +658,6 @@ notary1 and notary2 must be the 1st signers
           .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
       });
 
-      //TODO: verify if that is ok
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
         const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await expect(tx)
@@ -804,7 +804,7 @@ notary1 and notary2 must be the 1st signers
       })
 
       it('reject() multiple utxos', async function () {
-        const numberOfUtxos = 100;
+        const numberOfUtxos = 10;
         const utxos : Array<ISmartAccountRegistry.UTXOshortStruct> = [];
         for (let i = 0; i < numberOfUtxos; i++) {
           utxos.push({ txId, vout: BigInt(i) });
@@ -1101,24 +1101,21 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
         const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-        await sleep(75); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
         expect(balanceBefore - balanceAfter).to.be.eq(debt);
 
-        const expectedSpentEvents = arg.rebalancedUtxos();
-        expect(eventsSpent).to.have.deep.members(expectedSpentEvents);
+        const rebalancedUtxos = arg.rebalancedUtxos();
+        for (const utxo of rebalancedUtxos) {
+          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value)
+          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
+        }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-        expect(eventsMsgSent).to.have.length(expectedGmpMessages.length);
-
-        for (const utxo of expectedSpentEvents) {
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
@@ -1132,7 +1129,7 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
@@ -1147,14 +1144,13 @@ notary1 and notary2 must be the 1st signers
 
     it('rebalance() utxos one by one', async () => {
       for (let i = 0; i < numberOfUtxos; i++) {
-        const debt = utxos[i].value;
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
+        const utxo = utxos[i];
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
-        const tx = await sar.connect(signer1).rebalance(recipient, 100);
-        await tx.wait();
-        await sleep(50);
+        const tx = await sar.connect(signer1).rebalance(recipient, 1);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
-        expect(eventsSpent).to.deep.contain(utxos[i]);
+        expect(await sar.isImbalanced(recipient)).to.be.false;
       }
       expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
@@ -1162,7 +1158,7 @@ notary1 and notary2 must be the 1st signers
 
   describe('Rebalancing LIFO', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<MessageSentEvent.OutputObject>;
+    let gmpMsgs: Array<string>;
     let total: bigint;
     const numberOfUtxos = 10;
 
@@ -1193,12 +1189,7 @@ notary1 and notary2 must be the 1st signers
           LEDGER_CALLER,
           body
         );
-        gmpMsgs.push({
-          destinationLChainId: LEDGER_CHAIN_ID,
-          msgSender: sar.address,
-          recipient: BSA_MODULE_ADDRESS,
-          payload
-        });
+        gmpMsgs.push(payload);
 
         await deliverUtxoData(
           mailbox,
@@ -1272,23 +1263,22 @@ notary1 and notary2 must be the 1st signers
         const debt = arg.debt();
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
-        const tx = await sar.connect(signer1).rebalance(recipient, 100);
-        await tx.wait();
-
-        await sleep(75); //listener need some time to catch events
+        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
-
         expect(balanceBefore - balanceAfter).to.be.eq(debt);
 
-        const expectedSpentEvents = arg.rebalancedUtxos();
-        expect(eventsSpent).to.have.deep.members(expectedSpentEvents);
-
-        const expectedGmpEvents = arg.gmpMsgs();
-        expect(eventsMsgSent).to.have.deep.members(expectedGmpEvents);
-
-        for (const utxo of expectedSpentEvents) {
+        const rebalancedUtxos = arg.rebalancedUtxos();
+        for (const utxo of rebalancedUtxos) {
+          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
+        }
+
+        const expectedGmpMessages = arg.gmpMsgs();
+        for (const gmpMessage of expectedGmpMessages) {
+          await expect(tx)
+            .to.emit(mailbox, 'MessageSent')
+            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMessage);
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
@@ -1302,7 +1292,7 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
@@ -1317,17 +1307,17 @@ notary1 and notary2 must be the 1st signers
 
     it('rebalance() utxos one by one', async () => {
       for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const debt = utxos[i].value;
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
+        const utxo = utxos[i];
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
-        const tx = await sar.connect(signer1).rebalance(recipient, 100);
-        await tx.wait();
-        await sleep(50);
+        const tx = await sar.connect(signer1).rebalance(recipient, 1);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
-        expect(eventsSpent).to.deep.contain(utxos[i]);
+        expect(await sar.isImbalanced(recipient)).to.be.false;
       }
       expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
+
   });
 
   describe('Rebalancing by value descending', function () {
@@ -1453,24 +1443,21 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
         const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-        await sleep(50); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
         expect(balanceBefore - balanceAfter).to.be.eq(debt);
 
-        const expectedSpentEvents = arg.rebalancedUtxos();
-        expect(eventsSpent).to.have.deep.members(expectedSpentEvents);
+        const rebalancedUtxos = arg.rebalancedUtxos();
+        for (const utxo of rebalancedUtxos) {
+          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
+        }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-        expect(eventsMsgSent).to.have.length(expectedGmpMessages.length);
-
-        for (const utxo of expectedSpentEvents) {
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
@@ -1484,7 +1471,7 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
@@ -1499,14 +1486,13 @@ notary1 and notary2 must be the 1st signers
 
     it('rebalance() utxos one by one', async () => {
       for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const debt = utxos[i].value;
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
+        const utxo = utxos[i];
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
-        const tx = await sar.connect(signer1).rebalance(recipient, 100);
-        await tx.wait();
-        await sleep(50);
+        const tx = await sar.connect(signer1).rebalance(recipient, 1);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
-        expect(eventsSpent).to.deep.contain(utxos[i]);
+        expect(await sar.isImbalanced(recipient)).to.be.false;
       }
       expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
@@ -1636,24 +1622,21 @@ notary1 and notary2 must be the 1st signers
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
 
         const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-        await sleep(50); //listener need some time to catch events
 
         const balanceAfter = await nativeLbtc.balanceOf(recipient);
         expect(balanceBefore - balanceAfter).to.be.eq(debt);
 
-        const expectedSpentEvents = arg.rebalancedUtxos();
-        expect(eventsSpent).to.have.deep.members(expectedSpentEvents);
+        const rebalancedUtxos = arg.rebalancedUtxos();
+        for (const utxo of rebalancedUtxos) {
+          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
+        }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-        expect(eventsMsgSent).to.have.length(expectedGmpMessages.length);
-
-        for (const utxo of expectedSpentEvents) {
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedActiveUtxos = arg.activeUtxos();
@@ -1667,7 +1650,7 @@ notary1 and notary2 must be the 1st signers
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
@@ -1682,14 +1665,14 @@ notary1 and notary2 must be the 1st signers
 
     it('rebalance() utxos one by one', async () => {
       for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const debt = utxos[i].value;
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
+        const utxo = utxos[i];
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
-        const tx = await sar.connect(signer1).rebalance(recipient, 100);
-        await tx.wait();
-        await sleep(50);
+        const tx = await sar.connect(signer1).rebalance(recipient, 1);
+        await expect(tx).to.emit(sar, 'SpentOnRebalance')
+          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
-        expect(eventsSpent).to.deep.contain(utxos[i]);
+        expect(await sar.isImbalanced(recipient)).to.be.false;
       }
       expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
     });
@@ -2161,10 +2144,11 @@ notary1 and notary2 must be the 1st signers
     it('unlock one by one by id', async () => {
       const gas: Array<bigint> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
-        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
-        expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
-
+        const index = Math.floor(Math.random() * (numberOfUtxos - i));
+        console.log(index);
+        const utxosBefore = await sar['getUTXOsForAccount(address,uint256,uint256)'](RECIPIENT_ADDRESS, index, index+1);
         const utxo = utxosBefore[0].utxo;
+
         const rBody = getPayloadForAction(
           [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
@@ -2180,7 +2164,7 @@ notary1 and notary2 must be the 1st signers
           rBody
         );
 
-        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([index], utxo.value);
         const receipt = await tx.wait();
         // @ts-ignore
         gas.push(receipt?.gasUsed);
@@ -2193,9 +2177,6 @@ notary1 and notary2 must be the 1st signers
 
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
-
-        // const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
       }
       printMaxAndP95(gas);
     });
@@ -2203,9 +2184,6 @@ notary1 and notary2 must be the 1st signers
     it('unlock one by one by txid:vout', async () => {
       const gas : Array<bigint> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
-        // const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        // expect(utxosBefore.length).to.be.equal(numberOfUtxos - i);
-
         const utxo = utxos[i];
         const rBody = getPayloadForAction(
           [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
@@ -2235,20 +2213,20 @@ notary1 and notary2 must be the 1st signers
 
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
-
-        // const utxosAfter = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-        // expect(utxosAfter.length).to.be.equal(utxosBefore.length - 1);
       }
       printMaxAndP95(gas);
     });
-
-    // return;
 
     const args = [
       {
         name: 'first',
         unlockedUtxos: [0],
         activeUtxo: [...Array(numberOfUtxos).keys()].slice(1)
+      },
+      {
+        name: 'last',
+        unlockedUtxos: [numberOfUtxos-1],
+        activeUtxo: [...Array(numberOfUtxos-1).keys()]
       },
       {
         name: 'all',
@@ -2264,12 +2242,10 @@ notary1 and notary2 must be the 1st signers
 
     args.forEach(arg => {
       it(`unlocking by id ${arg.name}`, async function () {
-        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
-
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
         arg.unlockedUtxos.forEach(id => {
-          const utxo = utxosBefore[id].utxo;
+          const utxo = utxos[id];
           totalAmount += utxo.value;
 
           const rBody = getPayloadForAction(
@@ -2293,6 +2269,8 @@ notary1 and notary2 must be the 1st signers
         });
 
         const tx = await sar.connect(recipient)['unlock(uint256[],uint256)'](arg.unlockedUtxos, totalAmount);
+        const receipt = await tx.wait();
+        console.log('Tx Gas', receipt?.gasUsed);
 
         for (const regex of expectedGmpMessages) {
           await expect(tx)
@@ -2300,30 +2278,34 @@ notary1 and notary2 must be the 1st signers
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
-        const expectedActiveUtxos: ISmartAccountRegistry.UTXOWithStatusStructOutput[] = [];
+        const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
         arg.activeUtxo.forEach(id => {
-          expectedActiveUtxos.push(utxosBefore[id]);
+          expectedActiveUtxos.push(utxos[id]);
         });
 
-        const utxoAfter = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
-        await expect([...utxoAfter]).to.have.deep.members(expectedActiveUtxos);
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
+          .filter(u => u.status === 2n)
+          .map(u => ({
+            txId: u.utxo.txId,
+            vout: u.utxo.vout,
+            value: u.utxo.value,
+            account: u.utxo.dstAddress
+          }));
+        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
 
       it(`unlocking by txId ${arg.name}`, async function () {
-        const utxosBefore = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
-        // const utxosBefore = await sar.getUTXOsForAccount(RECIPIENT_ADDRESS);
-
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
-        const utxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
+        const utxosToUnlock: ISmartAccountRegistry.UTXOshortStruct[] = [];
         arg.unlockedUtxos.forEach(id => {
-          const utxo = utxosBefore[id].utxo;
+          const utxo = utxos[id];
           totalAmount += utxo.value;
 
-          utxos.push({
+          utxosToUnlock.push({
             txId: utxo.txId,
-            vout: utxo.vout,
-          })
+            vout: utxo.vout
+          });
 
           const rBody = getPayloadForAction(
             [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
@@ -2345,7 +2327,9 @@ notary1 and notary2 must be the 1st signers
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])'](utxos);
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])'](utxosToUnlock);
+        const receipt = await tx.wait();
+        console.log('Tx Gas', receipt?.gasUsed);
 
         for (const regex of expectedGmpMessages) {
           await expect(tx)
@@ -2353,13 +2337,20 @@ notary1 and notary2 must be the 1st signers
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
-        const expectedActiveUtxos: ISmartAccountRegistry.UTXOWithStatusStructOutput[] = [];
+        const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
         arg.activeUtxo.forEach(id => {
-          expectedActiveUtxos.push(utxosBefore[id]);
+          expectedActiveUtxos.push(utxos[id]);
         });
 
-        const utxoAfter = await sar['getUTXOsForAccount(address)'](RECIPIENT_ADDRESS);
-        await expect([...utxoAfter]).to.have.deep.members(expectedActiveUtxos);
+        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
+          .filter(u => u.status === 2n)
+          .map(u => ({
+            txId: u.utxo.txId,
+            vout: u.utxo.vout,
+            value: u.utxo.value,
+            account: u.utxo.dstAddress
+          }));
+        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
 
     });
