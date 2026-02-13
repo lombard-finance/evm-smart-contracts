@@ -982,7 +982,7 @@ contract SmartAccountsRegistry is
         }
         for (uint256 i = $.feeList.length - 1; i < type(uint256).max; ) {
             Fee storage fee = $.feeList[i];
-            if (fee.timestamp < timestamp) {
+            if (fee.timestamp <= timestamp) {
                 return fee;
             }
             unchecked {

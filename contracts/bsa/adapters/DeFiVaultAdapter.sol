@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 
-contract MorphoProtocolAdapter is IDeFiProtocolAdapter {
+contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     IDeFiVault public immutable defiVault;
 
     error UnexpectedToken();
