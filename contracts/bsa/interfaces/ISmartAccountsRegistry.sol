@@ -267,14 +267,14 @@ interface ISmartAccountRegistry {
      * Returns the list of all user's utxo.
      *
      * @param account the account owning UTXO
-     * @param offset the pagination offset
-     * @param limit the pagination limit
+     * @param start the start index in UTXO list (inlucded in response)
+     * @param end the end index in UTXO list (NOT inlucded in response)
      * @return utxos the list of utxo
      */
     function getUTXOsForAccount(
         address account,
-        uint256 offset,
-        uint256 limit
+        uint256 start,
+        uint256 end
     ) external view returns (UTXOWithStatus[] memory utxos);
 
     /**
