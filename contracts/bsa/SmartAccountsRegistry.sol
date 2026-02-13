@@ -1020,7 +1020,7 @@ contract SmartAccountsRegistry is
         }
         utxos = new UTXOWithStatus[](end - start);
         for (uint256 i = start; i < end; ) {
-            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
+            bytes32 utxoId = $.accountInfo[account_].utxoIds[i - start];
             UTXO memory utxo = $.utxos[utxoId];
             utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
             unchecked {
