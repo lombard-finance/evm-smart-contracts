@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import {Arrays} from "@openzeppelin/contracts/utils/Arrays.sol";
 import {Comparators} from "@openzeppelin/contracts/utils/Comparators.sol";
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
@@ -32,6 +33,7 @@ contract SmartAccountsRegistry is
     error WrongUtxoStatus();
     error ArbiterPcr0Malformed();
     error FeeNotLatest();
+    error WrondArrayStartIndex();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -1012,9 +1014,12 @@ contract SmartAccountsRegistry is
     ) internal view returns (UTXOWithStatus[] memory utxos) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        uint256 len = $.accountInfo[account_].utxoIds.length;
-        utxos = new UTXOWithStatus[](len);
-        for (uint256 i = start; i < len && i < end; ) {
+        end = Math.min($.accountInfo[account_].utxoIds.length, end);
+        if (start > end) {
+            revert WrondArrayStartIndex();
+        }
+        utxos = new UTXOWithStatus[](end - start);
+        for (uint256 i = start; i < end; ) {
             bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
             UTXO memory utxo = $.utxos[utxoId];
             utxos[i] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
