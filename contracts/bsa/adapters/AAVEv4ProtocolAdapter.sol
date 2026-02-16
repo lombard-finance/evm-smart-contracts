@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 
-contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
+contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
     IHub[] public aaveV4Hubs;
     // mapping(address hub => mapping(address asset => uint256 asetId)) internal assetIds;
 

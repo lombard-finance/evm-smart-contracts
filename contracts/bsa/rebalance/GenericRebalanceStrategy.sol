@@ -6,7 +6,7 @@ import {UtxoArrays} from "../libraries/Arrays.sol";
 
 /// A rebalancing strategy base on UTXO value ordering
 contract GenericRebalanceStrategy is IRebalanceStrategy {
-    string public constant typeAndVersion = "LombardTokenPoolV2 1.6.1";
+    string public constant typeAndVersion = "GenericRebalanceStrategy 1.0.0";
     function(
         ISmartAccountRegistry.UTXO memory,
         ISmartAccountRegistry.UTXO memory

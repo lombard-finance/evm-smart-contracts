@@ -220,7 +220,7 @@ library BsaAssets {
 
         if (selector != LOCK_CONFIRMED_MSG_SELECTOR) {
             revert BsaAssets_InvalidSelector(
-                LOCK_PENDING_MSG_SELECTOR,
+                LOCK_CONFIRMED_MSG_SELECTOR,
                 selector
             );
         }

@@ -28,6 +28,7 @@ contract SimpleRebalanceStrategy is IRebalanceStrategy {
                     amount_ = 0;
                 }
                 actualLength++;
+                limit_--;
             } else {
                 newExpectedBalance_ += utxos_[i].value;
             }
