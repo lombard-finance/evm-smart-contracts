@@ -60,6 +60,7 @@ describe('SmartAccountsRegistry', function () {
     signer2: Signer;
   let nativeLbtc: NativeLBTC & Addressable;
   let snapshot: SnapshotRestorer;
+  let snapshotIncompleteConfig: SnapshotRestorer;
   let consortium: Consortium & Addressable;
   let mailbox: Mailbox & Addressable;
   let ratioFeed: RatioFeedMock & Addressable;
@@ -136,6 +137,9 @@ describe('SmartAccountsRegistry', function () {
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
+    await sar.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
+
+    await ethers.provider.send('evm_mine');
     snapshot = await takeSnapshot();
 
     // Temp
@@ -392,7 +396,17 @@ notary1 and notary2 must be the 1st signers
         .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
     });
 
+    // it('deliverAndHandle() LockPending fails if fee is not set', async function () {
+    //   await snapshotIncompleteConfig.restore();
+
+    //   await expect(mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP)).to.be.revertedWithCustomError(
+    //     sar,
+    //     'FeeNotSet'
+    //   );
+    // });
+
     it('deliverAndHandle() LockPending', async function () {
+      await snapshot.restore();
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
       const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
@@ -671,8 +685,8 @@ notary1 and notary2 must be the 1st signers
         ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
-          amount,
           timestamp,
+          amount,
           dstAddress,
           pubKey,
           tweak,

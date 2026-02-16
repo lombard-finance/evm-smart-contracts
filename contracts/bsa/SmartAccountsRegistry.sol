@@ -34,6 +34,8 @@ contract SmartAccountsRegistry is
     error ArbiterPcr0Malformed();
     error FeeNotLatest();
     error WrondArrayStartIndex();
+    error NotInitialFee();
+    error FeeNotSet();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
@@ -245,6 +247,24 @@ contract SmartAccountsRegistry is
             _getSmartAccountsRegistryStorage().arbiterVersions[
                 keccak256(pcr0_)
             ];
+    }
+
+    /**
+     * Sets initial fee.
+     * @param timestamp_ the timestamp when this fee becomes applicable.
+     * @param fee_ the fee.
+     *
+     */
+    function setInitialFee(
+        uint64 timestamp_,
+        uint32 fee_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if ($.feeList.length != 0) {
+            revert NotInitialFee();
+        }
+        _addNewFee($, timestamp_, fee_);
     }
 
     /**
@@ -978,7 +998,7 @@ contract SmartAccountsRegistry is
         uint64 timestamp
     ) internal view returns (Fee memory) {
         if ($.feeList.length == 0) {
-            return Fee(0, 0);
+            revert FeeNotSet();
         }
         for (uint256 i = $.feeList.length - 1; i < type(uint256).max; ) {
             Fee storage fee = $.feeList[i];
@@ -989,7 +1009,7 @@ contract SmartAccountsRegistry is
                 i--;
             }
         }
-        return Fee(0, 0);
+        revert FeeNotSet();
     }
 
     function _addNewFee(
