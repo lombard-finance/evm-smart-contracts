@@ -61,12 +61,11 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   });
 
 task('deploy-rebalance-strategy', 'Deploys the RebalanceStrategy contract')
-  .addParam('ledgerNetwork', 'The network name of ledger', 'mainnet')
   .addParam('strategy', 'The contract name of rebalance strategy')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, strategy } = taskArgs;
+    const { strategy } = taskArgs;
 
     const { contractAddress: strategyAddr } = await deploy(
       strategy,
