@@ -160,6 +160,11 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
       .connect(accounts.owner)
       .grantRole(await nativeLBTC.MINTER_ROLE(), addresses.smartAccountsRegistry);
     await tx.wait();
+
+    const timestamp = Date.now() / 1000 - 86400;
+    tx = await smartAccountsRegistry.connect(accounts.owner).setInitialFee(timestamp, 1000);
+    await tx.wait();
+
     console.log('  SmartAccountsRegistry configured');
 
     // Summary
