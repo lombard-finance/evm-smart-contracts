@@ -60,6 +60,9 @@ library BsaAssets {
     // bytes4(keccak256("FeeUpdated(uint256)"))
     //                            fee|timestamp
     bytes4 internal constant FEE_UPDATED_MSG_SELECTOR = 0x8c4d35e5;
+    // bytes4(keccak256("MinerFeeUpdate(uint256)"))
+    //                          fee uint32 | timestamp uint64
+    bytes4 internal constant MINER_FEE_UPDATE_MSG_SELECTOR = 0xf3169da4;
 
     uint256 internal constant VOUT_SHIFT = 256 - 32;
     uint256 internal constant VOUT_MASK = 0xFFFFFFFF << VOUT_SHIFT;
@@ -266,6 +269,33 @@ library BsaAssets {
         if (selector != FEE_UPDATED_MSG_SELECTOR) {
             revert BsaAssets_InvalidSelector(
                 FEE_UPDATED_MSG_SELECTOR,
+                selector
+            );
+        }
+        uint256 feeAndTimestamp;
+        (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
+        feeUpdatedMsg.fee = uint32((feeAndTimestamp & FEE_MASK) >> FEE_SHIFT);
+        feeUpdatedMsg.timestamp = uint64(
+            (feeAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
+        );
+        if (feeUpdatedMsg.timestamp == 0) {
+            revert BsaAssets_ZeroTimestamp();
+        }
+    }
+
+    function decodeMinterFeeUpdateMsg(
+        bytes memory rawPayload
+    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        bytes4 selector;
+        bytes memory rawPayloadShifted;
+        assembly {
+            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
+            rawPayloadShifted := add(rawPayload, 0x04)
+        }
+
+        if (selector != MINER_FEE_UPDATE_MSG_SELECTOR) {
+            revert BsaAssets_InvalidSelector(
+                MINER_FEE_UPDATE_MSG_SELECTOR,
                 selector
             );
         }

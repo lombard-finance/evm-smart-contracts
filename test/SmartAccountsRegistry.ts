@@ -22,7 +22,8 @@ import {
   randomBigInt,
   Signer,
   signPayload,
-  deployContractWithExternalLibs
+  deployContractWithExternalLibs,
+  calculateStorageSlot
 } from './helpers';
 import {
   BsaAssets,
@@ -32,6 +33,7 @@ import {
   Mailbox,
   NativeLBTC,
   RatioFeedMock,
+  SarConfig,
   SimpleRebalanceStrategy,
   SmartAccountsRegistry
 } from '../typechain-types';
@@ -66,6 +68,7 @@ describe('SmartAccountsRegistry', function () {
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
   let rebalanceStrategy: SimpleRebalanceStrategy & Addressable;
+  let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
   let recipient: HardhatEthersSigner;
 
@@ -123,9 +126,24 @@ describe('SmartAccountsRegistry', function () {
     // SmartAccountsRegistry
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+      'SarConfig',
+      [owner.address, 0n, consortium.address],
+      true,
+      { BsaAssets: bsaAssetLibAddress }
+    );
+    sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, rebalanceStrategy.address],
+      [
+        owner.address,
+        0n,
+        mailbox.address,
+        nativeLbtc.address,
+        LEDGER_CHAIN_ID,
+        rebalanceStrategy.address,
+        sarConfig.address
+      ],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -137,7 +155,7 @@ describe('SmartAccountsRegistry', function () {
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
-    await sar.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
 
     await ethers.provider.send('evm_mine');
     snapshot = await takeSnapshot();
@@ -146,6 +164,10 @@ describe('SmartAccountsRegistry', function () {
     const selectorStr = 'WrongUtxoStatus()';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
+
+    const str = 'lombardfinance.storage.SarConfig';
+    const slot = calculateStorageSlot(str);
+    console.log(`storage slot for ${str}: 0x${slot.toString(16)}`);
 
     // await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
     //   console.log({ account, txId, vout, value });
