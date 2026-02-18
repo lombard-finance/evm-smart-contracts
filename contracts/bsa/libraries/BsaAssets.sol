@@ -260,7 +260,7 @@ library BsaAssets {
         return _decodeFeeUpdateMsg(FEE_UPDATED_MSG_SELECTOR, rawPayload);
     }
 
-    function decodeMinterFeeUpdateMsg(
+    function decodeMinerFeeUpdateMsg(
         bytes memory rawPayload
     ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
         return _decodeFeeUpdateMsg(MINER_FEE_UPDATE_MSG_SELECTOR, rawPayload);

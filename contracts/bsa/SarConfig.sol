@@ -19,7 +19,6 @@ contract SarConfig is
     error SarConfig_FeeNotLatest();
     error SarConfig_ArbiterVersionExpirationWrong();
     error SarConfig_ArbiterPcr0Malformed();
-    error SarConfig_InvalidAction(bytes4 expected, bytes4 actual);
 
     event SarConfig_ConsortiumChanged(
         address indexed prevVal,
@@ -192,8 +191,9 @@ contract SarConfig is
         bytes calldata rawPayload,
         bytes calldata proof
     ) internal {
-        BsaAssets.FeeUpdatedMsg memory data = BsaAssets
-            .decodeMinterFeeUpdateMsg(rawPayload);
+        BsaAssets.FeeUpdatedMsg memory data = BsaAssets.decodeMinerFeeUpdateMsg(
+            rawPayload
+        );
         SarConfigStorage storage $ = _getSarConfigStorage();
         bytes32 payloadHash = sha256(rawPayload);
         $.consortium.checkProof(payloadHash, proof);
