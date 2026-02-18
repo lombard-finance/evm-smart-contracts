@@ -179,7 +179,7 @@ contract SarConfig is
     ) internal {
         if (
             $.feeList.length > 0 &&
-            $.feeList[$.feeList.length - 1].timestamp > timestamp
+            $.feeList[$.feeList.length - 1].timestamp >= timestamp
         ) {
             revert SarConfig_FeeNotLatest();
         }
