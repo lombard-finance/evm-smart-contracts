@@ -27,7 +27,6 @@ contract SarConfig is
     );
 
     struct SarConfigStorage {
-        address sar;
         INotaryConsortium consortium;
         Fee[] feeList;
         mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
@@ -95,7 +94,7 @@ contract SarConfig is
     function addNewFee(
         uint64 timestamp_,
         uint32 fee_
-    ) external override onlyRole(DEFAULT_ADMIN_ROLE) {
+    ) external override onlyRole(DATA_VERIFIER_ROLE) {
         _addNewFee(_getSarConfigStorage(), timestamp_, fee_);
     }
 
