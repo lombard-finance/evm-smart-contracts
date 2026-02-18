@@ -259,33 +259,19 @@ library BsaAssets {
     function decodeFeeUpdatedMsg(
         bytes memory rawPayload
     ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
-        bytes4 selector;
-        bytes memory rawPayloadShifted;
-        assembly {
-            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
-            rawPayloadShifted := add(rawPayload, 0x04)
-        }
-
-        if (selector != FEE_UPDATED_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                FEE_UPDATED_MSG_SELECTOR,
-                selector
-            );
-        }
-        uint256 feeAndTimestamp;
-        (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
-        feeUpdatedMsg.fee = uint32((feeAndTimestamp & FEE_MASK) >> FEE_SHIFT);
-        feeUpdatedMsg.timestamp = uint64(
-            (feeAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
-        );
-        if (feeUpdatedMsg.timestamp == 0) {
-            revert BsaAssets_ZeroTimestamp();
-        }
+        return _decodeFeeUpdateMsg(FEE_UPDATED_MSG_SELECTOR, rawPayload);
     }
 
     function decodeMinterFeeUpdateMsg(
         bytes memory rawPayload
     ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        return _decodeFeeUpdateMsg(MINER_FEE_UPDATE_MSG_SELECTOR, rawPayload);
+    }
+
+    function _decodeFeeUpdateMsg(
+        bytes4 expectedSelector,
+        bytes memory rawPayload
+    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
         bytes4 selector;
         bytes memory rawPayloadShifted;
         assembly {
@@ -293,11 +279,8 @@ library BsaAssets {
             rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != MINER_FEE_UPDATE_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                MINER_FEE_UPDATE_MSG_SELECTOR,
-                selector
-            );
+        if (selector != expectedSelector) {
+            revert BsaAssets_InvalidSelector(expectedSelector, selector);
         }
         uint256 feeAndTimestamp;
         (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
