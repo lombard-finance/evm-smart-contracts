@@ -31,25 +31,17 @@ contract SmartAccountsRegistry is
     error UnexpectedSpentUtxoList();
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
-    error ArbiterPcr0Malformed();
-    error FeeNotLatest();
     error WrondArrayStartIndex();
-    error NotInitialFee();
-    error FeeNotSet();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
+    event SarConfigChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
-    event NewFeeAdded(uint64 timestamp, uint32 fee);
 
     struct AccountInfo {
         uint256 expectedBalance;
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
-        bytes unlockAddressScript;
     }
-
-    uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
-    uint32 private constant MIN_TIME_TILL_EXPIRATION = 2592000; // 1 month
 
     /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
     struct SmartAccountsRegistryStorage {
@@ -65,11 +57,10 @@ contract SmartAccountsRegistry is
         // supported defi protocols for which deposited collateral is counted as funds under user control
         IDeFiProtocolAdapter[] defiProtocols;
         bytes32 ledgerChainId;
-        mapping(bytes32 => bytes) tweaks;
+        mapping(bytes32 => TweakData) tweakData;
         mapping(bytes32 => UTXO) utxos;
-        mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
         IRebalanceStrategy[] rebalanceStrategies;
-        Fee[] feeList;
+        ISarConfig config;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -92,7 +83,8 @@ contract SmartAccountsRegistry is
         address mailbox_,
         address token_,
         bytes32 ledgerChainId_,
-        IRebalanceStrategy defaultRebalanceStrategy_
+        IRebalanceStrategy defaultRebalanceStrategy_,
+        ISarConfig config_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
@@ -104,7 +96,8 @@ contract SmartAccountsRegistry is
             ledgerChainId_,
             mailbox_,
             token_,
-            defaultRebalanceStrategy_
+            defaultRebalanceStrategy_,
+            config_
         );
     }
 
@@ -202,6 +195,23 @@ contract SmartAccountsRegistry is
     }
 
     /**
+     * Change the address of the SarConfig contract.
+     * Setting the address to 0 is not allowed.
+     * @param newVal the new address.
+     *
+     * Emits a {SarConfigChanged} event.
+     */
+    function changeSarConfig(
+        address newVal
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeSarConfig(newVal);
+    }
+
+    function sarConfig() external view returns (ISarConfig) {
+        return _getSmartAccountsRegistryStorage().config;
+    }
+
+    /**
      * @inheritdoc ISmartAccountRegistry
      */
     function setDefaultRebalanceStrategy(
@@ -222,49 +232,19 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Adds or updates information about Arbiter version.
-     * Empty pcr0_ is not allowed.
-     * @param validity_ the struct containing information about Arbiter version
-     *
-     * Emits a {ArbiterVersionSet} event.
-     */
-    function setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
-    ) external onlyRole(OPERATOR_ROLE) {
-        _setArbiterVersionValidity(
-            _getSmartAccountsRegistryStorage(),
-            validity_
-        );
-    }
-
-    /**
      * @inheritdoc ISmartAccountRegistry
      */
     function getArbiterVersionValidity(
         bytes calldata pcr0_
-    ) external view returns (ArbiterVersionValidity memory validity) {
+    )
+        external
+        view
+        returns (ISarConfig.ArbiterVersionValidity memory validity)
+    {
         return
-            _getSmartAccountsRegistryStorage().arbiterVersions[
-                keccak256(pcr0_)
-            ];
-    }
-
-    /**
-     * Sets initial fee.
-     * @param timestamp_ the timestamp when this fee becomes applicable.
-     * @param fee_ the fee.
-     *
-     */
-    function setInitialFee(
-        uint64 timestamp_,
-        uint32 fee_
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        if ($.feeList.length != 0) {
-            revert NotInitialFee();
-        }
-        _addNewFee($, timestamp_, fee_);
+            _getSmartAccountsRegistryStorage().config.getArbiterVersionValidity(
+                pcr0_
+            );
     }
 
     /**
@@ -336,7 +316,7 @@ contract SmartAccountsRegistry is
                 .decodeArbiterVersionMsg(rawPayload);
             _setArbiterVersionValidity(
                 $,
-                ArbiterVersionValidity(
+                ISarConfig.ArbiterVersionValidity(
                     decodedMsg.pcr0,
                     decodedMsg.expiration,
                     decodedMsg.signature
@@ -550,10 +530,8 @@ contract SmartAccountsRegistry is
                 $.utxos[utxoIndentifier],
                 $.utxoStatus[utxoIndentifier]
             ),
-            $.tweaks[$.utxos[utxoIndentifier].tweakKey],
-            $
-                .accountInfo[$.utxos[utxoIndentifier].dstAddress]
-                .unlockAddressScript
+            $.tweakData[$.utxos[utxoIndentifier].tweakKey].tweak,
+            $.tweakData[$.utxos[utxoIndentifier].tweakKey].unlockAddressScript
         );
     }
 
@@ -583,20 +561,20 @@ contract SmartAccountsRegistry is
     function getTweakByKey(
         bytes32 key_
     ) external view returns (bytes memory tweak) {
-        return _getSmartAccountsRegistryStorage().tweaks[key_];
+        return _getSmartAccountsRegistryStorage().tweakData[key_].tweak;
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function getFeeHistory() external view returns (Fee[] memory) {
-        return _getSmartAccountsRegistryStorage().feeList;
+    function getFeeHistory() external view returns (ISarConfig.Fee[] memory) {
+        return _getSmartAccountsRegistryStorage().config.getFeeHistory();
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function getCurrentFee() external view returns (Fee memory) {
+    function getCurrentFee() external view returns (ISarConfig.Fee memory) {
         return
             _getFee(
                 _getSmartAccountsRegistryStorage(),
@@ -610,7 +588,8 @@ contract SmartAccountsRegistry is
         bytes32 ledgerChainId_,
         address mailbox_,
         address token_,
-        IRebalanceStrategy defaultRebalanceStrategy_
+        IRebalanceStrategy defaultRebalanceStrategy_,
+        ISarConfig config_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -618,6 +597,7 @@ contract SmartAccountsRegistry is
         $.mailbox = IMailbox(mailbox_);
         $.token = token_;
         $.defaultRebalanceStrategy = defaultRebalanceStrategy_;
+        $.config = config_;
     }
 
     /**
@@ -661,11 +641,14 @@ contract SmartAccountsRegistry is
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
             revert UTXOAlreadyUsed();
         }
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockMsg.dstAddress, lockMsg.tweak)
+        );
         bytes storage unlockAddressScript = $
-            .accountInfo[lockMsg.dstAddress]
+            .tweakData[tweakKey]
             .unlockAddressScript;
         if (unlockAddressScript.length == 0) {
-            $.accountInfo[lockMsg.dstAddress].unlockAddressScript = lockMsg
+            $.tweakData[tweakKey].unlockAddressScript = lockMsg
                 .unlockAddressScript;
         } else if (
             !BytesArrays.Same(unlockAddressScript, lockMsg.unlockAddressScript)
@@ -685,11 +668,11 @@ contract SmartAccountsRegistry is
             return;
         }
 
-        if ($.tweaks[lockMsg.tweakKey].length == 0) {
-            $.tweaks[lockMsg.tweakKey] = lockMsg.tweak;
+        if ($.tweakData[tweakKey].tweak.length == 0) {
+            $.tweakData[tweakKey].tweak = lockMsg.tweak;
         }
         // console.logString("Here!!!");
-        Fee memory fee = _getFee($, lockMsg.timestamp);
+        ISarConfig.Fee memory fee = _getFee($, lockMsg.timestamp);
 
         $.utxos[utxoIdentifier_] = UTXO(
             lockMsg.amount,
@@ -697,7 +680,7 @@ contract SmartAccountsRegistry is
             lockMsg.vout,
             lockMsg.timestamp,
             fee.fee,
-            lockMsg.tweakKey,
+            tweakKey,
             lockMsg.dstAddress,
             lockMsg.unlockingChallengeResolutionSig,
             lockMsg.rebalanceChallengeResolutionSig,
@@ -913,6 +896,14 @@ contract SmartAccountsRegistry is
         $.mailbox = IMailbox(newVal);
     }
 
+    function _changeSarConfig(address newVal) internal {
+        if (address(newVal) == address(0)) revert ZeroAddress();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit SarConfigChanged(address($.config), newVal);
+        $.config = ISarConfig(newVal);
+    }
+
     function _changeLedgerChainID(bytes32 newVal) internal {
         if (newVal == bytes32(0)) revert ZeroValue();
         SmartAccountsRegistryStorage
@@ -923,23 +914,9 @@ contract SmartAccountsRegistry is
 
     function _setArbiterVersionValidity(
         SmartAccountsRegistryStorage storage $,
-        ArbiterVersionValidity memory validity_
+        ISarConfig.ArbiterVersionValidity memory validity_
     ) internal {
-        if (validity_.pcr0.length != 48) {
-            revert ArbiterPcr0Malformed();
-        }
-        bytes32 key = keccak256(validity_.pcr0);
-        if (
-            validity_.expiration != 0 &&
-            (block.timestamp + MAX_TIME_TILL_EXPIRATION <
-                validity_.expiration ||
-                block.timestamp + MIN_TIME_TILL_EXPIRATION >
-                validity_.expiration)
-        ) {
-            revert ArbiterVersionExpirationWrong();
-        }
-        $.arbiterVersions[key] = validity_;
-        emit ArbiterVersionSet(key, validity_.pcr0, validity_.expiration);
+        $.config.setArbiterVersionValidity(validity_);
     }
 
     function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
@@ -996,20 +973,8 @@ contract SmartAccountsRegistry is
     function _getFee(
         SmartAccountsRegistryStorage storage $,
         uint64 timestamp
-    ) internal view returns (Fee memory) {
-        if ($.feeList.length == 0) {
-            revert FeeNotSet();
-        }
-        for (uint256 i = $.feeList.length - 1; i < type(uint256).max; ) {
-            Fee storage fee = $.feeList[i];
-            if (fee.timestamp <= timestamp) {
-                return fee;
-            }
-            unchecked {
-                i--;
-            }
-        }
-        revert FeeNotSet();
+    ) internal view returns (ISarConfig.Fee memory) {
+        return $.config.getFee(timestamp);
     }
 
     function _addNewFee(
@@ -1017,14 +982,7 @@ contract SmartAccountsRegistry is
         uint64 timestamp,
         uint32 fee
     ) internal {
-        if (
-            $.feeList.length > 0 &&
-            $.feeList[$.feeList.length - 1].timestamp > timestamp
-        ) {
-            revert FeeNotLatest();
-        }
-        $.feeList.push(Fee(timestamp, fee));
-        emit NewFeeAdded(timestamp, fee);
+        return $.config.addNewFee(timestamp, fee);
     }
 
     function _getUTXOsForAccount(

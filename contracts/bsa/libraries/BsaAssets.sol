@@ -24,7 +24,6 @@ library BsaAssets {
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
-        bytes32 tweakKey;
         uint64 timestamp;
         bytes unlockAddressScript;
     }
@@ -60,6 +59,9 @@ library BsaAssets {
     // bytes4(keccak256("FeeUpdated(uint256)"))
     //                            fee|timestamp
     bytes4 internal constant FEE_UPDATED_MSG_SELECTOR = 0x8c4d35e5;
+    // bytes4(keccak256("MinerFeeUpdate(uint256)"))
+    //                          fee uint32 | timestamp uint64
+    bytes4 internal constant MINER_FEE_UPDATE_MSG_SELECTOR = 0xf3169da4;
 
     uint256 internal constant VOUT_SHIFT = 256 - 32;
     uint256 internal constant VOUT_MASK = 0xFFFFFFFF << VOUT_SHIFT;
@@ -199,7 +201,6 @@ library BsaAssets {
         lockPendingMsg.operatorUnlockSig = sig1;
         lockPendingMsg.unlockingChallengeResolutionSig = sig2;
         lockPendingMsg.rebalanceChallengeResolutionSig = sig3;
-        lockPendingMsg.tweakKey = keccak256(lockPendingMsg.tweak);
     }
 
     function decodeLockConfirmedMsg(
@@ -256,6 +257,19 @@ library BsaAssets {
     function decodeFeeUpdatedMsg(
         bytes memory rawPayload
     ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        return _decodeFeeUpdateMsg(FEE_UPDATED_MSG_SELECTOR, rawPayload);
+    }
+
+    function decodeMinerFeeUpdateMsg(
+        bytes memory rawPayload
+    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        return _decodeFeeUpdateMsg(MINER_FEE_UPDATE_MSG_SELECTOR, rawPayload);
+    }
+
+    function _decodeFeeUpdateMsg(
+        bytes4 expectedSelector,
+        bytes memory rawPayload
+    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
         bytes4 selector;
         bytes memory rawPayloadShifted;
         assembly {
@@ -263,11 +277,8 @@ library BsaAssets {
             rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != FEE_UPDATED_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                FEE_UPDATED_MSG_SELECTOR,
-                selector
-            );
+        if (selector != expectedSelector) {
+            revert BsaAssets_InvalidSelector(expectedSelector, selector);
         }
         uint256 feeAndTimestamp;
         (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));

@@ -18,6 +18,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   .addParam('ledgerChainId', 'The Ledger chain Id')
   .addParam('defaultStrategy', 'The address of default rebalance strategy contract')
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
+  .addParam('sarConfig', 'The address of SAR config contract')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
@@ -31,6 +32,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       ledgerChainId,
       defaultStrategy,
       bsaAssetLib,
+      sarConfig,
       proxyFactoryAddr
     } = taskArgs;
 
@@ -50,7 +52,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
 
     await create3(
       'SmartAccountsRegistry',
-      [owner, ownerDelay, mailbox, token, ledgerChainId, defaultStrategy],
+      [owner, ownerDelay, mailbox, token, ledgerChainId, defaultStrategy, sarConfig],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,
@@ -90,3 +92,41 @@ task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract').s
     console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
   }
 );
+
+task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
+  .addParam('ledgerNetwork', 'The network name of ledger', 'mainnet')
+  .addParam('owner', 'The owner of the proxy')
+  .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
+  .addParam('consortium', 'The address of consortium')
+  .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
+  .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
+  .setAction(async (taskArgs, hre, network) => {
+    const { ethers } = hre;
+
+    const { ledgerNetwork, owner, ownerDelay, consortium, bsaAssetLib, proxyFactoryAddr } = taskArgs;
+
+    let libs = {};
+    if (bsaAssetLib == ethers.ZeroAddress) {
+      const { contractAddress: bsaAssetLibAddr } = await deploy(
+        'BsaAssets',
+        [],
+        `contracts/bsa/BsaAssets.sol:BsaAssets`,
+        hre
+      );
+      libs = { BsaAssets: bsaAssetLibAddr };
+      console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
+    } else {
+      libs = { BsaAssets: bsaAssetLib };
+    }
+
+    await create3(
+      'SarConfig',
+      [owner, ownerDelay, consortium],
+      proxyFactoryAddr,
+      ledgerNetwork,
+      owner,
+      hre,
+      'SarConfig',
+      libs
+    );
+  });

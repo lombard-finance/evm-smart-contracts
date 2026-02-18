@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
+import "./ISarConfig.sol";
 import "./IDeFiProtocolAdapter.sol";
 import "./IRebalanceStrategy.sol";
 
@@ -15,7 +16,6 @@ interface ISmartAccountRegistry {
     error WrongTotalUnlockAmount();
     error RebalanceStargegyUnknown();
     error RebalanceStargegyAlreadyKnown();
-    error ArbiterVersionExpirationWrong();
     error UTXOUnknown(bytes32 txId, uint32 vout);
 
     event AddedDefiProtocol(address protocol);
@@ -52,12 +52,6 @@ interface ISmartAccountRegistry {
         uint32 indexed vout
     );
 
-    event ArbiterVersionSet(
-        bytes32 indexed key,
-        bytes pcr0,
-        uint256 expiration
-    );
-
     event DefaultRebalanceStrategyChanged(
         IRebalanceStrategy indexed oldVal,
         IRebalanceStrategy indexed newVal
@@ -90,15 +84,9 @@ interface ISmartAccountRegistry {
         UTXOStatus status;
     }
 
-    struct ArbiterVersionValidity {
-        bytes pcr0; // the version identifier
-        uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
-        bytes signature; // consortium signature
-    }
-
-    struct Fee {
-        uint64 timestamp; // timestamp when fee is becomes applicable
-        uint32 fee; // The fee amount in satoshis
+    struct TweakData {
+        bytes tweak;
+        bytes unlockAddressScript;
     }
 
     /**
@@ -295,7 +283,7 @@ interface ISmartAccountRegistry {
      */
     function getArbiterVersionValidity(
         bytes calldata pcr0_
-    ) external view returns (ArbiterVersionValidity memory validity);
+    ) external view returns (ISarConfig.ArbiterVersionValidity memory validity);
 
     /**
      * Changes default rebalance strategy
@@ -319,12 +307,15 @@ interface ISmartAccountRegistry {
      *
      * @return fees the array with historical fee data
      */
-    function getFeeHistory() external view returns (Fee[] memory fees);
+    function getFeeHistory()
+        external
+        view
+        returns (ISarConfig.Fee[] memory fees);
 
     /**
      * Returns currently applicable fee
      *
      * @return fee the current fee
      */
-    function getCurrentFee() external view returns (Fee memory fee);
+    function getCurrentFee() external view returns (ISarConfig.Fee memory fee);
 }

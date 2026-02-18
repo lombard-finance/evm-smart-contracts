@@ -22,7 +22,8 @@ import {
   randomBigInt,
   Signer,
   signPayload,
-  deployContractWithExternalLibs
+  deployContractWithExternalLibs,
+  calculateStorageSlot
 } from './helpers';
 import {
   BsaAssets,
@@ -32,6 +33,7 @@ import {
   Mailbox,
   NativeLBTC,
   RatioFeedMock,
+  SarConfig,
   SimpleRebalanceStrategy,
   SmartAccountsRegistry
 } from '../typechain-types';
@@ -66,6 +68,7 @@ describe('SmartAccountsRegistry', function () {
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
   let rebalanceStrategy: SimpleRebalanceStrategy & Addressable;
+  let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
   let recipient: HardhatEthersSigner;
 
@@ -123,9 +126,24 @@ describe('SmartAccountsRegistry', function () {
     // SmartAccountsRegistry
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+      'SarConfig',
+      [owner.address, 0n, consortium.address],
+      true,
+      { BsaAssets: bsaAssetLibAddress }
+    );
+    sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, rebalanceStrategy.address],
+      [
+        owner.address,
+        0n,
+        mailbox.address,
+        nativeLbtc.address,
+        LEDGER_CHAIN_ID,
+        rebalanceStrategy.address,
+        sarConfig.address
+      ],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -137,15 +155,19 @@ describe('SmartAccountsRegistry', function () {
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
-    await sar.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
 
     await ethers.provider.send('evm_mine');
     snapshot = await takeSnapshot();
 
     // Temp
-    const selectorStr = 'WrongUtxoStatus()';
+    const selectorStr = 'StakeAndBakeAdded(address,address)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
+
+    const str = 'lombardfinance.storage.SarConfig';
+    const slot = calculateStorageSlot(str);
+    console.log(`storage slot for ${str}: 0x${slot.toString(16)}`);
 
     // await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
     //   console.log({ account, txId, vout, value });
@@ -416,10 +438,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
@@ -450,10 +473,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
@@ -539,10 +563,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
@@ -573,10 +598,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
