@@ -161,7 +161,7 @@ describe('SmartAccountsRegistry', function () {
     snapshot = await takeSnapshot();
 
     // Temp
-    const selectorStr = 'WrongUtxoStatus()';
+    const selectorStr = 'StakeAndBakeAdded(address,address)';
     const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
     console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
 
@@ -438,10 +438,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
@@ -472,10 +473,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
@@ -561,10 +563,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
@@ -595,10 +598,11 @@ notary1 and notary2 must be the 1st signers
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
-      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweak));
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');

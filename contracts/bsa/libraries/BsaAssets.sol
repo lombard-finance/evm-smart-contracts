@@ -24,7 +24,6 @@ library BsaAssets {
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
-        bytes32 tweakKey;
         uint64 timestamp;
         bytes unlockAddressScript;
     }
@@ -202,7 +201,6 @@ library BsaAssets {
         lockPendingMsg.operatorUnlockSig = sig1;
         lockPendingMsg.unlockingChallengeResolutionSig = sig2;
         lockPendingMsg.rebalanceChallengeResolutionSig = sig3;
-        lockPendingMsg.tweakKey = keccak256(lockPendingMsg.tweak);
     }
 
     function decodeLockConfirmedMsg(

@@ -641,11 +641,14 @@ contract SmartAccountsRegistry is
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.Unknown) {
             revert UTXOAlreadyUsed();
         }
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockMsg.dstAddress, lockMsg.tweak)
+        );
         bytes storage unlockAddressScript = $
-            .tweakData[lockMsg.tweakKey]
+            .tweakData[tweakKey]
             .unlockAddressScript;
         if (unlockAddressScript.length == 0) {
-            $.tweakData[lockMsg.tweakKey].unlockAddressScript = lockMsg
+            $.tweakData[tweakKey].unlockAddressScript = lockMsg
                 .unlockAddressScript;
         } else if (
             !BytesArrays.Same(unlockAddressScript, lockMsg.unlockAddressScript)
@@ -665,8 +668,8 @@ contract SmartAccountsRegistry is
             return;
         }
 
-        if ($.tweakData[lockMsg.tweakKey].tweak.length == 0) {
-            $.tweakData[lockMsg.tweakKey].tweak = lockMsg.tweak;
+        if ($.tweakData[tweakKey].tweak.length == 0) {
+            $.tweakData[tweakKey].tweak = lockMsg.tweak;
         }
         // console.logString("Here!!!");
         ISarConfig.Fee memory fee = _getFee($, lockMsg.timestamp);
@@ -677,7 +680,7 @@ contract SmartAccountsRegistry is
             lockMsg.vout,
             lockMsg.timestamp,
             fee.fee,
-            lockMsg.tweakKey,
+            tweakKey,
             lockMsg.dstAddress,
             lockMsg.unlockingChallengeResolutionSig,
             lockMsg.rebalanceChallengeResolutionSig,
