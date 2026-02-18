@@ -322,10 +322,15 @@ contract SmartAccountsRegistry is
                     decodedMsg.signature
                 )
             );
-        } else if (selector == BsaAssets.FEE_UPDATED_MSG_SELECTOR) {
-            BsaAssets.FeeUpdatedMsg memory decodedMsg = BsaAssets
-                .decodeFeeUpdatedMsg(rawPayload);
-            _addNewFee($, decodedMsg.timestamp, decodedMsg.fee);
+            // } else if (selector == BsaAssets.FEE_UPDATED_MSG_SELECTOR) {
+            //     BsaAssets.FeeUpdatedMsg memory decodedMsg = BsaAssets
+            //         .decodeFeeUpdatedMsg(rawPayload);
+            //     _addNewFee(
+            //         $,
+            //         decodedMsg.timestamp,
+            //         decodedMsg.fee,
+            //         decodedMsg.nonce
+            //     );
         } else {
             revert UnknownMesageType(selector);
         }
@@ -499,13 +504,15 @@ contract SmartAccountsRegistry is
     function getUTXODetails(
         bytes32 txId_,
         uint32 vout_
-    ) external view override returns (UTXOWithStatus memory) {
+    ) external view override returns (UTXOExtended memory) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
+        UTXO storage utxo = $.utxos[utxoIndentifier];
         return
-            UTXOWithStatus(
-                $.utxos[utxoIndentifier],
+            UTXOExtended(
+                utxo,
+                $.config.getFee(utxo.timestamp).fee,
                 $.utxoStatus[utxoIndentifier]
             );
     }
@@ -520,14 +527,16 @@ contract SmartAccountsRegistry is
         external
         view
         override
-        returns (UTXOWithStatus memory, bytes memory, bytes memory)
+        returns (UTXOExtended memory, bytes memory, bytes memory)
     {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
+        UTXO storage utxo = $.utxos[utxoIndentifier];
         return (
-            UTXOWithStatus(
-                $.utxos[utxoIndentifier],
+            UTXOExtended(
+                utxo,
+                $.config.getFee(utxo.timestamp).fee,
                 $.utxoStatus[utxoIndentifier]
             ),
             $.tweakData[$.utxos[utxoIndentifier].tweakKey].tweak,
@@ -540,7 +549,7 @@ contract SmartAccountsRegistry is
      */
     function getUTXOsForAccount(
         address account_
-    ) external view returns (UTXOWithStatus[] memory utxos) {
+    ) external view returns (UTXOExtended[] memory utxos) {
         return _getUTXOsForAccount(account_, 0, type(uint256).max);
     }
 
@@ -551,7 +560,7 @@ contract SmartAccountsRegistry is
         address account_,
         uint256 start,
         uint256 end
-    ) external view returns (UTXOWithStatus[] memory utxos) {
+    ) external view returns (UTXOExtended[] memory utxos) {
         return _getUTXOsForAccount(account_, start, end);
     }
 
@@ -679,7 +688,6 @@ contract SmartAccountsRegistry is
             lockMsg.txId,
             lockMsg.vout,
             lockMsg.timestamp,
-            fee.fee,
             tweakKey,
             lockMsg.dstAddress,
             lockMsg.unlockingChallengeResolutionSig,
@@ -977,30 +985,35 @@ contract SmartAccountsRegistry is
         return $.config.getFee(timestamp);
     }
 
-    function _addNewFee(
-        SmartAccountsRegistryStorage storage $,
-        uint64 timestamp,
-        uint32 fee
-    ) internal {
-        return $.config.addNewFee(timestamp, fee);
-    }
+    // function _addNewFee(
+    //     SmartAccountsRegistryStorage storage $,
+    //     uint64 timestamp,
+    //     uint32 fee,
+    //     uint16 nonce
+    // ) internal {
+    //     return $.config.addNewFee(timestamp, fee, nonce);
+    // }
 
     function _getUTXOsForAccount(
         address account_,
         uint256 start,
         uint256 end
-    ) internal view returns (UTXOWithStatus[] memory utxos) {
+    ) internal view returns (UTXOExtended[] memory utxos) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         end = Math.min($.accountInfo[account_].utxoIds.length, end);
         if (start > end) {
             revert WrondArrayStartIndex();
         }
-        utxos = new UTXOWithStatus[](end - start);
+        utxos = new UTXOExtended[](end - start);
         for (uint256 i = start; i < end; ) {
             bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
             UTXO memory utxo = $.utxos[utxoId];
-            utxos[i - start] = UTXOWithStatus(utxo, $.utxoStatus[utxoId]);
+            utxos[i - start] = UTXOExtended(
+                utxo,
+                $.config.getFee(utxo.timestamp).fee,
+                $.utxoStatus[utxoId]
+            );
             unchecked {
                 i++;
             }

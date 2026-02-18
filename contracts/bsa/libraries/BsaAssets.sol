@@ -42,6 +42,7 @@ library BsaAssets {
     struct FeeUpdatedMsg {
         uint64 timestamp; // timestamp when fee is becomes applicable
         uint32 fee; // The fee amount in satoshis
+        uint16 nonce; // The fee update nonce
     }
 
     // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
@@ -72,6 +73,9 @@ library BsaAssets {
 
     uint256 internal constant FEE_SHIFT = 256 - 32;
     uint256 internal constant FEE_MASK = 0xFFFFFFFF << FEE_SHIFT;
+
+    uint256 internal constant FEE_NONCE_SHIFT = 256 - 32 - 64 - 16;
+    uint256 internal constant FEE_NONCE_MASK = 0xFFFF << FEE_NONCE_SHIFT;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -289,6 +293,9 @@ library BsaAssets {
         if (feeUpdatedMsg.timestamp == 0) {
             revert BsaAssets_ZeroTimestamp();
         }
+        feeUpdatedMsg.nonce = uint16(
+            (feeAndTimestamp & FEE_NONCE_MASK) >> FEE_NONCE_SHIFT
+        );
     }
 
     function encodeLockDiscarded(

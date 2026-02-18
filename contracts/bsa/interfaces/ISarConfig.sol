@@ -11,6 +11,7 @@ interface ISarConfig {
     struct Fee {
         uint64 timestamp; // timestamp when fee is becomes applicable
         uint32 fee; // The fee amount in satoshis
+        uint16 nonce; // The fee update nonce
     }
 
     event SarConfig_ArbiterVersionSet(
@@ -19,7 +20,7 @@ interface ISarConfig {
         uint256 expiration
     );
 
-    event SarConfig_NewFeeAdded(uint64 timestamp, uint32 fee);
+    event SarConfig_NewFeeAdded(uint64 timestamp, uint32 fee, uint16 nonce);
 
     /**
      * Returns fee history
@@ -70,5 +71,5 @@ interface ISarConfig {
      * @param timestamp the timestamp when this fee becomes applicable
      * @param fee the fee amount
      */
-    function addNewFee(uint64 timestamp, uint32 fee) external;
+    function addNewFee(uint64 timestamp, uint32 fee, uint16 nonce) external;
 }

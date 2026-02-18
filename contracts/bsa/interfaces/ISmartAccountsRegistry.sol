@@ -66,7 +66,6 @@ interface ISmartAccountRegistry {
         bytes32 txId;
         uint32 vout;
         uint64 timestamp;
-        uint32 fee;
         bytes32 tweakKey;
         address dstAddress;
         bytes unlockingChallengeResolutionSig;
@@ -79,8 +78,9 @@ interface ISmartAccountRegistry {
         uint32 vout;
     }
 
-    struct UTXOWithStatus {
+    struct UTXOExtended {
         UTXO utxo;
+        uint32 fee;
         UTXOStatus status;
     }
 
@@ -218,7 +218,7 @@ interface ISmartAccountRegistry {
     function getUTXODetails(
         bytes32 txId,
         uint32 vout
-    ) external view returns (UTXOWithStatus memory utxo);
+    ) external view returns (UTXOExtended memory utxo);
 
     /**
      * Returns the details of pending of a utxo with tweak data.
@@ -236,7 +236,7 @@ interface ISmartAccountRegistry {
         external
         view
         returns (
-            UTXOWithStatus memory utxo,
+            UTXOExtended memory utxo,
             bytes memory tweak,
             bytes memory unlockAddressScript
         );
@@ -249,7 +249,7 @@ interface ISmartAccountRegistry {
      */
     function getUTXOsForAccount(
         address account
-    ) external view returns (UTXOWithStatus[] memory utxos);
+    ) external view returns (UTXOExtended[] memory utxos);
 
     /**
      * Returns the list of all user's utxo.
@@ -263,7 +263,7 @@ interface ISmartAccountRegistry {
         address account,
         uint256 start,
         uint256 end
-    ) external view returns (UTXOWithStatus[] memory utxos);
+    ) external view returns (UTXOExtended[] memory utxos);
 
     /**
      * Returns the tweak.

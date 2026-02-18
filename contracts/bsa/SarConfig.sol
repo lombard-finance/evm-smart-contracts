@@ -19,6 +19,7 @@ contract SarConfig is
     error SarConfig_FeeNotLatest();
     error SarConfig_ArbiterVersionExpirationWrong();
     error SarConfig_ArbiterPcr0Malformed();
+    error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
 
     event SarConfig_ConsortiumChanged(
         address indexed prevVal,
@@ -84,7 +85,7 @@ contract SarConfig is
         if ($.feeList.length != 0) {
             revert SarConfig_NotInitialFee();
         }
-        _addNewFee($, timestamp_, fee_);
+        _addNewFee($, timestamp_, fee_, 0);
     }
 
     /**
@@ -92,9 +93,10 @@ contract SarConfig is
      */
     function addNewFee(
         uint64 timestamp_,
-        uint32 fee_
+        uint32 fee_,
+        uint16 nonce_
     ) external override onlyRole(DATA_VERIFIER_ROLE) {
-        _addNewFee(_getSarConfigStorage(), timestamp_, fee_);
+        _addNewFee(_getSarConfigStorage(), timestamp_, fee_, nonce_);
     }
 
     /**
@@ -169,13 +171,17 @@ contract SarConfig is
                 i--;
             }
         }
+        if (timestamp == 0) {
+            return Fee(0, 0, 0);
+        }
         revert SarConfig_FeeNotSet();
     }
 
     function _addNewFee(
         SarConfigStorage storage $,
         uint64 timestamp,
-        uint32 fee
+        uint32 fee,
+        uint16 nonce
     ) internal {
         if (
             $.feeList.length > 0 &&
@@ -183,8 +189,17 @@ contract SarConfig is
         ) {
             revert SarConfig_FeeNotLatest();
         }
-        $.feeList.push(Fee(timestamp, fee));
-        emit SarConfig_NewFeeAdded(timestamp, fee);
+        if (
+            $.feeList.length > 0 &&
+            $.feeList[$.feeList.length - 1].nonce + 1 != nonce
+        ) {
+            revert SarConfig_FeeUpdateNonceOutOfOrder(
+                $.feeList[$.feeList.length - 1].nonce + 1,
+                nonce
+            );
+        }
+        $.feeList.push(Fee(timestamp, fee, nonce));
+        emit SarConfig_NewFeeAdded(timestamp, fee, nonce);
     }
 
     function _addNewFee(
@@ -197,7 +212,7 @@ contract SarConfig is
         SarConfigStorage storage $ = _getSarConfigStorage();
         bytes32 payloadHash = sha256(rawPayload);
         $.consortium.checkProof(payloadHash, proof);
-        _addNewFee($, data.timestamp, data.fee);
+        _addNewFee($, data.timestamp, data.fee, data.nonce);
     }
 
     function _setArbiterVersionValidity(
