@@ -75,6 +75,7 @@ interface IBridgeV2 {
 
     function MSG_VERSION() external view returns (uint8);
     function MSG_VERSION_MIN() external view returns (uint8);
+    function MSG_VERSIONS() external view returns (uint8[] memory);
 
     function deposit(
         bytes32 destinationChain,

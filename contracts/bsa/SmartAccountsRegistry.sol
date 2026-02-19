@@ -680,7 +680,6 @@ contract SmartAccountsRegistry is
         if ($.tweakData[tweakKey].tweak.length == 0) {
             $.tweakData[tweakKey].tweak = lockMsg.tweak;
         }
-        ISarConfig.Fee memory fee = _getFee($, lockMsg.timestamp);
 
         $.utxos[utxoIdentifier_] = UTXO(
             lockMsg.amount,

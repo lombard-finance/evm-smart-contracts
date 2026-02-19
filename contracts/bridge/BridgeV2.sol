@@ -767,9 +767,12 @@ contract BridgeV2 is
             super.supportsInterface(interfaceId);
     }
 
-    // function MSG_VERSIONS() public pure returns (uint8[] memory) {
-    //     return [MSG_VERSION_MIN, MSG_VERSION_MAX];
-    // }
+    function MSG_VERSIONS() public pure returns (uint8[] memory) {
+        uint8[] memory versions = new uint8[](2);
+        versions[0] = MSG_VERSION_MIN;
+        versions[1] = MSG_VERSION;
+        return versions;
+    }
 
     function _encodeMsg(
         bytes32 destinationToken,
