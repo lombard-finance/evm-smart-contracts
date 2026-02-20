@@ -3,6 +3,8 @@ pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+
 import {INotaryConsortium} from "../consortium/INotaryConsortium.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
 import "./libraries/BsaAssets.sol";
@@ -20,8 +22,13 @@ contract SarConfig is
     error SarConfig_ArbiterVersionExpirationWrong();
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
+    error SarConfig_InvalidSignature();
 
     event SarConfig_ConsortiumChanged(
+        address indexed prevVal,
+        address indexed newVal
+    );
+    event SarConfig_ApproverChanged(
         address indexed prevVal,
         address indexed newVal
     );
@@ -30,6 +37,8 @@ contract SarConfig is
         INotaryConsortium consortium;
         Fee[] feeList;
         mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
+        /// @notice The address that acts as an approver for adding a new arbiter SW version.
+        address approver;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SarConfig")) - 1)) & ~bytes32(uint256(0xff))
@@ -51,14 +60,15 @@ contract SarConfig is
     function initialize(
         address initialOwner_,
         uint48 initialOwnerDelay_,
-        address consortium_
+        address consortium_,
+        address approver_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
             initialOwner_
         );
         __ReentrancyGuard_init();
-        __SarConfig_init(consortium_);
+        __SarConfig_init(consortium_, approver_);
     }
 
     function changeConsortium(
@@ -69,6 +79,13 @@ contract SarConfig is
 
     function consortium() external view returns (INotaryConsortium) {
         return _getSarConfigStorage().consortium;
+    }
+
+    /// @notice Change Approver to claim on an arbitrary address
+    function changeApprover(
+        address newApprover_
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeApprover(newApprover_);
     }
 
     /**
@@ -137,12 +154,17 @@ contract SarConfig is
 
     function setArbiterVersionValidity(
         ArbiterVersionValidity calldata validity_
-    ) external override onlyRole(DATA_VERIFIER_ROLE) {
+    ) external override {
+        _verifyArbiterVersionValidity(validity_);
         return _setArbiterVersionValidity(_getSarConfigStorage(), validity_);
     }
 
-    function __SarConfig_init(address consortium_) internal onlyInitializing {
+    function __SarConfig_init(
+        address consortium_,
+        address approver_
+    ) internal onlyInitializing {
         _changeConsortium(consortium_);
+        _changeApprover(approver_);
     }
 
     /// @dev not zero
@@ -153,6 +175,12 @@ contract SarConfig is
         SarConfigStorage storage $ = _getSarConfigStorage();
         emit SarConfig_ConsortiumChanged(address($.consortium), newVal);
         $.consortium = INotaryConsortium(newVal);
+    }
+
+    function _changeApprover(address newVal) internal {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        emit SarConfig_ApproverChanged(address($.approver), newVal);
+        $.approver = newVal;
     }
 
     function _getFee(
@@ -223,11 +251,10 @@ contract SarConfig is
             revert SarConfig_ArbiterPcr0Malformed();
         }
         bytes32 key = keccak256(validity_.pcr0);
+        ArbiterVersionValidity storage oldData = $.arbiterVersions[key];
         if (
-            validity_.expiration != 0 &&
-            (block.timestamp + MAX_TIME_TILL_EXPIRATION <
-                validity_.expiration ||
-                block.timestamp + MIN_TIME_TILL_EXPIRATION >
+            oldData.expiration > validity_.expiration ||
+            ((block.timestamp + MIN_TIME_TILL_EXPIRATION) >
                 validity_.expiration)
         ) {
             revert SarConfig_ArbiterVersionExpirationWrong();
@@ -238,6 +265,27 @@ contract SarConfig is
             validity_.pcr0,
             validity_.expiration
         );
+    }
+
+    function _verifyArbiterVersionValidity(
+        ArbiterVersionValidity calldata validity_
+    ) internal view {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        bytes32 data = keccak256(
+            abi.encodePacked(validity_.expiration, validity_.pcr0)
+        );
+        (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
+            data,
+            validity_.signature
+        );
+        // ignore if bad signature
+        if (err != ECDSA.RecoverError.NoError) {
+            revert SarConfig_InvalidSignature();
+        }
+        // if signer doesn't match consider data invalid
+        if (signer != $.approver) {
+            revert SarConfig_InvalidSignature();
+        }
     }
 
     function _getSarConfigStorage()

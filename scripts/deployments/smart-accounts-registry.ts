@@ -98,12 +98,13 @@ task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
   .addParam('owner', 'The owner of the proxy')
   .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
   .addParam('consortium', 'The address of consortium')
+  .addParam('approver', 'The address of approver signing Arbiter version validty data', ethers.ZeroAddress)
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, owner, ownerDelay, consortium, bsaAssetLib, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, owner, ownerDelay, consortium, approver, bsaAssetLib, proxyFactoryAddr } = taskArgs;
 
     let libs = {};
     if (bsaAssetLib == ethers.ZeroAddress) {
@@ -121,7 +122,7 @@ task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
 
     await create3(
       'SarConfig',
-      [owner, ownerDelay, consortium],
+      [owner, ownerDelay, consortium, approver],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,

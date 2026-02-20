@@ -128,7 +128,7 @@ describe('SmartAccountsRegistry', function () {
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
     sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
       'SarConfig',
-      [owner.address, 0n, consortium.address],
+      [owner.address, 0n, consortium.address, operator.address],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
