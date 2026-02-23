@@ -2,7 +2,7 @@ import { task } from 'hardhat/config';
 import { BaseContract, ContractTransactionResponse } from 'ethers';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import { Consortium, Mailbox, NativeLBTC, SmartAccountsRegistry } from '../../typechain-types';
+import { Consortium, Mailbox, NativeLBTC, SarConfig, SmartAccountsRegistry } from '../../typechain-types';
 
 /**
  * Local Hardhat deployment task for SmartAccountsRegistry and dependencies.
@@ -19,6 +19,7 @@ const LEDGER_MAILBOX = '0x000000000000000000000000cc0bbbee7c9dd4f3f30e01c7f1fcbe
 interface Accounts {
   owner: HardhatEthersSigner;
   treasury: HardhatEthersSigner;
+  operator: HardhatEthersSigner;
   pauser: HardhatEthersSigner;
   signer: HardhatEthersSigner;
 }
@@ -29,6 +30,7 @@ interface DeployedAddresses {
   nativeLBTC?: string;
   mailbox?: string;
   simpleRebalanceStrategy?: string;
+  sarConfig?: string;
   smartAccountsRegistry?: string;
 }
 
@@ -87,13 +89,15 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     const accounts: Accounts = {
       owner: signers[0],
       treasury: signers[1],
-      pauser: signers[2],
-      signer: signers[3]
+      operator: signers[2],
+      pauser: signers[3],
+      signer: signers[4]
     };
 
     console.log('\n=== Role Accounts ===');
     console.log(`Owner:    ${accounts.owner.address}`);
     console.log(`Treasury: ${accounts.treasury.address}`);
+    console.log(`Operator:   ${accounts.operator.address}`);
     console.log(`Pauser:   ${accounts.pauser.address}`);
     console.log(`Signer:   ${accounts.signer.address}`);
 
@@ -131,10 +135,20 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     const simpleRebalanceStrategy = await deploy('SimpleRebalanceStrategy', [], hre);
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
-    // 5. SmartAccountsRegistry
+    // 5. BsaLib
     const bsaAssetsLib = await deploy('BsaAssets', [], hre);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
 
+    // 6. SAR config
+    const sarConfig = await deployProxyWithExternalLibs<SarConfig>(
+      'SarConfig',
+      [accounts.owner.address, 0n, addresses.consortium, accounts.operator.address],
+      hre,
+      { BsaAssets: bsaAssetLibAddress }
+    );
+    addresses.sarConfig = await sarConfig.getAddress();
+
+    // 7. SAR
     const smartAccountsRegistry = await deployProxyWithExternalLibs<SmartAccountsRegistry>(
       'SmartAccountsRegistry',
       [
@@ -143,7 +157,8 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         addresses.mailbox,
         addresses.nativeLBTC,
         LEDGER_CHAIN_ID,
-        addresses.simpleRebalanceStrategy
+        addresses.simpleRebalanceStrategy,
+        addresses.sarConfig
       ],
       hre,
       { BsaAssets: bsaAssetLibAddress }
@@ -162,7 +177,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     await tx.wait();
 
     const timestamp = Math.round(Date.now() / 1000) - 86400;
-    tx = await smartAccountsRegistry.connect(accounts.owner).setInitialFee(timestamp, 1000);
+    tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000);
     await tx.wait();
 
     console.log('  SmartAccountsRegistry configured');
