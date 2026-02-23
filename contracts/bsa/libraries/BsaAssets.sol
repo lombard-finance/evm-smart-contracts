@@ -24,7 +24,6 @@ library BsaAssets {
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
-        bytes32 tweakKey;
         uint64 timestamp;
         bytes unlockAddressScript;
     }
@@ -43,6 +42,7 @@ library BsaAssets {
     struct FeeUpdatedMsg {
         uint64 timestamp; // timestamp when fee is becomes applicable
         uint32 fee; // The fee amount in satoshis
+        uint16 nonce; // The fee update nonce
     }
 
     // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
@@ -60,6 +60,9 @@ library BsaAssets {
     // bytes4(keccak256("FeeUpdated(uint256)"))
     //                            fee|timestamp
     bytes4 internal constant FEE_UPDATED_MSG_SELECTOR = 0x8c4d35e5;
+    // bytes4(keccak256("MinerFeeUpdate(uint256)"))
+    //                          fee uint32 | timestamp uint64
+    bytes4 internal constant MINER_FEE_UPDATE_MSG_SELECTOR = 0xf3169da4;
 
     uint256 internal constant VOUT_SHIFT = 256 - 32;
     uint256 internal constant VOUT_MASK = 0xFFFFFFFF << VOUT_SHIFT;
@@ -70,6 +73,9 @@ library BsaAssets {
 
     uint256 internal constant FEE_SHIFT = 256 - 32;
     uint256 internal constant FEE_MASK = 0xFFFFFFFF << FEE_SHIFT;
+
+    uint256 internal constant FEE_NONCE_SHIFT = 256 - 32 - 64 - 16;
+    uint256 internal constant FEE_NONCE_MASK = 0xFFFF << FEE_NONCE_SHIFT;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
@@ -199,7 +205,6 @@ library BsaAssets {
         lockPendingMsg.operatorUnlockSig = sig1;
         lockPendingMsg.unlockingChallengeResolutionSig = sig2;
         lockPendingMsg.rebalanceChallengeResolutionSig = sig3;
-        lockPendingMsg.tweakKey = keccak256(lockPendingMsg.tweak);
     }
 
     function decodeLockConfirmedMsg(
@@ -256,6 +261,19 @@ library BsaAssets {
     function decodeFeeUpdatedMsg(
         bytes memory rawPayload
     ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        return _decodeFeeUpdateMsg(FEE_UPDATED_MSG_SELECTOR, rawPayload);
+    }
+
+    function decodeMinerFeeUpdateMsg(
+        bytes memory rawPayload
+    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
+        return _decodeFeeUpdateMsg(MINER_FEE_UPDATE_MSG_SELECTOR, rawPayload);
+    }
+
+    function _decodeFeeUpdateMsg(
+        bytes4 expectedSelector,
+        bytes memory rawPayload
+    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
         bytes4 selector;
         bytes memory rawPayloadShifted;
         assembly {
@@ -263,11 +281,8 @@ library BsaAssets {
             rawPayloadShifted := add(rawPayload, 0x04)
         }
 
-        if (selector != FEE_UPDATED_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                FEE_UPDATED_MSG_SELECTOR,
-                selector
-            );
+        if (selector != expectedSelector) {
+            revert BsaAssets_InvalidSelector(expectedSelector, selector);
         }
         uint256 feeAndTimestamp;
         (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
@@ -278,6 +293,9 @@ library BsaAssets {
         if (feeUpdatedMsg.timestamp == 0) {
             revert BsaAssets_ZeroTimestamp();
         }
+        feeUpdatedMsg.nonce = uint16(
+            (feeAndTimestamp & FEE_NONCE_MASK) >> FEE_NONCE_SHIFT
+        );
     }
 
     function encodeLockDiscarded(

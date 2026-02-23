@@ -37,10 +37,10 @@ contract MorphoProtocolAdapter is IDeFiProtocolAdapter, Ownable {
         for (uint256 i; i < tokenMarkets.length; i++) {
             if (id == Id.unwrap(tokenMarkets[i].id())) {
                 tokenMarkets[i] = tokenMarkets[tokenMarkets.length - 1];
+                tokenMarkets.pop();
                 break;
             }
         }
-        tokenMarkets.pop();
         if (tokenMarkets.length == 0) {
             delete markets[params_.collateralToken];
         }
