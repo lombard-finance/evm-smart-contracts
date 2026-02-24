@@ -49,7 +49,6 @@ contract SarConfig is
         keccak256("DATA_VERIFIER_ROLE");
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
-    uint32 private constant MIN_TIME_TILL_EXPIRATION = 2592000; // 1 month
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -86,6 +85,10 @@ contract SarConfig is
         address newApprover_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         _changeApprover(newApprover_);
+    }
+
+    function approver() external view returns (address) {
+        return _getSarConfigStorage().approver;
     }
 
     /**
@@ -254,7 +257,7 @@ contract SarConfig is
         ArbiterVersionValidity storage oldData = $.arbiterVersions[key];
         if (
             oldData.expiration > validity_.expiration ||
-            ((block.timestamp + MIN_TIME_TILL_EXPIRATION) >
+            ((block.timestamp + MAX_TIME_TILL_EXPIRATION) <
                 validity_.expiration)
         ) {
             revert SarConfig_ArbiterVersionExpirationWrong();
