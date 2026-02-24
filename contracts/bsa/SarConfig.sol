@@ -88,6 +88,10 @@ contract SarConfig is
         _changeApprover(newApprover_);
     }
 
+    function approver() external view returns (address) {
+        return _getSarConfigStorage().approver;
+    }
+
     /**
      * Sets initial fee.
      * @param timestamp_ the timestamp when this fee becomes applicable.

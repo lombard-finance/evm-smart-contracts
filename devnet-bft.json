@@ -19,11 +19,12 @@
       "Mailbox": "0xf030Efc0826138847c44F468c3405C86bCD09267",
       "BridgeV2": "0xFF9aef444d833Bf5ebBaa40a5dff55Dfa5739Cd7",
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
-      "SmartAccountsRegistry": "0x735d0194A084B263c529d7b6DDC3a78Fd938CBa3",
-      "BsaAssets": "0x9b1E6573Ef7f3B1D1778c2a12286B20457D6D2eF",
-      "FifoRebalanceStrategy": "0x773cb726ba512CB8d1F6F24c75F19C1c194dd793",
-      "HighestValueRebalanceStrategy": "0x8D3504957812A87D130F8e135762feCa4D745BEA",
-      "LowestValueRebalanceStrategy": "0xcfb30ee44c9A6A98D47C0936F755250fbF9Be6c0"
+      "SmartAccountsRegistry": "0x24eCF436FCfc0D5922ff0371D10C7a4fc1cd62d4",
+      "SarConfig": "0xd3DF282156998e1AbFe720afA125710e3629dF3a",
+      "BsaAssets": "0x9bdf75D80ea416ab875F30096564997eb61bE03c",
+      "FifoRebalanceStrategy": "0x171B6dD34B0Efb156338e1e9205e7456856278a1",
+      "HighestValueRebalanceStrategy": "0xfB9973a27e3D1f84C4C6981333CA94Fd42F2b774",
+      "LowestValueRebalanceStrategy": "0x7cEeEb514A27E60178F64f9c75d5a62F55Fc3bF9"
     },
     "chainlink": {
       "ChainSelector": "16015286601757825753",

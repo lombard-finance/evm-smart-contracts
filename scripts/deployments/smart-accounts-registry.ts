@@ -86,7 +86,7 @@ task('deploy-bsa-asset-library', 'Deploys the SmartAccountsRegistry contract').s
     const { contractAddress: bsaAssetLibAddr } = await deploy(
       'BsaAssets',
       [],
-      `contracts/bsa/BsaAssets.sol:BsaAssets`,
+      `contracts/bsa/libraries/BsaAssets.sol:BsaAssets`,
       hre
     );
     console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
