@@ -2378,6 +2378,18 @@ notary1 and notary2 must be the 1st signers
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
     });
+
+    it('unlock when token balance is insufficient', async function () {
+      const balanceBefore = await sar.currentBalance(recipient);
+      await nativeLbtc.connect(recipient).transfer(signer1, balanceBefore);
+      expect(await sar.currentBalance(recipient)).to.be.eq(0n);
+
+      const indexes = [...Array(numberOfUtxos).keys()];
+      await expect(sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
+    });
+
+
+
   });
 });
 

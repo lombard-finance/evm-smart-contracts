@@ -132,7 +132,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     console.log('  Mailbox roles configured');
 
     // 4. SimpleRebalanceStrategy (non-proxy)
-    const simpleRebalanceStrategy = await deploy('SimpleRebalanceStrategy', [], hre);
+    const simpleRebalanceStrategy = await deploy('FifoRebalanceStrategy', [], hre);
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
     // 5. BsaLib
