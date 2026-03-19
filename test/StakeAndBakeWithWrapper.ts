@@ -44,7 +44,8 @@ const ONE_SHARE = 100000000n;
 const CHAIN_ID: string = encode(['uint256'], [1]);
 const DAY = 86400;
 
-describe('StakeandBake_with_ERC4626VaultWrapper', function () {
+const describeFork = config.networks.hardhat.forking ? describe : describe.skip;
+describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
   let _: Signer,
     owner: Signer,
     stakeAndBakeOwner: HardhatEthersSigner,
@@ -75,16 +76,16 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
   let stakeAndBakeFee: bigint;
 
   before(async function () {
+    const forkConfig = config.networks.hardhat.forking;
     await network.provider.send('hardhat_reset', [
       {
-        forking: {
-          jsonRpcUrl: config.networks.hardhat.forking?.url,
-          blockNumber: config.networks.hardhat.forking?.blockNumber
-        }
+        forking: forkConfig
+          ? { jsonRpcUrl: forkConfig.url, blockNumber: forkConfig.blockNumber }
+          : undefined
       }
     ]);
     const block = await ethers.provider.getBlockNumber();
-    expect(block).to.be.gt(23000000, '-------- Please switch to eth fork --------');
+    expect(block).to.be.gt(23000000, 'Run with HARDHAT_FORK=1 yarn test test/StakeAndBakeWithWrapper.ts');
 
     [_, owner, signer1, signer2, signer3, notary1, operator, claimer, pauser, minter] =
       await getSignersWithPrivateKeys();
@@ -422,9 +423,9 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
       await expect(
         erc4626Wrapper
           .connect(signer3)
-          [
-            'deposit(address,uint256,address,uint256)'
-          ](stakedLbtc.address, amountToStake, signer3.address, expectedShares)
+        [
+          'deposit(address,uint256,address,uint256)'
+        ](stakedLbtc.address, amountToStake, signer3.address, expectedShares)
       ).to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
     });
 
@@ -831,7 +832,7 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
 
       const tx = await erc4626Wrapper
         .connect(stakeAndBakeMock)
-        ['deposit(address,uint256,bytes)'](staker, amountToStake, depositPayload);
+      ['deposit(address,uint256,bytes)'](staker, amountToStake, depositPayload);
 
       await expect(tx)
         .to.emit(vedavault, 'Transfer')
@@ -860,7 +861,7 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
       await expect(
         erc4626Wrapper
           .connect(stakeAndBakeMock)
-          ['deposit(address,uint256,bytes)'](staker, amountToStake, depositPayload)
+        ['deposit(address,uint256,bytes)'](staker, amountToStake, depositPayload)
       )
         .to.be.revertedWithCustomError(erc4626Wrapper, 'UnexpectedAssetBalance')
         .withArgs(totalBalanceBefore + expectedShares, totalBalanceBefore - 1n + expectedShares);
@@ -883,9 +884,9 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
 
       const tx = await erc4626Wrapper
         .connect(signer3)
-        [
-          'deposit(address,uint256,address,uint256)'
-        ](stakedLbtc.address, amountToStake, signer3.address, expectedShares);
+      [
+        'deposit(address,uint256,address,uint256)'
+      ](stakedLbtc.address, amountToStake, signer3.address, expectedShares);
 
       await expect(tx)
         .to.emit(vedavault, 'Transfer')
@@ -906,7 +907,7 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
       await wbtc.connect(staker).approve(erc4626Wrapper.address, amountToStake);
       const tx = await erc4626Wrapper
         .connect(staker)
-        ['deposit(address,uint256,address,uint256)'](wbtc.address, amountToStake, signer2.address, expectedShares);
+      ['deposit(address,uint256,address,uint256)'](wbtc.address, amountToStake, signer2.address, expectedShares);
 
       await expect(tx)
         .to.emit(vedavault, 'Transfer')
@@ -1047,9 +1048,9 @@ describe('StakeandBake_with_ERC4626VaultWrapper', function () {
 
       await erc4626Wrapper
         .connect(signer3)
-        [
-          'deposit(address,uint256,address,uint256)'
-        ](stakedLbtc.address, amountToStake, signer3.address, expectedShares);
+      [
+        'deposit(address,uint256,address,uint256)'
+      ](stakedLbtc.address, amountToStake, signer3.address, expectedShares);
 
       amountToStakeAdd = randomBigInt(8);
       expectedSharesAdd = await getShares(amountToStakeAdd, stakedLbtc.address);
