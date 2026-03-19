@@ -725,10 +725,7 @@ contract SmartAccountsRegistry is
             );
         } else {
             IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
-            if (
-                utxo.defiAdapterAddress != address(0) &&
-                !$.defiProtocols.contains(utxo.defiAdapterAddress)
-            ) {
+            if (utxo.defiAdapterAddress != address(0)) {
                 emit LockActivatedAdapterSkipped(
                     utxo.dstAddress,
                     utxo.defiAdapterAddress,

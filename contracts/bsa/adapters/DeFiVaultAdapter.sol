@@ -28,6 +28,6 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
         uint256,
         bytes calldata
     ) external returns (bytes memory) {
-        revert("MorphoProtocolAdapter: deposit not implemented");
+        revert("DeFiVaultAdapter: deposit not implemented");
     }
 }

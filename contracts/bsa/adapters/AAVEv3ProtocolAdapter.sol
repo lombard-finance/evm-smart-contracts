@@ -39,6 +39,6 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
         uint256,
         bytes calldata
     ) external returns (bytes memory) {
-        revert("MorphoProtocolAdapter: deposit not implemented");
+        revert("AAVEv3ProtocolAdapter: deposit not implemented");
     }
 }

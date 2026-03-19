@@ -181,16 +181,28 @@ library BsaAssets {
         );
     }
 
+    /// @dev Memory copy: full 32-byte words via mload/mstore, tail byte-by-byte (cheaper than Solidity loop).
     function _sliceBytes(
         bytes memory b,
         uint256 start,
         uint256 length
     ) internal pure returns (bytes memory out) {
         out = new bytes(length);
-        for (uint256 i; i < length; ) {
-            out[i] = b[start + i];
-            unchecked {
-                ++i;
+        assembly {
+            let src := add(add(b, 0x20), start)
+            let dst := add(out, 0x20)
+            let chunkEnd := add(dst, and(length, not(0x1f)))
+            for {} lt(dst, chunkEnd) {} {
+                mstore(dst, mload(src))
+                dst := add(dst, 0x20)
+                src := add(src, 0x20)
+            }
+            let final := add(add(out, 0x20), length)
+            for {} lt(dst, final) {} {
+                // first byte at `src` is MSB of the loaded word
+                mstore8(dst, shr(0xf8, mload(src)))
+                dst := add(dst, 1)
+                src := add(src, 1)
             }
         }
     }
