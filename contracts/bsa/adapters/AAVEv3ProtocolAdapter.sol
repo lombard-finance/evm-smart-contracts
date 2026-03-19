@@ -33,4 +33,12 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
             );
         return (currentATokenBalance * liquidityRate) / RAY;
     }
+
+    function deposit(
+        address,
+        uint256,
+        bytes calldata
+    ) external returns (bytes memory) {
+        revert("MorphoProtocolAdapter: deposit not implemented");
+    }
 }

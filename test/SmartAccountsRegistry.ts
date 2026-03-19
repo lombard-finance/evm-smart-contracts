@@ -156,6 +156,7 @@ describe('SmartAccountsRegistry', function () {
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
+    await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), owner.address);
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
@@ -190,7 +191,8 @@ describe('SmartAccountsRegistry', function () {
     pubKey: string,
     tweak: string,
     signatures: string,
-    unlockAddressScript: string
+    unlockAddressScript: string,
+    defiAdapterAddress: string = ethers.ZeroAddress
   ): Promise<{
     payloadDP: string;
     payloadDPhash: string;
@@ -205,7 +207,7 @@ describe('SmartAccountsRegistry', function () {
       timestamp,
       amount,
       dstAddress,
-      ethers.ZeroAddress,
+      defiAdapterAddress,
       pubKey,
       tweak,
       signatures,
@@ -413,6 +415,7 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
       expect(details.utxo.operatorUnlockSig).to.be.equal('0x');
+      expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
     });
@@ -453,6 +456,7 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+      expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -518,6 +522,7 @@ notary1 and notary2 must be the 1st signers
       expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+      expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
 
@@ -528,6 +533,36 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
+    it('deliverAndHandle() LockConfirmed with defiAdapter not in defiProtocols mints to dstAddress', async function () {
+      await snapshot.restore();
+      const adapterAddress = '0x0000000000000000000000000000000000000123';
+      const { payloadDP: payloadDPAdapter, proofDP: proofDPAdapter, payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } =
+        await prepareDepositMsgs(txId, vout, timestamp, amount, dstAddress, pubKey, tweak, signatures3, unlockAddressScript, adapterAddress);
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      const balanceBefore = await nativeLbtc.balanceOf(recipient);
+      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      expect(await nativeLbtc.balanceOf(recipient)).to.be.equal(balanceBefore + BigInt(amount));
+    });
+
+    it('deliverAndHandle() LockConfirmed with defiProtocol adapter mints to SAR and deposits via adapter', async function () {
+      await snapshot.restore();
+      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress());
+      await sar.connect(owner).addDefiProtocol(mockAdapter);
+      const adapterAddress = await mockAdapter.getAddress();
+      const { payloadDP: payloadDPAdapter, proofDP: proofDPAdapter, payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } =
+        await prepareDepositMsgs(txId, vout, timestamp, amount, dstAddress, pubKey, tweak, signatures3, unlockAddressScript, adapterAddress);
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      const sarBalanceBefore = await nativeLbtc.balanceOf(sar);
+      const recipientBalanceBefore = await nativeLbtc.balanceOf(recipient);
+      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      expect(await nativeLbtc.balanceOf(sar)).to.be.equal(sarBalanceBefore);
+      expect(await nativeLbtc.balanceOf(recipient)).to.be.equal(recipientBalanceBefore);
+      expect(await nativeLbtc.balanceOf(mockAdapter)).to.be.equal(amount);
+      expect(await mockAdapter.lastDepositOwner()).to.be.equal(dstAddress);
+      expect(await mockAdapter.lastDepositAmount()).to.be.equal(amount);
+    });
+
     it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
       const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
       await expect(tx)
@@ -536,6 +571,20 @@ notary1 and notary2 must be the 1st signers
     });
 
     it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+      await snapshot.restore();
+      const { payloadDP: pDP, proofDP: prDP, payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript
+      );
+      await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
+      await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
       const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
@@ -602,6 +651,20 @@ notary1 and notary2 must be the 1st signers
       });
 
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
+        await snapshot.restore();
+        const { payloadDP: pDP, proofDP: prDP, payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
+          txId,
+          vout,
+          timestamp,
+          amount,
+          dstAddress,
+          pubKey,
+          tweak,
+          signatures3,
+          unlockAddressScript
+        );
+        await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
+        await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
         const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await expect(tx)
           .to.emit(mailbox, 'MessageHandleError')

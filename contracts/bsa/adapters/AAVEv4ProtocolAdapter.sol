@@ -6,6 +6,7 @@ import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 
 contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
     IHub[] public aaveV4Hubs;
+
     // mapping(address hub => mapping(address asset => uint256 asetId)) internal assetIds;
 
     constructor(IHub[] memory aaveV4Hubs_) {
@@ -63,5 +64,13 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
                 assetId,
                 position.suppliedShares
             );
+    }
+
+    function deposit(
+        address,
+        uint256,
+        bytes calldata
+    ) external returns (bytes memory) {
+        revert("MorphoProtocolAdapter: deposit not implemented");
     }
 }

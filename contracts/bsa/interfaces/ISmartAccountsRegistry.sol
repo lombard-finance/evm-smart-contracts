@@ -46,6 +46,18 @@ interface ISmartAccountRegistry {
         uint32 indexed vout,
         uint256 value
     );
+    /// @dev Emitted when LockConfirmed mints to SAR and deposits via a whitelisted defi adapter.
+    event LockActivatedDeposited(
+        address indexed account,
+        address indexed adapter,
+        uint256 value
+    );
+    /// @dev Emitted when LockConfirmed had a defi adapter set but it was not whitelisted; minted to account instead.
+    event LockActivatedAdapterSkipped(
+        address indexed account,
+        address indexed adapter,
+        uint256 value
+    );
 
     event LockRejected(
         address indexed account,
@@ -72,6 +84,8 @@ interface ISmartAccountRegistry {
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
+        /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of dstAddress.
+        address defiAdapterAddress;
     }
 
     struct UTXOshort {
@@ -122,9 +136,9 @@ interface ISmartAccountRegistry {
      * @dev ATTENTION: this function will potentially lower the controlled amount of all
      * accounts, potentially triggering rebalance for all of them.
      *
-     * @param index_ the index of the defi protocol to remove
+     * @param protocol_ address of the defi protocol adapter to remove
      */
-    function removeDefiProtocol(uint256 index_) external;
+    function removeDefiProtocol(address protocol_) external;
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs

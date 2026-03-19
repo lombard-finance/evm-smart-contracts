@@ -67,4 +67,12 @@ contract MorphoProtocolAdapter is IDeFiProtocolAdapter, Ownable {
         }
         return totalAmt;
     }
+
+    function deposit(
+        address,
+        uint256,
+        bytes calldata
+    ) external returns (bytes memory) {
+        revert("MorphoProtocolAdapter: deposit not implemented");
+    }
 }
