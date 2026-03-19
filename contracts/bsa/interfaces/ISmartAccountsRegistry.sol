@@ -37,7 +37,8 @@ interface ISmartAccountRegistry {
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value
+        uint256 value,
+        address defiAdapter
     );
     event LockActivated(
         address indexed account,

@@ -651,7 +651,7 @@ contract SmartAccountsRegistry is
             revert UTXOAlreadyUsed();
         }
         bytes32 tweakKey = keccak256(
-            abi.encodePacked($.token, lockMsg.dstAddress, lockMsg.tweak)
+            abi.encodePacked($.token, lockMsg.defiAddress, lockMsg.tweak)
         );
         bytes storage unlockAddressScript = $
             .tweakData[tweakKey]
@@ -662,12 +662,12 @@ contract SmartAccountsRegistry is
         } else if (
             !BytesArrays.Same(unlockAddressScript, lockMsg.unlockAddressScript)
         ) {
-            $.rejectedUtxos[lockMsg.dstAddress][utxoIdentifier_] = true;
+            $.rejectedUtxos[lockMsg.defiAddress][utxoIdentifier_] = true;
         }
 
         if (
             _checkAndNotifyIfRejected(
-                lockMsg.dstAddress,
+                lockMsg.defiAddress,
                 utxoIdentifier_,
                 lockMsg.txId,
                 lockMsg.vout,
@@ -682,12 +682,12 @@ contract SmartAccountsRegistry is
         }
 
         $.utxos[utxoIdentifier_] = UTXO(
-            lockMsg.amount,
+            lockMsg.value,
             lockMsg.txId,
             lockMsg.vout,
             lockMsg.timestamp,
             tweakKey,
-            lockMsg.dstAddress,
+            lockMsg.defiAddress,
             lockMsg.unlockingChallengeResolutionSig,
             lockMsg.rebalanceChallengeResolutionSig,
             lockMsg.operatorUnlockSig
@@ -695,10 +695,11 @@ contract SmartAccountsRegistry is
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
         emit LockPending(
-            lockMsg.dstAddress,
+            lockMsg.defiAddress,
             lockMsg.txId,
             lockMsg.vout,
-            lockMsg.amount
+            lockMsg.value,
+            lockMsg.defiAdapterAddress
         );
         return;
     }
