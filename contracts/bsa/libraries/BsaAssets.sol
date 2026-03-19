@@ -187,6 +187,7 @@ library BsaAssets {
         uint256 start,
         uint256 length
     ) internal pure returns (bytes memory out) {
+        require(start + length <= b.length, "slice out of bounds");
         out = new bytes(length);
         assembly {
             let src := add(add(b, 0x20), start)
