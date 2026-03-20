@@ -14,6 +14,7 @@ library BsaAssets {
     error BsaAssets_ZeroTimestamp();
     error BsaAssets_EmptyAddressScript();
     error BsaAssets_UnexpectedSigArrayLength();
+    error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
     /// @dev Matches Ledger lockPendingMsgArgs order: txid, vout|timestamp, value, defi, defiAdapter, tweak, signatures (3×64), unlockAddressScript.
     struct LockPendingMsg {
@@ -187,7 +188,9 @@ library BsaAssets {
         uint256 start,
         uint256 length
     ) internal pure returns (bytes memory out) {
-        require(start + length <= b.length, "slice out of bounds");
+        if (start + length > b.length) {
+            revert BsaAssets_SliceOutOfBounds(b.length, start + length);
+        }
         out = new bytes(length);
         assembly {
             let src := add(add(b, 0x20), start)

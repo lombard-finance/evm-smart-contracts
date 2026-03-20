@@ -12,6 +12,8 @@ import {IDeFiProtocolAdapter} from "../../bsa/interfaces/IDeFiProtocolAdapter.so
 contract MockMorphoForAdapter {
     using MarketParamsLib for MarketParams;
 
+    error AssetsExceedUint128Max(uint256 assets);
+
     mapping(bytes32 => mapping(address => uint128)) internal collateral;
 
     function position(
@@ -27,6 +29,9 @@ contract MockMorphoForAdapter {
         address onBehalf,
         bytes memory
     ) external {
+        if (assets > type(uint128).max) {
+            revert AssetsExceedUint128Max(assets);
+        }
         bytes32 id = Id.unwrap(marketParams.id());
         collateral[id][onBehalf] += uint128(assets);
     }

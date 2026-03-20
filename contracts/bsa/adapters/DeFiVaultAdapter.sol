@@ -23,6 +23,8 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
 
     error UnexpectedToken();
     error SlippageTooHigh();
+    error ZeroAddressDeFiVault();
+    error ZeroAddressSmartAccountsRegistry();
 
     constructor(
         IDeFiVault defiVault_,
@@ -30,6 +32,12 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
         uint256 slippageBps_,
         string memory name_
     ) {
+        if (address(defiVault_) == address(0)) {
+            revert ZeroAddressDeFiVault();
+        }
+        if (address(smartAccountsRegistry_) == address(0)) {
+            revert ZeroAddressSmartAccountsRegistry();
+        }
         if (slippageBps_ > BPS_DENOMINATOR) {
             revert SlippageTooHigh();
         }
@@ -67,6 +75,7 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
             BPS_DENOMINATOR - slippageBps,
             BPS_DENOMINATOR
         );
+        t.forceApprove(address(defiVault), amount);
         return defiVault.deposit(owner_, amount, abi.encode(minMint));
     }
 }
