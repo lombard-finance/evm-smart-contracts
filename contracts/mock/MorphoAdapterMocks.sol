@@ -6,7 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Id, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
-import {IDeFiProtocolAdapter} from "../../bsa/interfaces/IDeFiProtocolAdapter.sol";
+import {IDeFiProtocolAdapter} from "../bsa/interfaces/IDeFiProtocolAdapter.sol";
 
 /// @dev Minimal Morpho Blue stand-in for unit tests (only `position` + `supplyCollateral`).
 contract MockMorphoForAdapter {
