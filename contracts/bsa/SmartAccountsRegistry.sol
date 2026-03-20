@@ -714,24 +714,40 @@ contract SmartAccountsRegistry is
         ) {
             IBaseLBTC($.token).mint(address(this), utxo.value);
             // TODO: approve uint256.max for each added adapter, to not waste gas
-            IERC20($.token).forceApprove(utxo.defiAdapterAddress, utxo.value);
-            // TODO: wrap in try catch, mint to user instead if deposit fails
-            bytes memory depositResult = IDeFiProtocolAdapter(
-                utxo.defiAdapterAddress
-            ).deposit(utxo.dstAddress, utxo.value, "");
-            emit LockActivatedDeposited(
-                utxo.dstAddress,
-                utxo.defiAdapterAddress,
-                utxo.value,
-                depositResult
-            );
+            IERC20 t = IERC20($.token);
+            address adapter = utxo.defiAdapterAddress;
+            t.forceApprove(adapter, utxo.value);
+            try
+                IDeFiProtocolAdapter(adapter).deposit(
+                    utxo.dstAddress,
+                    utxo.value,
+                    ""
+                )
+            returns (bytes memory depositResult) {
+                emit LockActivatedDeposited(
+                    utxo.dstAddress,
+                    adapter,
+                    utxo.value,
+                    depositResult
+                );
+            } catch (bytes memory revertData) {
+                t.forceApprove(adapter, 0);
+                t.safeTransfer(utxo.dstAddress, utxo.value);
+                emit LockActivatedAdapterSkipped(
+                    utxo.dstAddress,
+                    adapter,
+                    utxo.value,
+                    revertData
+                );
+            }
         } else {
             IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
             if (utxo.defiAdapterAddress != address(0)) {
                 emit LockActivatedAdapterSkipped(
                     utxo.dstAddress,
                     utxo.defiAdapterAddress,
-                    utxo.value
+                    utxo.value,
+                    hex"01"
                 );
             }
         }

@@ -54,11 +54,14 @@ interface ISmartAccountRegistry {
         uint256 value,
         bytes depositResult
     );
-    /// @dev Emitted when LockConfirmed had a defi adapter set but it was not whitelisted; minted to account instead.
+    /// @dev Emitted when LockConfirmed had a defi adapter set but deposit was skipped (not whitelisted or
+    ///      `deposit` reverted); user received minted tokens directly or via transfer from SAR.
+    /// @param reason Full revert data from a failed `deposit`, or `hex"01"` when adapter was set but not whitelisted.
     event LockActivatedAdapterSkipped(
         address indexed account,
         address indexed adapter,
-        uint256 value
+        uint256 value,
+        bytes reason
     );
 
     event LockRejected(
