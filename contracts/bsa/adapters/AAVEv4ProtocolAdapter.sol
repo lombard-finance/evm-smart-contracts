@@ -77,6 +77,7 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
             amount,
             owner_
         );
+        t.forceApprove(address(spoke), 0);
         return abi.encode(suppliedShares, suppliedAmount);
     }
 }

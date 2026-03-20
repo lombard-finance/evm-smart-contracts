@@ -59,6 +59,7 @@ contract MorphoProtocolAdapter is IDeFiProtocolAdapter {
 
         assetErc20.forceApprove(address(morpho), amount);
         morpho.supplyCollateral(mp, amount, owner_, data);
+        assetErc20.forceApprove(address(morpho), 0);
         return "";
     }
 }

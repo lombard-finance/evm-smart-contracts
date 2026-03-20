@@ -60,6 +60,7 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     /// @dev Pulls underlying from `msg.sender` (SAR), then `IDeFiVault.deposit` (vault pulls from this adapter).
     ///      Ignores `payload` from SAR; `minimumMint` is derived from `IERC4626.previewDeposit(amount)` and
     ///      `slippageBps`. The vault must whitelist this adapter via `addStakeAndBake(adapter, token)`.
+    ///      Resets vault allowance to 0 after a successful deposit.
     function deposit(
         address owner_,
         uint256 amount,
@@ -75,7 +76,14 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
             BPS_DENOMINATOR - slippageBps,
             BPS_DENOMINATOR
         );
-        t.forceApprove(address(defiVault), amount);
-        return defiVault.deposit(owner_, amount, abi.encode(minMint));
+        address vault = address(defiVault);
+        t.forceApprove(vault, amount);
+        bytes memory result = defiVault.deposit(
+            owner_,
+            amount,
+            abi.encode(minMint)
+        );
+        t.forceApprove(vault, 0);
+        return result;
     }
 }

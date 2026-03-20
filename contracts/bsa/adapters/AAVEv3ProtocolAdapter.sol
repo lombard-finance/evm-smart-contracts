@@ -62,6 +62,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
         t.safeTransferFrom(msg.sender, address(this), amount);
         t.forceApprove(address(pool), amount);
         pool.supply(token, amount, owner_, 0);
+        t.forceApprove(address(pool), 0);
         return "";
     }
 }
