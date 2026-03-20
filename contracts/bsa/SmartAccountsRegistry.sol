@@ -132,6 +132,7 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         if (!$.defiProtocols.add(address(protocol_)))
             revert DefiProtocolAlreadyAdded();
+        IERC20($.token).forceApprove(address(protocol_), type(uint256).max);
         emit AddedDefiProtocol(address(protocol_));
     }
 
@@ -145,6 +146,7 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         if (!$.defiProtocols.remove(protocol_)) revert DefiProtocolNotFound();
+        IERC20($.token).forceApprove(address(protocol_), 0);
         emit RemovedDefiProtocol(protocol_);
     }
 
@@ -713,10 +715,8 @@ contract SmartAccountsRegistry is
             $.defiProtocols.contains(utxo.defiAdapterAddress)
         ) {
             IBaseLBTC($.token).mint(address(this), utxo.value);
-            // TODO: approve uint256.max for each added adapter, to not waste gas
             IERC20 t = IERC20($.token);
             address adapter = utxo.defiAdapterAddress;
-            t.forceApprove(adapter, utxo.value);
             try
                 IDeFiProtocolAdapter(adapter).deposit(
                     utxo.dstAddress,
@@ -731,7 +731,6 @@ contract SmartAccountsRegistry is
                     depositResult
                 );
             } catch (bytes memory revertData) {
-                t.forceApprove(adapter, 0);
                 t.safeTransfer(utxo.dstAddress, utxo.value);
                 emit LockActivatedAdapterSkipped(
                     utxo.dstAddress,
