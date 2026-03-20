@@ -198,8 +198,8 @@ library BsaAssets {
                 dst := add(dst, 0x20)
                 src := add(src, 0x20)
             }
-            let final := add(add(out, 0x20), length)
-            for {} lt(dst, final) {} {
+            let tailEnd := add(add(out, 0x20), length)
+            for {} lt(dst, tailEnd) {} {
                 // first byte at `src` is MSB of the loaded word
                 mstore8(dst, shr(0xf8, mload(src)))
                 dst := add(dst, 1)

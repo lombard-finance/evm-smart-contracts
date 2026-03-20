@@ -191,6 +191,7 @@ contract SmartAccountsRegistry is
         return _getSmartAccountsRegistryStorage().ledgerChainId;
     }
 
+    /// @inheritdoc ISmartAccountRegistry
     function token() external view returns (address) {
         return _getSmartAccountsRegistryStorage().token;
     }
@@ -605,7 +606,7 @@ contract SmartAccountsRegistry is
         uint256 len = $.defiProtocols.length();
         for (uint256 i; i < len; ) {
             controlledAmount_ += IDeFiProtocolAdapter($.defiProtocols.at(i))
-                .deposited(constrainedToken_, account_);
+                .deposited(account_);
             unchecked {
                 ++i;
             }
@@ -712,16 +713,17 @@ contract SmartAccountsRegistry is
             $.defiProtocols.contains(utxo.defiAdapterAddress)
         ) {
             IBaseLBTC($.token).mint(address(this), utxo.value);
+            // TODO: approve uint256.max for each added adapter, to not waste gas
             IERC20($.token).forceApprove(utxo.defiAdapterAddress, utxo.value);
-            IDeFiProtocolAdapter(utxo.defiAdapterAddress).deposit(
-                utxo.dstAddress,
-                utxo.value,
-                ""
-            );
+            // TODO: wrap in try catch, mint to user instead if deposit fails
+            bytes memory depositResult = IDeFiProtocolAdapter(
+                utxo.defiAdapterAddress
+            ).deposit(utxo.dstAddress, utxo.value, "");
             emit LockActivatedDeposited(
                 utxo.dstAddress,
                 utxo.defiAdapterAddress,
-                utxo.value
+                utxo.value,
+                depositResult
             );
         } else {
             IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);

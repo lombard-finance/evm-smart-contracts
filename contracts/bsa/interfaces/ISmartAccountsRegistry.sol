@@ -47,10 +47,12 @@ interface ISmartAccountRegistry {
         uint256 value
     );
     /// @dev Emitted when LockConfirmed mints to SAR and deposits via a whitelisted defi adapter.
+    /// @param depositResult ABI-encoded return data from `IDeFiProtocolAdapter.deposit` (may be empty).
     event LockActivatedDeposited(
         address indexed account,
         address indexed adapter,
-        uint256 value
+        uint256 value,
+        bytes depositResult
     );
     /// @dev Emitted when LockConfirmed had a defi adapter set but it was not whitelisted; minted to account instead.
     event LockActivatedAdapterSkipped(
@@ -139,6 +141,11 @@ interface ISmartAccountRegistry {
      * @param protocol_ address of the defi protocol adapter to remove
      */
     function removeDefiProtocol(address protocol_) external;
+
+    /**
+     * ERC-20 token (e.g. LBTC) whose balances and DeFi positions are tracked by this registry.
+     */
+    function token() external view returns (address);
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs

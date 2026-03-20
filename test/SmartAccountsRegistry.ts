@@ -536,8 +536,23 @@ notary1 and notary2 must be the 1st signers
     it('deliverAndHandle() LockConfirmed with defiAdapter not in defiProtocols mints to dstAddress', async function () {
       await snapshot.restore();
       const adapterAddress = '0x0000000000000000000000000000000000000123';
-      const { payloadDP: payloadDPAdapter, proofDP: proofDPAdapter, payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } =
-        await prepareDepositMsgs(txId, vout, timestamp, amount, dstAddress, pubKey, tweak, signatures3, unlockAddressScript, adapterAddress);
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
       const balanceBefore = await nativeLbtc.balanceOf(recipient);
       await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
@@ -547,11 +562,26 @@ notary1 and notary2 must be the 1st signers
     it('deliverAndHandle() LockConfirmed with defiProtocol adapter mints to SAR and deposits via adapter', async function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
-      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress());
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
       await sar.connect(owner).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
-      const { payloadDP: payloadDPAdapter, proofDP: proofDPAdapter, payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } =
-        await prepareDepositMsgs(txId, vout, timestamp, amount, dstAddress, pubKey, tweak, signatures3, unlockAddressScript, adapterAddress);
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
       const sarBalanceBefore = await nativeLbtc.balanceOf(sar);
       const recipientBalanceBefore = await nativeLbtc.balanceOf(recipient);
@@ -572,7 +602,12 @@ notary1 and notary2 must be the 1st signers
 
     it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
       await snapshot.restore();
-      const { payloadDP: pDP, proofDP: prDP, payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
+      const {
+        payloadDP: pDP,
+        proofDP: prDP,
+        payloadDC: pDC,
+        proofDC: prDC
+      } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
@@ -652,7 +687,12 @@ notary1 and notary2 must be the 1st signers
 
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
         await snapshot.restore();
-        const { payloadDP: pDP, proofDP: prDP, payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
+        const {
+          payloadDP: pDP,
+          proofDP: prDP,
+          payloadDC: pDC,
+          proofDC: prDC
+        } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,

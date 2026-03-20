@@ -1,78 +1,64 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity ^0.8.24;
 
-import {Id, IMorphoStaticTyping, MarketParams, Position} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
+import {IMorphoStaticTyping, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 
-contract MorphoProtocolAdapter is IDeFiProtocolAdapter, Ownable {
+/// @dev One Morpho Blue market per adapter instance. Collateral asset is `market.collateralToken`;
+///      SAR should use the same asset when minting / approving this adapter.
+contract MorphoProtocolAdapter is IDeFiProtocolAdapter {
     using MarketParamsLib for MarketParams;
+    using SafeERC20 for IERC20;
 
-    error MarketParamsAlreadyPresent();
+    error ZeroAddress();
+    error ZeroCollateralToken();
 
-    IMorphoStaticTyping public morpho;
-    mapping(address => MarketParams[]) markets;
+    IMorphoStaticTyping public immutable morpho;
+    /// @dev Human-readable label (e.g. market / network). Not `immutable`: Solidity allows
+    ///      `immutable` only for value types; `string` is stored once at deploy and is not writable after.
+    string public name;
+    /// @dev The only Morpho market this adapter uses (`collateralToken` is the ERC-20 pulled on `deposit`).
+    MarketParams public market;
 
-    constructor(address owner_, address morpho_) Ownable(owner_) {
-        morpho = IMorphoStaticTyping(morpho_);
-    }
-
-    function addMarketParams(MarketParams calldata params_) external onlyOwner {
-        MarketParams[] storage tokenMarkets = markets[params_.collateralToken];
-        bytes32 id = Id.unwrap(params_.id());
-        for (uint256 i; i < tokenMarkets.length; i++) {
-            if (id == Id.unwrap(tokenMarkets[i].id())) {
-                revert MarketParamsAlreadyPresent();
-            }
+    constructor(
+        IMorphoStaticTyping morpho_,
+        string memory name_,
+        MarketParams memory marketParams_
+    ) {
+        if (address(morpho_) == address(0)) {
+            revert ZeroAddress();
         }
-        tokenMarkets.push(params_);
-    }
-
-    function removeMarketParams(
-        MarketParams calldata params_
-    ) external onlyOwner {
-        MarketParams[] storage tokenMarkets = markets[params_.collateralToken];
-        bytes32 id = Id.unwrap(params_.id());
-        for (uint256 i; i < tokenMarkets.length; i++) {
-            if (id == Id.unwrap(tokenMarkets[i].id())) {
-                tokenMarkets[i] = tokenMarkets[tokenMarkets.length - 1];
-                tokenMarkets.pop();
-                break;
-            }
+        morpho = morpho_;
+        name = name_;
+        if (marketParams_.collateralToken == address(0)) {
+            revert ZeroCollateralToken();
         }
-        if (tokenMarkets.length == 0) {
-            delete markets[params_.collateralToken];
-        }
-    }
-
-    function getMarketParams(
-        address token
-    ) public view returns (MarketParams[] memory) {
-        return markets[token];
+        market = marketParams_;
     }
 
     function deposited(
-        address token,
         address depositor
     ) external view override returns (uint256) {
-        uint256 totalAmt = 0;
-        MarketParams[] storage tokenMarkets = markets[token];
-        for (uint256 i; i < tokenMarkets.length; i++) {
-            (, , uint128 collateral) = morpho.position(
-                tokenMarkets[i].id(),
-                depositor
-            );
-            totalAmt += collateral;
-        }
-        return totalAmt;
+        (, , uint128 collateral) = morpho.position(market.id(), depositor);
+        return collateral;
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
+    /// @dev Pulls collateral from `msg.sender` (pulls LBTC from SAR via `transferFrom`).
     function deposit(
-        address,
-        uint256,
-        bytes calldata
-    ) external returns (bytes memory) {
-        revert("MorphoProtocolAdapter: deposit not implemented");
+        address owner_,
+        uint256 amount,
+        bytes calldata data
+    ) external override returns (bytes memory) {
+        MarketParams memory mp = market;
+        IERC20 assetErc20 = IERC20(mp.collateralToken);
+        assetErc20.safeTransferFrom(msg.sender, address(this), amount);
+
+        assetErc20.forceApprove(address(morpho), amount);
+        morpho.supplyCollateral(mp, amount, owner_, data);
+        return "";
     }
 }

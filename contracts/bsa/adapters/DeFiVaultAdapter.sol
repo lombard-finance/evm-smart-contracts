@@ -2,32 +2,71 @@
 pragma solidity ^0.8.24;
 
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 contract DeFiVaultAdapter is IDeFiProtocolAdapter {
+    using SafeERC20 for IERC20;
+
+    /// @dev Basis points (10_000 = 100%). Applied to `previewDeposit` shares for `minimumMint`.
+    uint256 public immutable slippageBps;
+
+    uint256 internal constant BPS_DENOMINATOR = 10_000;
+
     IDeFiVault public immutable defiVault;
+    string public name;
+    address public immutable token;
 
     error UnexpectedToken();
+    error SlippageTooHigh();
 
-    constructor(IDeFiVault defiVault_) {
+    constructor(
+        IDeFiVault defiVault_,
+        ISmartAccountRegistry smartAccountsRegistry_,
+        uint256 slippageBps_,
+        string memory name_
+    ) {
+        if (slippageBps_ > BPS_DENOMINATOR) {
+            revert SlippageTooHigh();
+        }
+        name = name_;
         defiVault = defiVault_;
-    }
-
-    function deposited(
-        address token,
-        address depositor
-    ) external view override returns (uint256) {
+        slippageBps = slippageBps_;
+        token = smartAccountsRegistry_.token();
         if (address(defiVault.btcb()) != token) {
             revert UnexpectedToken();
         }
+    }
+
+    function deposited(
+        address depositor
+    ) external view override returns (uint256) {
         return defiVault.getDepositedBtcbBalance(depositor);
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
+    /// @dev Pulls underlying from `msg.sender` (SAR), then `IDeFiVault.deposit` (vault pulls from this adapter).
+    ///      Ignores `payload` from SAR; `minimumMint` is derived from `IERC4626.previewDeposit(amount)` and
+    ///      `slippageBps`. The vault must whitelist this adapter via `addStakeAndBake(adapter, token)`.
     function deposit(
-        address,
-        uint256,
-        bytes calldata
-    ) external returns (bytes memory) {
-        revert("DeFiVaultAdapter: deposit not implemented");
+        address owner_,
+        uint256 amount,
+        bytes calldata /* payload */
+    ) external override returns (bytes memory) {
+        IERC20 t = IERC20(token);
+        t.safeTransferFrom(msg.sender, address(this), amount);
+        uint256 expectedShares = IERC4626(address(defiVault)).previewDeposit(
+            amount
+        );
+        uint256 minMint = Math.mulDiv(
+            expectedShares,
+            BPS_DENOMINATOR - slippageBps,
+            BPS_DENOMINATOR
+        );
+        return defiVault.deposit(owner_, amount, abi.encode(minMint));
     }
 }

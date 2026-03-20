@@ -10,12 +10,14 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 
     IERC20 public immutable token;
+    string public name;
 
     address public lastDepositOwner;
     uint256 public lastDepositAmount;
 
-    constructor(IERC20 token_) {
+    constructor(IERC20 token_, string memory name_) {
         token = token_;
+        name = name_;
     }
 
     function deposit(
@@ -30,10 +32,8 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     }
 
     function deposited(
-        address token_,
         address depositor
     ) external view override returns (uint256) {
-        if (token_ != address(token)) return 0;
         return depositor == lastDepositOwner ? lastDepositAmount : 0;
     }
 }

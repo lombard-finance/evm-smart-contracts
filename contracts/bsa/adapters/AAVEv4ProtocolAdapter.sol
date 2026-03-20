@@ -3,74 +3,80 @@ pragma solidity ^0.8.24;
 
 import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+/// @dev One Aave v4 hub + one spoke reserve per adapter.
+///
+///      Aave v4 `Spoke.supply` only allows callers that are a **position manager** for `onBehalfOf`.
+///      Here `onBehalfOf` is the BSA account (`owner_` passed from SmartAccountsRegistry, the user’s
+///      defi address). So before any lock can be deposited into this reserve, that user must
+///      authorize **this adapter contract address** on the same `spoke` they configured for the
+///      adapter: `ISpoke.setUserPositionManager(address(this_adapter), true)`.
+///
+///      That is separate from ERC-20 approvals: SAR mints/pulls the same asset as this reserve’s
+///      `underlying` (exposed as `token`). The position-manager step is per-user on the Spoke and
+///      must succeed or `supply` reverts (unauthorized).
 contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
-    IHub[] public aaveV4Hubs;
+    using SafeERC20 for IERC20;
 
-    // mapping(address hub => mapping(address asset => uint256 asetId)) internal assetIds;
+    error ZeroAddress();
 
-    constructor(IHub[] memory aaveV4Hubs_) {
-        aaveV4Hubs = aaveV4Hubs_;
+    IHub public immutable hub;
+    ISpoke public immutable spoke;
+    /// @dev Spoke reserve identifier (see `ISpoke.addReserve`); not the same as hub `assetId` in general.
+    uint256 public immutable reserveId;
+    /// @dev Hub asset id for `previewRemoveByShares`, from `spoke.getReserve(reserveId).assetId`.
+    uint256 public immutable assetId;
+    string public name;
+    address public immutable token;
+
+    constructor(ISpoke spoke_, uint256 reserveId_, string memory name_) {
+        if (address(spoke_) == address(0)) {
+            revert ZeroAddress();
+        }
+        spoke = spoke_;
+        reserveId = reserveId_;
+        name = name_;
+
+        ISpoke.Reserve memory reserve = spoke_.getReserve(reserveId_);
+        hub = reserve.hub;
+        if (address(hub) == address(0) || reserve.underlying == address(0)) {
+            revert ZeroAddress();
+        }
+        token = reserve.underlying;
+        assetId = uint256(reserve.assetId);
     }
 
     function deposited(
-        address token,
         address depositor
     ) external view override returns (uint256) {
-        uint256 total = 0;
-        for (uint256 i = 0; i < aaveV4Hubs.length; i++) {
-            total += _depositedInHub(aaveV4Hubs[i], token, depositor);
-        }
-        return total;
-    }
-
-    function _depositedInHub(
-        IHub hub,
-        address token,
-        address depositor
-    ) internal view returns (uint256) {
-        if (!hub.isUnderlyingListed(token)) {
-            return 0;
-        }
-        uint256 assetId = 0;
-        for (; assetId < hub.getAssetCount(); assetId++) {
-            IHub.Asset memory asset = hub.getAsset(assetId);
-            if (asset.underlying == token) {
-                break;
-            }
-        }
-        uint256 result = 0;
-        for (uint256 i = 0; i < hub.getSpokeCount(assetId); i++) {
-            address spoke = hub.getSpokeAddress(assetId, i);
-            if (spoke == address(0)) {
-                continue;
-            }
-            result += _depositedWithSpoke(ISpoke(spoke), assetId, depositor);
-        }
-        return result;
-    }
-
-    function _depositedWithSpoke(
-        ISpoke spoke,
-        uint256 assetId,
-        address depositor
-    ) internal view returns (uint256) {
         ISpoke.UserPosition memory position = spoke.getUserPosition(
-            assetId,
+            reserveId,
             depositor
         );
-        return
-            spoke.getReserve(assetId).hub.previewRemoveByShares(
-                assetId,
-                position.suppliedShares
-            );
+        return hub.previewRemoveByShares(assetId, position.suppliedShares);
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
+    /// @return ABI-encoded `(suppliedShares, suppliedAmount)` from `spoke.supply` (decode with
+    ///         `abi.decode(ret, (uint256,uint256))`).
+    /// @dev Pulls underlying from `msg.sender` (SAR approves this adapter), then `spoke.supply`.
+    ///      `owner_` must have set this adapter as a Spoke position manager.
     function deposit(
-        address,
-        uint256,
-        bytes calldata
-    ) external returns (bytes memory) {
-        revert("AAVEv4ProtocolAdapter: deposit not implemented");
+        address owner_,
+        uint256 amount,
+        bytes calldata /* payload */
+    ) external override returns (bytes memory) {
+        IERC20 t = IERC20(token);
+        t.safeTransferFrom(msg.sender, address(this), amount);
+        // TODO: think if it's save to approve uint256.max in constructor
+        t.forceApprove(address(spoke), amount);
+        (uint256 suppliedShares, uint256 suppliedAmount) = spoke.supply(
+            reserveId,
+            amount,
+            owner_
+        );
+        return abi.encode(suppliedShares, suppliedAmount);
     }
 }
