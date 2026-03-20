@@ -14,8 +14,6 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
 
     error ZeroAddress();
 
-    uint256 internal constant RAY = 1e27;
-
     /// @dev Protocol data provider (`getUserReserveData`, etc.).
     address public immutable aaveLendingPool;
     /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
@@ -46,21 +44,10 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        (
-            uint256 currentATokenBalance,
-            ,
-            ,
-            ,
-            ,
-            ,
-            uint256 liquidityRate,
-            ,
-
-        ) = IPoolDataProvider(aaveLendingPool).getUserReserveData(
-                token,
-                depositor
-            );
-        return (currentATokenBalance * liquidityRate) / RAY;
+        (uint256 currentATokenBalance, , , , , , , , ) = IPoolDataProvider(
+            aaveLendingPool
+        ).getUserReserveData(token, depositor);
+        return currentATokenBalance;
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
