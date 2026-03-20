@@ -585,7 +585,9 @@ notary1 and notary2 must be the 1st signers
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
       const sarBalanceBefore = await nativeLbtc.balanceOf(sar);
       const recipientBalanceBefore = await nativeLbtc.balanceOf(recipient);
+      const registryBefore = await sar.currentBalance(dstAddress);
       await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      expect(await sar.currentBalance(dstAddress)).to.equal(registryBefore + BigInt(amount));
       expect(await nativeLbtc.balanceOf(sar)).to.be.equal(sarBalanceBefore);
       expect(await nativeLbtc.balanceOf(recipient)).to.be.equal(recipientBalanceBefore);
       expect(await nativeLbtc.balanceOf(mockAdapter)).to.be.equal(amount);
