@@ -16,6 +16,7 @@ import "./interfaces/ISmartAccountsRegistry.sol";
 import "./interfaces/IRebalanceStrategy.sol";
 import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
+import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
@@ -61,6 +62,8 @@ contract SmartAccountsRegistry is
         mapping(bytes32 => UTXO) utxos;
         IRebalanceStrategy[] rebalanceStrategies;
         ISarConfig config;
+        // TODO: setter and getter for bascule
+        IBSABascule bascule;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -310,7 +313,7 @@ contract SmartAccountsRegistry is
         } else if (selector == BsaAssets.LOCK_CONFIRMED_MSG_SELECTOR) {
             BsaAssets.LockConfirmedMsg memory decodedMsg = BsaAssets
                 .decodeLockConfirmedMsg(rawPayload);
-            _verifyAndMint($, decodedMsg);
+            _verifyAndMint($, decodedMsg, payload.msgNonce);
         } else if (selector == BsaAssets.ARBITER_VERSION_MSG_SELECTOR) {
             BsaAssets.ArbiterVersionMsg memory decodedMsg = BsaAssets
                 .decodeArbiterVersionMsg(rawPayload);
@@ -705,7 +708,8 @@ contract SmartAccountsRegistry is
 
     function _verifyAndMint(
         SmartAccountsRegistryStorage storage $,
-        BsaAssets.LockConfirmedMsg memory lockMsg
+        BsaAssets.LockConfirmedMsg memory lockMsg,
+        uint256 msgNonce
     ) internal {
         bytes32 utxoIdentifier_ = _utxoIdentifier(lockMsg.txId, lockMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.CollateralPending) {
@@ -723,6 +727,20 @@ contract SmartAccountsRegistry is
         ) {
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
             return;
+        }
+
+        // validate in bascule first
+        if ($.bascule != IBSABascule(address(0))) {
+            $.bascule.validateMint(
+                IBSABascule.Message(
+                    msgNonce,
+                    utxo.dstAddress,
+                    $.token,
+                    utxo.value,
+                    utxo.txId,
+                    utxo.vout
+                )
+            );
         }
 
         AccountInfo storage accountInfo_ = $.accountInfo[utxo.dstAddress];
