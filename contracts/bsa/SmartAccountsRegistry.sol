@@ -929,6 +929,7 @@ contract SmartAccountsRegistry is
     }
 
     function _changeBascule(IBSABascule newVal) internal {
+        // NOTE: address(0) is intentionally allowed to disable bascule validation
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         emit BasculeChanged($.bascule, newVal);

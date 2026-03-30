@@ -563,7 +563,6 @@ describe('BSABasculeV1', function () {
       });
 
       it('validateMint: reverts when called by unauthorized account', async function () {
-        const reportId = randomBytes(32);
         const amount = randomBigInt(8);
         const mint: IBSABascule.MessageStruct = {
           amount,
@@ -576,7 +575,7 @@ describe('BSABasculeV1', function () {
         const mintID = await calcMintID(mint);
         const proof = rawSign(trustedSigner, mintID);
 
-        await bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]);
+        await bascule.connect(mintReporter).reportMints(randomBytes(32), [mint], [proof]);
 
         await expect(bascule.connect(signer1).validateMint(mint)).to.revertedWithCustomError(
           bascule,
