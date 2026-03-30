@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-/// Interface of the GMP Bascule contract used by AssetRouter
+/// BSA Bascule — records reported mints and lets the AssetRouter validate before minting LBTC.
+/// Implementations include {BSABasculeV1}.
 interface IBSABascule {
     /**
      * Event emitted when the maximum number of mints is changed.
@@ -23,22 +24,23 @@ interface IBSABascule {
     event MintsReported(bytes32 indexed reportId, uint256 numMints);
 
     /**
-     * Warning event emitted when a mint was already reported.
-     * @param mintID The ID of the already-reported mint.
+     * Warning: `reportMints` saw a `mintID` that was already REPORTED or MINTED (no state change).
+     * @param mintID The duplicate identifier.
      */
     event MintAlreadyReportedOrProcessed(bytes32 indexed mintID);
 
     /**
-     * Event emitted when a withdrawal is validated.
-     * @param mintAmount Amount of the mint.
-     * @param mintID Unique identifier for a mint.
+     * A prior `reportMints` entry was validated and consumed; the mint may proceed on this chain.
+     * @param mintID Unique mint identifier.
+     * @param mintAmount Mint amount from the message.
      */
     event MintValidated(bytes32 mintID, uint256 mintAmount);
 
     /**
-     * Event emitted when a mint is allowed on this chain without validation.
-     * @param mintID Unique identifier for a mint that took place on another chain and was minted on this chain.
-     * @param mintAmount Amount of the mint.
+     * Mint allowed without a prior REPORTED entry because `amount` is below `validateThreshold`.
+     * The implementation records the `mintID` as spent so it cannot be reused.
+     * @param mintID Unique mint identifier.
+     * @param mintAmount Mint amount from the message.
      */
     event MintNotValidated(bytes32 mintID, uint256 mintAmount);
 
@@ -53,10 +55,9 @@ interface IBSABascule {
     error ZeroTrustedAddress();
 
     /**
-     * Error when a mint fails validation.
-     * This means the corresponding mint is not in the map.
-     * @param mintID Unique identifier for mint that failed validation.
-     * @param mintAmount Amount of the mint.
+     * No REPORTED entry for this `mintID` while `amount >= validateThreshold` (must be reported first).
+     * @param mintID Unique mint identifier.
+     * @param mintAmount Amount that failed the check.
      */
     error MintFailedValidation(bytes32 mintID, uint256 mintAmount);
 
@@ -66,58 +67,57 @@ interface IBSABascule {
     error SameValidationThreshold();
 
     /**
-     * Error on attempt to mint an already minted tokens.
-     * @param mintID Unique identifier for mint that failed validation.
-     * @param mintAmount Amount of the withdrawal.
+     * `mintID` was already consumed (MINTED).
+     * @param mintID Unique mint identifier.
+     * @param mintAmount Amount from the validate call.
      */
     error AlreadyMinted(bytes32 mintID, uint256 mintAmount);
 
-    /// @dev Error when mint not reported on validation
-    /// @param mintID Sha256 hash with GMP mint data
+    /// @dev Reserved; not reverted by {BSABasculeV1} (kept for ABI compatibility).
+    /// @param mintID Mint identifier.
     error NotReported(bytes32 mintID);
 
     /**
-     * Error when batch deposit arguments are non-conforming.
+     * `reportMints` batch exceeds `maxMints` or is otherwise invalid.
      */
     error BadMintReport();
 
     /**
-     * Error when batch deposit size does not match the size of proofs.
+     * `mints.length != proofs.length` in `reportMints`.
      */
     error BadMintProofsSize();
 
     /**
-     * Error when proof signer is not the trusted signer.
+     * ECDSA proof for `mintID` does not recover to `trustedSigner`.
      */
     error BadProof(uint256 index, bytes32 mintID, bytes proof);
 
-    /// @dev target chain field omitted, because always should be this chain
+    /// @dev Hashed with `block.chainid` to form `mintID` (destination chain is implicit).
     struct Message {
-        /// The nonce of GMP message.
-        /// It makes each message unique. Assumes the Ledger chain is only one sender,
-        /// otherwise need to include source chain.
+        /// Nonce unique per logical send (if multiple sources exist, include source id in the scheme off-chain).
         uint256 nonce;
-        /// The recipient address that will own the minted token.
+        /// Recipient of the minted tokens on this chain.
         address recipient;
-        /// The address of the token
+        /// Token to mint (e.g. LBTC).
         address toToken;
-        /// The hex-encoded amount of token that will be minted.
+        /// Mint amount.
         uint256 amount;
-        /// The txId of the bitcoin output.
+        /// Bitcoin deposit output reference (tx id).
         bytes32 txId;
-        /// The vout of the bitcoin output.
+        /// Bitcoin deposit output index.
         uint32 vout;
     }
 
     /**
-     * Validate a mint (before executing it)
+     * @notice Gate before minting: ensures a reported mint is consumed, or a sub-threshold mint is recorded once.
+     * @dev Typical caller: AssetRouter with `MINT_VALIDATOR_ROLE`.
      *
-     * This function checks if our accounting has recorded a mint that
-     * corresponds to this validate request. A mint can only be minted once.
+     * - If state is REPORTED: sets MINTED, emits {MintValidated}.
+     * - If state is MINTED: reverts {AlreadyMinted}.
+     * - If UNREPORTED and `amount >= validateThreshold`: reverts {MintFailedValidation}.
+     * - If UNREPORTED and `amount < validateThreshold`: sets MINTED, emits {MintNotValidated}.
      *
-     * @param mintMsg The mint message to be minted.
-     *
-     * Emits {MintValidated}.
+     * @param mintMsg Must match the message used to derive `mintID` for `reportMints`.
      */
     function validateMint(Message calldata mintMsg) external;
 }

@@ -62,7 +62,6 @@ contract SmartAccountsRegistry is
         mapping(bytes32 => UTXO) utxos;
         IRebalanceStrategy[] rebalanceStrategies;
         ISarConfig config;
-        // TODO: setter and getter for bascule
         IBSABascule bascule;
     }
 
@@ -212,6 +211,22 @@ contract SmartAccountsRegistry is
 
     function sarConfig() external view returns (ISarConfig) {
         return _getSmartAccountsRegistryStorage().config;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function bascule() external view override returns (IBSABascule) {
+        return _getSmartAccountsRegistryStorage().bascule;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function changeBascule(
+        IBSABascule bascule_
+    ) external override onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeBascule(bascule_);
     }
 
     /**
@@ -729,17 +744,18 @@ contract SmartAccountsRegistry is
             return;
         }
 
-        // validate in bascule first
-        if ($.bascule != IBSABascule(address(0))) {
-            $.bascule.validateMint(
-                IBSABascule.Message(
-                    msgNonce,
-                    utxo.dstAddress,
-                    $.token,
-                    utxo.value,
-                    utxo.txId,
-                    utxo.vout
-                )
+        // Bascule drawbridge: must match a reported mint (this contract needs MINT_VALIDATOR_ROLE on bascule).
+        IBSABascule b = $.bascule;
+        if (b != IBSABascule(address(0))) {
+            b.validateMint(
+                IBSABascule.Message({
+                    nonce: msgNonce,
+                    recipient: utxo.dstAddress,
+                    toToken: $.token,
+                    amount: utxo.value,
+                    txId: utxo.txId,
+                    vout: utxo.vout
+                })
             );
         }
 
@@ -910,6 +926,13 @@ contract SmartAccountsRegistry is
         uint32 vout_
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(txId_, vout_));
+    }
+
+    function _changeBascule(IBSABascule newVal) internal {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit BasculeChanged($.bascule, newVal);
+        $.bascule = newVal;
     }
 
     function _changeMailbox(address newVal) internal {

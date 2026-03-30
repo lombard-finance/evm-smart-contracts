@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import "./ISarConfig.sol";
 import "./IDeFiProtocolAdapter.sol";
 import "./IRebalanceStrategy.sol";
+import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
 interface ISmartAccountRegistry {
     error Unauthorized();
@@ -60,6 +61,11 @@ interface ISmartAccountRegistry {
     event RebalanceStrategyAdded(IRebalanceStrategy indexed strategy);
 
     event RebalanceStrategyRemoved(IRebalanceStrategy indexed strategy);
+
+    event BasculeChanged(
+        IBSABascule indexed prevVal,
+        IBSABascule indexed newVal
+    );
 
     struct UTXO {
         uint256 value;
@@ -318,4 +324,15 @@ interface ISmartAccountRegistry {
      * @return fee the current fee
      */
     function getCurrentFee() external view returns (ISarConfig.Fee memory fee);
+
+    /**
+     * BSA Bascule used to validate mints before LBTC mint. Zero address disables the check.
+     * @dev The registry address must hold `MINT_VALIDATOR_ROLE` on the bascule.
+     */
+    function bascule() external view returns (IBSABascule);
+
+    /**
+     * @param bascule_ New bascule, or `address(0)` to disable on-chain validation.
+     */
+    function changeBascule(IBSABascule bascule_) external;
 }
