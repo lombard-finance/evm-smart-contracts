@@ -185,6 +185,9 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000);
     await tx.wait();
 
+    tx = await smartAccountsRegistry.connect(accounts.owner).addDefiProtocol(addresses.defiAdapterMock);
+    await tx.wait();
+
     console.log('  SmartAccountsRegistry configured');
 
     // Summary
