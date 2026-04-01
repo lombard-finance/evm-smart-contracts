@@ -732,7 +732,7 @@ contract SmartAccountsRegistry is
                 );
             } catch (bytes memory revertData) {
                 t.safeTransfer(utxo.dstAddress, utxo.value);
-                emit LockActivatedAdapterSkipped(
+                emit LockActivatedDepositSkipped(
                     utxo.dstAddress,
                     adapter,
                     utxo.value,
@@ -742,7 +742,7 @@ contract SmartAccountsRegistry is
         } else {
             IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
             if (utxo.defiAdapterAddress != address(0)) {
-                emit LockActivatedAdapterSkipped(
+                emit LockActivatedDepositSkipped(
                     utxo.dstAddress,
                     utxo.defiAdapterAddress,
                     utxo.value,

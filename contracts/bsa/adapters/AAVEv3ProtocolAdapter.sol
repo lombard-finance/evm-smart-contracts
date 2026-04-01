@@ -19,7 +19,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
     IAAVEPool public immutable pool;
     string public name;
-    ERC20 public immutable token;
+    address public immutable token;
 
     constructor(
         address aaveLendingPool_,
