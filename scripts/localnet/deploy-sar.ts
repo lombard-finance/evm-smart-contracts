@@ -137,7 +137,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
     // 5. Stake&Bake defi protocol mock
-    const defiAdapterMock = await deploy('BsaDepositAdapterMock', [addresses.consortium, 'DefiAdapterMock'], hre);
+    const defiAdapterMock = await deploy('BsaDepositAdapterMock', [addresses.nativeLBTC, 'DefiAdapterMock'], hre);
     addresses.defiAdapterMock = await defiAdapterMock.getAddress();
 
     // 6. BsaLib
