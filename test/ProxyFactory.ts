@@ -70,12 +70,14 @@ describe('ProxyFactory', () => {
     });
 
     it('grantRole()', async () => {
+      // prettier-ignore
       await expect(
         proxyFactory.connect(admin).grantRole(await proxyFactory.DEFAULT_ADMIN_ROLE(), await acc.getAddress())
       )
         .to.emit(proxyFactory, 'RoleGranted')
         .withArgs(await proxyFactory.DEFAULT_ADMIN_ROLE(), await acc.getAddress(), await admin.getAddress());
 
+      // prettier-ignore
       await expect(proxyFactory.connect(admin).grantRole(await proxyFactory.DEPLOYER_ROLE(), await acc.getAddress()))
         .to.emit(proxyFactory, 'RoleGranted')
         .withArgs(await proxyFactory.DEPLOYER_ROLE(), await acc.getAddress(), await admin.getAddress());

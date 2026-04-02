@@ -41,10 +41,9 @@ describe('Consortium', function () {
   it('checkProof :: should revert if not validator set is set', async function () {
     // Empty proof should bypass check if not properly handled
     // Message is not relevant for this test
-    await expect(lombard.checkProof(ethers.randomBytes(32), '0x')).to.be.revertedWithCustomError(
-      lombard,
-      'NoValidatorSet'
-    );
+    // prettier-ignore
+    await expect(lombard.checkProof(ethers.randomBytes(32), '0x'))
+      .to.be.revertedWithCustomError(lombard, 'NoValidatorSet');
   });
 
   it('setNextValidatorSet :: should revert if no initial validator set', async function () {
@@ -57,7 +56,9 @@ describe('Consortium', function () {
       2,
       1
     );
-    await expect(lombard.setNextValidatorSet(payload, proof)).to.be.revertedWithCustomError(lombard, 'NoValidatorSet');
+    // prettier-ignore
+    await expect(lombard.setNextValidatorSet(payload, proof))
+      .to.be.revertedWithCustomError(lombard, 'NoValidatorSet');
   });
 
   describe('With Initial ValidatorSet', function () {
@@ -91,6 +92,7 @@ describe('Consortium', function () {
         3,
         1
       );
+      // prettier-ignore
       await expect(lombard.setNextValidatorSet(data.payload, data.proof))
         .to.emit(lombard, 'ValidatorSetUpdated')
         .withArgs(11, [signer1.address, signer2.address], [1, 2], 3);
@@ -103,7 +105,9 @@ describe('Consortium', function () {
 
     it('should fail to set initial validator set again', async function () {
       const payload = getPayloadForAction([11, [signer1.publicKey], [1], 1, 1], NEW_VALSET);
-      await expect(lombard.setInitialValidatorSet(payload)).to.revertedWithCustomError(lombard, 'ValSetAlreadySet');
+      // prettier-ignore
+      await expect(lombard.setInitialValidatorSet(payload))
+        .to.revertedWithCustomError(lombard, 'ValSetAlreadySet');
     });
 
     it('should fail if epoch is not increasing', async function () {
@@ -116,10 +120,9 @@ describe('Consortium', function () {
         1,
         1
       );
-      await expect(lombard.setNextValidatorSet(data.payload, data.proof)).to.be.revertedWithCustomError(
-        lombard,
-        'InvalidEpoch'
-      );
+      // prettier-ignore
+      await expect(lombard.setNextValidatorSet(data.payload, data.proof))
+        .to.be.revertedWithCustomError(lombard, 'InvalidEpoch');
     });
 
     it('should fail if treshold is zero', async function () {
@@ -132,10 +135,9 @@ describe('Consortium', function () {
         0,
         1
       );
-      await expect(lombard.setNextValidatorSet(data.payload, data.proof)).to.be.revertedWithCustomError(
-        lombard,
-        'InvalidThreshold'
-      );
+      // prettier-ignore
+      await expect(lombard.setNextValidatorSet(data.payload, data.proof))
+        .to.be.revertedWithCustomError(lombard, 'InvalidThreshold');
     });
 
     it('should fail if treshold is over the sum of weights', async function () {
@@ -148,10 +150,9 @@ describe('Consortium', function () {
         3,
         1
       );
-      await expect(lombard.setNextValidatorSet(data.payload, data.proof)).to.be.revertedWithCustomError(
-        lombard,
-        'InvalidThreshold'
-      );
+      // prettier-ignore
+      await expect(lombard.setNextValidatorSet(data.payload, data.proof))
+        .to.be.revertedWithCustomError(lombard, 'InvalidThreshold');
     });
 
     it('should fail if zero weights are used', async function () {
@@ -164,10 +165,9 @@ describe('Consortium', function () {
         3,
         1
       );
-      await expect(lombard.setNextValidatorSet(data.payload, data.proof)).to.be.revertedWithCustomError(
-        lombard,
-        'ZeroWeight'
-      );
+      // prettier-ignore
+      await expect(lombard.setNextValidatorSet(data.payload, data.proof))
+        .to.be.revertedWithCustomError(lombard, 'ZeroWeight');
     });
 
     it('should fail if payload selector is different', async function () {
@@ -181,6 +181,7 @@ describe('Consortium', function () {
         1
       );
       data.payload = DEPOSIT_BRIDGE_ACTION + data.payload.slice(10); // 0x + 4 bytes
+      // prettier-ignore
       await expect(lombard.setNextValidatorSet(data.payload, data.proof))
         .to.be.revertedWithCustomError(lombard, 'UnexpectedAction')
         .withArgs(DEPOSIT_BRIDGE_ACTION);
@@ -244,10 +245,9 @@ describe('Consortium', function () {
           DEPOSIT_BRIDGE_ACTION
         );
 
-        await expect(lombard.checkProof(ethers.sha256(payload), data.proof)).to.be.revertedWithCustomError(
-          lombard,
-          'NotEnoughSignatures'
-        );
+        // prettier-ignore
+        await expect(lombard.checkProof(ethers.sha256(payload), data.proof))
+          .to.be.revertedWithCustomError(lombard, 'NotEnoughSignatures');
       });
     });
   });
@@ -275,14 +275,15 @@ describe('Consortium with real data', function () {
   });
 
   it('should set initial ValSet', async function () {
+    // prettier-ignore
     await expect(consortium.setInitialValidatorSet(initialValset))
       .to.emit(consortium, 'ValidatorSetUpdated')
       .withArgs(
         2,
         [
-          '0x677B78df56C189C18da25c331DC860257fE8f9e7',
-          '0x86eA4Ef33437B6e51441130094927d1A69044A7D',
-          '0x120Be8fc5738267821F2178B867c40181F374669'
+        '0x677B78df56C189C18da25c331DC860257fE8f9e7',
+        '0x86eA4Ef33437B6e51441130094927d1A69044A7D',
+        '0x120Be8fc5738267821F2178B867c40181F374669'
         ],
         [100n, 100n, 100n],
         240
@@ -317,15 +318,16 @@ describe('Consortium with real data', function () {
     }
 
     const proof = encode(['bytes[]'], [ethSigs]);
+    // prettier-ignore
     await expect(consortium.setNextValidatorSet(signedValset, proof))
       .to.emit(consortium, 'ValidatorSetUpdated')
       .withArgs(
         3,
         [
-          '0x8Ec19B6ee522D909E33eb0DaF41F5aA538a66b8D',
-          '0x677B78df56C189C18da25c331DC860257fE8f9e7',
-          '0x86eA4Ef33437B6e51441130094927d1A69044A7D',
-          '0x120Be8fc5738267821F2178B867c40181F374669'
+        '0x8Ec19B6ee522D909E33eb0DaF41F5aA538a66b8D',
+        '0x677B78df56C189C18da25c331DC860257fE8f9e7',
+        '0x86eA4Ef33437B6e51441130094927d1A69044A7D',
+        '0x120Be8fc5738267821F2178B867c40181F374669'
         ],
         [100n, 100n, 100n, 100n],
         320

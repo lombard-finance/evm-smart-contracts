@@ -227,7 +227,9 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('getDefiProtocol() - not set yet', async function () {
-      await expect(sar.getDefiProtocol(0)).to.be.revertedWithCustomError(sar, 'InvalidIndex');
+      // prettier-ignore
+      await expect(sar.getDefiProtocol(0))
+        .to.be.revertedWithCustomError(sar, 'InvalidIndex');
     });
 
     it('ledgerChainId()', async function () {
@@ -264,11 +266,19 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('addDefiProtocol() rejects when called by not an operator', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        const adapterAddress = ethers.Wallet.createRandom().address;
         // prettier-ignore
         await expect(sar.connect(signer1).addDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, await sar.OPERATOR_ROLE());
+      });
+
+      it('addDefiProtocol() rejects when already added', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().address;
+        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        // prettier-ignore
+        await expect(sar.connect(operator).addDefiProtocol(adapterAddress))
+          .to.be.revertedWithCustomError(sar, 'DefiProtocolAlreadyAdded');
       });
 
       it('addDefiProtocol() rejects when set to zero address', async function () {
@@ -279,15 +289,17 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('removeDefiProtocol() owner can', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        const adapterAddress = ethers.Wallet.createRandom().address;
         await sar.connect(operator).addDefiProtocol(adapterAddress);
 
         await sar.connect(owner).removeDefiProtocol(adapterAddress);
-        await expect(sar.getDefiProtocol(0)).to.be.revertedWithCustomError(sar, 'InvalidIndex');
+        // prettier-ignore
+        await expect(sar.getDefiProtocol(0))
+          .to.be.revertedWithCustomError(sar, 'InvalidIndex');
       });
 
       it('removeDefiProtocol() rejects when called by not an owner', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        const adapterAddress = ethers.Wallet.createRandom().address;
         await sar.connect(operator).addDefiProtocol(adapterAddress);
         // prettier-ignore
         await expect(sar.connect(signer1).removeDefiProtocol(adapterAddress))
@@ -296,47 +308,108 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('removeDefiProtocol() rejects when does not exist', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        const adapterAddress = ethers.Wallet.createRandom().address;
         // prettier-ignore
         await expect(sar.connect(owner).removeDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'DefiProtocolNotFound');
       });
+
+      it('removeDefiProtocol() rejects when set to zero address', async function () {
+        const adapterAddress = ethers.ZeroAddress;
+        // prettier-ignore
+        await expect(sar.connect(owner).removeDefiProtocol(adapterAddress)).to.be.revertedWithCustomError(sar, 'ZeroAddress');
+      });
     });
 
-    it('changeMailbox() updates mailbox()', async function () {
-      const newMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-        owner.address,
-        consortium.address,
-        0n,
-        0n
-      ]);
-      const newMailboxAddress = await newMailbox.getAddress();
+    describe('Mailbox', function () {
+      it('changeMailbox() owner can', async function () {
+        const newMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
+          owner.address,
+          consortium.address,
+          0n,
+          0n
+        ]);
+        const newMailboxAddress = await newMailbox.getAddress();
 
-      await sar.connect(owner).changeMailbox(newMailboxAddress);
-      expect(await sar.mailbox()).to.be.equal(newMailboxAddress);
+        await sar.connect(owner).changeMailbox(newMailboxAddress);
+        expect(await sar.mailbox()).to.be.equal(newMailboxAddress);
+      });
+
+      it('changeMailbox() rejects when called by not an owner', async function () {
+        const newMailboxAddress = ethers.Wallet.createRandom().address;
+        // prettier-ignore
+        await expect(sar.connect(signer1).changeMailbox(newMailboxAddress))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
+
+      it('changeMailbox() rejects when set to zero address', async function () {
+        // prettier-ignore
+        await expect(sar.connect(owner).changeMailbox(ethers.ZeroAddress))
+          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
+      });
+
+      it('changeSarConfig() owner can', async function () {
+        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+          'SarConfig',
+          [owner.address, 0n, consortium.address, operator.address],
+          true,
+          { BsaAssets: bsaAssetLibAddress }
+        );
+        const newSarConfigAddress = await newSarConfig.getAddress();
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+
+        await sar.connect(owner).changeSarConfig(newSarConfigAddress);
+        expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
+      });
+
+      it('changeSarConfig() rejects when called by not an owner', async function () {
+        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+          'SarConfig',
+          [owner.address, 0n, consortium.address, operator.address],
+          true,
+          { BsaAssets: bsaAssetLibAddress }
+        );
+        const newSarConfigAddress = await newSarConfig.getAddress();
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+        // prettier-ignore
+        await expect(sar.connect(signer1).changeSarConfig(newSarConfigAddress))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
+
+      it('changeSarConfig() rejects when set to zero address', async function () {
+        // prettier-ignore
+        await expect(sar.connect(owner).changeSarConfig(ethers.ZeroAddress))
+          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
+      });
     });
 
-    it('changeLedgerChainId() updates ledgerChainId()', async function () {
-      const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('test-ledger-chain'));
+    describe('Ledger chain id', function () {
+      it('changeLedgerChainId() owner can', async function () {
+        const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('test-ledger-chain'));
 
-      await sar.connect(owner).changeLedgerChainId(newLedgerChainId);
-      expect(await sar.ledgerChainId()).to.be.equal(newLedgerChainId);
-    });
+        await sar.connect(owner).changeLedgerChainId(newLedgerChainId);
+        expect(await sar.ledgerChainId()).to.be.equal(newLedgerChainId);
+      });
 
-    it('changeSarConfig() updates sarConfig()', async function () {
-      const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-      const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-      const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-        'SarConfig',
-        [owner.address, 0n, consortium.address, operator.address],
-        true,
-        { BsaAssets: bsaAssetLibAddress }
-      );
-      const newSarConfigAddress = await newSarConfig.getAddress();
-      await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+      it('changeLedgerChainId() rejects when called by not an owner', async function () {
+        const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('other-ledger-chain'));
+        // prettier-ignore
+        await expect(sar.connect(signer1).changeLedgerChainId(newLedgerChainId))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
 
-      await sar.connect(owner).changeSarConfig(newSarConfigAddress);
-      expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
+      it('changeLedgerChainId() rejects when set to zero value', async function () {
+        // prettier-ignore
+        await expect(sar.connect(owner).changeLedgerChainId(ethers.ZeroHash))
+          .to.be.revertedWithCustomError(sar, 'ZeroValue');
+      });
     });
   });
 
@@ -382,6 +455,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('deliverAndHandle() rejects LockConfirmed ahead of LockPending', async function () {
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
@@ -401,7 +475,10 @@ describe('SmartAccountsRegistry', function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
       const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-      await expect(txDP).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
+      // prettier-ignore
+      await expect(txDP)
+        .to.emit(sar, 'LockPending')
+        .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
       await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
@@ -450,6 +527,7 @@ describe('SmartAccountsRegistry', function () {
       );
       const { proof: proof1Sig } = await signPayload([notary1, notary2], [true, true], payload1Sig);
       const tx = await mailbox.connect(signer1).deliverAndHandle(payload1Sig, proof1Sig);
+      // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(anyValue, signer1.address, '', BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR);
@@ -457,6 +535,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('deliverAndHandle() rejects repeated LockPending', async function () {
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
@@ -467,7 +546,10 @@ describe('SmartAccountsRegistry', function () {
       const balanceBefore = await sar.currentBalance(recipient);
 
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
-      await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(nativeLbtc, 'Transfer')
+        .withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
@@ -493,9 +575,9 @@ describe('SmartAccountsRegistry', function () {
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
-    it('deliverAndHandle() LockConfirmed unknown defi adapter', async function () {
+    it('deliverAndHandle() LockConfirmed to unsupported defi address', async function () {
       await snapshot.restore();
-      const adapterAddress = '0x0000000000000000000000000000000000000123';
+      const adapterAddress = ethers.Wallet.createRandom().address;
       const {
         payloadDP: payloadDPAdapter,
         proofDP: proofDPAdapter,
@@ -514,16 +596,19 @@ describe('SmartAccountsRegistry', function () {
         adapterAddress
       );
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
-      const balanceBefore = await nativeLbtc.balanceOf(recipient);
-      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
-      expect(await nativeLbtc.balanceOf(recipient)).to.be.equal(balanceBefore + BigInt(amount));
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockActivatedDepositSkipped')
+        .withArgs(recipient.address, adapterAddress, amount, '0x01');
+      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
     });
 
     it('deliverAndHandle() LockConfirmed with defiProtocol adapter mints to SAR and deposits via adapter', async function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(owner).addDefiProtocol(mockAdapter);
+      await sar.connect(operator).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount = randomBigInt(6);
       const {
@@ -545,11 +630,19 @@ describe('SmartAccountsRegistry', function () {
       );
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
 
+      //Defi adapter address is stored
+      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
+      expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
+
       const adapterBalanceBefore = await nativeLbtc.balanceOf(mockAdapter);
       const recipientNativeBalanceBefore = await nativeLbtc.balanceOf(recipient);
       const recipientLockedBalanceBefore = await sar.currentBalance(recipient);
       const totalSupplyBefore = await nativeLbtc.totalSupply();
-      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockActivatedDeposited')
+        .withArgs(recipient.address, adapterAddress, amount, anyValue);
 
       expect((await nativeLbtc.balanceOf(mockAdapter)) - adapterBalanceBefore).to.be.eq(amount);
       expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(recipientNativeBalanceBefore);
@@ -563,6 +656,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
       const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
@@ -589,6 +683,7 @@ describe('SmartAccountsRegistry', function () {
       await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
       await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
       const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
@@ -621,8 +716,12 @@ describe('SmartAccountsRegistry', function () {
 
       it('reject() recipient can reject before LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'LockRejected').withArgs(recipient.address, txId, 0);
+        // prettier-ignore
+        await expect(rTx)
+          .to.emit(sar, 'LockRejected')
+          .withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await sar.isUTXORejected(recipient, txId, vout)).to.be.true;
       });
 
       it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
@@ -639,15 +738,18 @@ describe('SmartAccountsRegistry', function () {
         );
 
         const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        // prettier-ignore
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+
       });
 
       it('deliverAndHandle() rejects LockCompleted', async function () {
         const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageHandleError')
           .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
@@ -674,6 +776,7 @@ describe('SmartAccountsRegistry', function () {
         await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
         await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
         const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageHandleError')
           .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
@@ -710,7 +813,10 @@ describe('SmartAccountsRegistry', function () {
 
       it('reject() by recipient after LockPending delivered', async function () {
         const rTx = await sar.connect(recipient).reject([{ txId, vout: 0 }]);
-        await expect(rTx).to.emit(sar, 'LockRejected').withArgs(recipient.address, txId, 0);
+        // prettier-ignore
+        await expect(rTx)
+          .to.emit(sar, 'LockRejected')
+          .withArgs(recipient.address, txId, 0);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
@@ -732,6 +838,7 @@ describe('SmartAccountsRegistry', function () {
         const txDC = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         await expect(txDC).not.to.emit(nativeLbtc, 'Transfer');
         await expect(txDC).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+        // prettier-ignore
         await expect(txDC)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -765,6 +872,7 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
         const txDP1 = await mailbox.connect(signer1).deliverAndHandle(payloadDP1, proofDP1);
+        // prettier-ignore
         await expect(txDP1)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload1);
@@ -774,6 +882,7 @@ describe('SmartAccountsRegistry', function () {
 
       it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
         const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageHandleError')
           .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
@@ -805,10 +914,9 @@ describe('SmartAccountsRegistry', function () {
         await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
-        await expect(sar.connect(recipient).reject([{ txId, vout: 0 }])).to.be.revertedWithCustomError(
-          sar,
-          'UTXOAlreadyUsed'
-        );
+        // prettier-ignore
+        await expect(sar.connect(recipient).reject([{ txId, vout: 0 }]))
+          .to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
       });
     });
 
@@ -826,7 +934,10 @@ describe('SmartAccountsRegistry', function () {
 
         let tx = await sar.connect(recipient).reject(utxos);
         for (const utxo of utxos) {
-          await expect(tx).to.emit(sar, 'LockRejected').withArgs(recipient.address, utxo.txId, utxo.vout);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'LockRejected')
+            .withArgs(recipient.address, utxo.txId, utxo.vout);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.equal(0);
         }
 
@@ -858,6 +969,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
           await expect(tx).not.to.emit(nativeLbtc, 'Transfer');
           await expect(tx).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMsg);
@@ -873,7 +985,9 @@ describe('SmartAccountsRegistry', function () {
           { txId, vout: 0 }
         ];
 
-        await expect(sar.connect(recipient).reject(utxos)).to.be.revertedWithCustomError(sar, 'UTXORejected');
+        // prettier-ignore
+        await expect(sar.connect(recipient).reject(utxos))
+          .to.be.revertedWithCustomError(sar, 'UTXORejected');
       });
 
       //TODO: is ok?
@@ -907,7 +1021,10 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
         const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-        await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'LockPending')
+          .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
@@ -919,7 +1036,10 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
         const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
-        await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
       });
@@ -941,6 +1061,7 @@ describe('SmartAccountsRegistry', function () {
         );
 
         const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        // prettier-ignore
         await expect(txDP)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -978,10 +1099,9 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(signer1).rebalance(recipient, 100);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.eq(3n);
 
-        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
-          sar,
-          'UTXOAlreadyUsed'
-        );
+        // prettier-ignore
+        await expect(sar.connect(recipient).reject([{ txId, vout }]))
+          .to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
       });
     });
   });
@@ -1112,12 +1232,16 @@ describe('SmartAccountsRegistry', function () {
 
         const rebalancedUtxos = arg.rebalancedUtxos();
         for (const utxo of rebalancedUtxos) {
-          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'SpentOnRebalance')
+            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
@@ -1134,17 +1258,23 @@ describe('SmartAccountsRegistry', function () {
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(signer1).rebalance(recipient, 1))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(recipient, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(signer1, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1153,7 +1283,10 @@ describe('SmartAccountsRegistry', function () {
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
         const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
       }
@@ -1275,12 +1408,16 @@ describe('SmartAccountsRegistry', function () {
 
         const rebalancedUtxos = arg.rebalancedUtxos();
         for (const utxo of rebalancedUtxos) {
-          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'SpentOnRebalance')
+            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const gmpMessage of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMessage);
@@ -1297,17 +1434,23 @@ describe('SmartAccountsRegistry', function () {
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(signer1).rebalance(recipient, 1))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(recipient, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(signer1, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1316,7 +1459,10 @@ describe('SmartAccountsRegistry', function () {
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
         const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
       }
@@ -1453,12 +1599,16 @@ describe('SmartAccountsRegistry', function () {
 
         const rebalancedUtxos = arg.rebalancedUtxos();
         for (const utxo of rebalancedUtxos) {
-          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'SpentOnRebalance')
+            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
@@ -1475,17 +1625,23 @@ describe('SmartAccountsRegistry', function () {
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(signer1).rebalance(recipient, 1))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(recipient, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(signer1, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1494,7 +1650,10 @@ describe('SmartAccountsRegistry', function () {
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
         const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
       }
@@ -1632,12 +1791,16 @@ describe('SmartAccountsRegistry', function () {
 
         const rebalancedUtxos = arg.rebalancedUtxos();
         for (const utxo of rebalancedUtxos) {
-          await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'SpentOnRebalance')
+            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
           expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
         }
 
         const expectedGmpMessages = arg.gmpMsgs();
         for (const regex of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
@@ -1654,17 +1817,23 @@ describe('SmartAccountsRegistry', function () {
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
 
-        await expect(sar.connect(signer1).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(signer1).rebalance(recipient, 1))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
     it('rebalance() reverts when there is no debt', async () => {
-      await expect(sar.connect(signer1).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(recipient, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() reverts when account has not utxos', async () => {
       await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      await expect(sar.connect(signer1).rebalance(signer1, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+      // prettier-ignore
+      await expect(sar.connect(signer1).rebalance(signer1, 100))
+        .to.be.revertedWithCustomError(sar, 'NoImbalance');
     });
 
     it('rebalance() utxos one by one', async () => {
@@ -1673,7 +1842,10 @@ describe('SmartAccountsRegistry', function () {
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
 
         const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
       }
@@ -1745,7 +1917,9 @@ describe('SmartAccountsRegistry', function () {
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(sender).rebalance(recipient, 100))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1766,7 +1940,11 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         const tx = await sar.connect(sender).rebalance(recipient, 100);
 
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId2, vout2, amount2);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(recipient, txId2, vout2, amount2);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -1828,7 +2006,9 @@ describe('SmartAccountsRegistry', function () {
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(sender).rebalance(recipient, 100))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1849,7 +2029,11 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         const tx = await sar.connect(sender).rebalance(recipient, 100);
 
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(recipient, txId1, vout1, amount1);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -1943,7 +2127,9 @@ describe('SmartAccountsRegistry', function () {
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(sender).rebalance(recipient, 100))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -1964,7 +2150,11 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         const tx = await sar.connect(sender).rebalance(recipient, 100);
 
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId4, vout4, amount4);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(recipient, txId4, vout4, amount4);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -2064,7 +2254,9 @@ describe('SmartAccountsRegistry', function () {
 
       it(`reject if rebalancing is not required`, async function () {
         const sender = signer1;
-        await expect(sar.connect(sender).rebalance(recipient, 100)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        // prettier-ignore
+        await expect(sar.connect(sender).rebalance(recipient, 100))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it(`mark 1 UTXO as spent by rebalancing`, async function () {
@@ -2085,7 +2277,11 @@ describe('SmartAccountsRegistry', function () {
         const sender = signer1;
         const tx = await sar.connect(sender).rebalance(recipient, 100);
 
-        await expect(tx).to.emit(sar, 'SpentOnRebalance').withArgs(recipient, txId1, vout1, amount1);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(recipient, txId1, vout1, amount1);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -2178,7 +2374,11 @@ describe('SmartAccountsRegistry', function () {
         // @ts-ignore
         gas.push(receipt?.gasUsed);
 
-        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'Unlocked')
+          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -2214,7 +2414,11 @@ describe('SmartAccountsRegistry', function () {
         // @ts-ignore
         gas.push(receipt?.gasUsed);
 
-        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'Unlocked')
+          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
@@ -2282,6 +2486,7 @@ describe('SmartAccountsRegistry', function () {
         console.log('Tx Gas', receipt?.gasUsed);
 
         for (const regex of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
@@ -2341,6 +2546,7 @@ describe('SmartAccountsRegistry', function () {
         console.log('Tx Gas', receipt?.gasUsed);
 
         for (const regex of expectedGmpMessages) {
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));

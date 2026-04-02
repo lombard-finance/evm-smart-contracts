@@ -64,6 +64,7 @@ describe('MorphoProtocolAdapter', function () {
 
   it('constructor reverts when morpho is zero address', async function () {
     const MorphoProtocolAdapterFactory = await ethers.getContractFactory('MorphoProtocolAdapter');
+    // prettier-ignore
     await expect(
       MorphoProtocolAdapterFactory.deploy(ethers.ZeroAddress, 'bad', {
         loanToken: ethers.Wallet.createRandom().address,
@@ -72,12 +73,14 @@ describe('MorphoProtocolAdapter', function () {
         irm: ethers.Wallet.createRandom().address,
         lltv: 1n
       })
-    ).to.be.revertedWithCustomError(MorphoProtocolAdapterFactory, 'ZeroAddress');
+    )
+      .to.be.revertedWithCustomError(MorphoProtocolAdapterFactory, 'ZeroAddress');
   });
 
   it('constructor reverts when collateral token is zero', async function () {
     const morphoAddr = await (await deployContract('MockMorphoForAdapter', [], false)).getAddress();
     const MorphoProtocolAdapterFactory = await ethers.getContractFactory('MorphoProtocolAdapter');
+    // prettier-ignore
     await expect(
       MorphoProtocolAdapterFactory.deploy(morphoAddr, 'bad', {
         loanToken: ethers.Wallet.createRandom().address,
@@ -86,7 +89,8 @@ describe('MorphoProtocolAdapter', function () {
         irm: ethers.Wallet.createRandom().address,
         lltv: 1n
       })
-    ).to.be.revertedWithCustomError(MorphoProtocolAdapterFactory, 'ZeroCollateralToken');
+    )
+      .to.be.revertedWithCustomError(MorphoProtocolAdapterFactory, 'ZeroCollateralToken');
   });
 
   it('deposit pulls collateral from caller and credits onBehalf in Morpho', async function () {

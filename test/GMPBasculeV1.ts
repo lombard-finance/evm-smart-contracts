@@ -165,6 +165,7 @@ describe('GMPBasculeV1', function () {
 
       it('setMaxMints: default admin can', async function () {
         const newValue = randomBigInt(2);
+        // prettier-ignore
         await expect(bascule.connect(owner).setMaxMints(newValue))
           .to.emit(bascule, 'MaxMintsUpdated')
           .withArgs(newValue);
@@ -174,10 +175,9 @@ describe('GMPBasculeV1', function () {
 
       it('setMaxMints: reverts when called by unauthorized account', async function () {
         const newValue = randomBigInt(2);
-        await expect(bascule.connect(signer1).setMaxMints(newValue)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).setMaxMints(newValue))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -188,6 +188,7 @@ describe('GMPBasculeV1', function () {
 
       it('setTrustedSigner: default admin can', async function () {
         const newValue = ethers.Wallet.createRandom().address;
+        // prettier-ignore
         await expect(bascule.connect(owner).setTrustedSigner(newValue))
           .to.emit(bascule, 'TrustedSignerUpdated')
           .withArgs(newValue);
@@ -197,10 +198,9 @@ describe('GMPBasculeV1', function () {
 
       it('setTrustedSigner: reverts when called by unauthorized account', async function () {
         const newValue = ethers.Wallet.createRandom().address;
-        await expect(bascule.connect(signer1).setTrustedSigner(newValue)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).setTrustedSigner(newValue))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -213,6 +213,7 @@ describe('GMPBasculeV1', function () {
       it('updateValidateThreshold: guardian can increase threshold only once', async function () {
         const oldValue = await bascule.validateThreshold();
         const newValue = oldValue + randomBigInt(8);
+        // prettier-ignore
         await expect(bascule.connect(validationGuardian).updateValidateThreshold(newValue))
           .to.emit(bascule, 'UpdateValidateThreshold')
           .withArgs(oldValue, newValue);
@@ -223,6 +224,7 @@ describe('GMPBasculeV1', function () {
       it('updateValidateThreshold: guarian can decrease', async function () {
         const oldValue = await bascule.validateThreshold();
         const newValue = oldValue - randomBigInt(5);
+        // prettier-ignore
         await expect(bascule.connect(validationGuardian).updateValidateThreshold(newValue))
           .to.emit(bascule, 'UpdateValidateThreshold')
           .withArgs(oldValue, newValue);
@@ -232,26 +234,23 @@ describe('GMPBasculeV1', function () {
 
       it('updateValidateThreshold: reverts when default admin increases', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(owner).updateValidateThreshold(oldValue + 1n)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(owner).updateValidateThreshold(oldValue + 1n))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
 
       it('updateValidateThreshold: reverts when called by unauthorized account', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue - 1n)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue - 1n))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
 
       it('updateValidateThreshold: reverts when threshold is the same', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(validationGuardian).updateValidateThreshold(oldValue)).to.revertedWithCustomError(
-          bascule,
-          'SameValidationThreshold'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(validationGuardian).updateValidateThreshold(oldValue))
+          .to.revertedWithCustomError(bascule, 'SameValidationThreshold');
       });
     });
   });
@@ -274,18 +273,22 @@ describe('GMPBasculeV1', function () {
     });
 
     it('pause: reverts when called by not a pauser', async function () {
-      await expect(bascule.connect(signer1).pause()).to.revertedWithCustomError(
-        bascule,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(signer1).pause())
+        .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
     });
 
     it('pause: pauser can set on pause', async function () {
-      await expect(bascule.connect(pauser).pause()).to.emit(bascule, 'Paused').withArgs(pauser.address);
+      // prettier-ignore
+      await expect(bascule.connect(pauser).pause())
+        .to.emit(bascule, 'Paused')
+        .withArgs(pauser.address);
     });
 
     it('pause: reverts when already paused', async function () {
-      await expect(bascule.connect(pauser).pause()).to.revertedWithCustomError(bascule, 'EnforcedPause');
+      // prettier-ignore
+      await expect(bascule.connect(pauser).pause())
+        .to.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('reportMints: reverts when paused', async function () {
@@ -297,9 +300,11 @@ describe('GMPBasculeV1', function () {
         amount
       };
 
+      // prettier-ignore
       await expect(
         bascule.connect(signer1).reportMints(reportId, [mint], [randomBytes(64)])
-      ).to.revertedWithCustomError(bascule, 'EnforcedPause');
+      )
+        .to.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('validateMint: reverts when paused', async function () {
@@ -310,25 +315,28 @@ describe('GMPBasculeV1', function () {
         amount
       };
 
-      await expect(bascule.connect(mintValidator).validateMint(mint)).to.be.revertedWithCustomError(
-        bascule,
-        'EnforcedPause'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(mintValidator).validateMint(mint))
+        .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('unpause: reverts when called by not a owner', async function () {
-      await expect(bascule.connect(signer1).unpause()).to.revertedWithCustomError(
-        bascule,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(signer1).unpause())
+        .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
     });
 
     it('unpause: owner can unpause', async function () {
-      await expect(bascule.connect(owner).unpause()).to.emit(bascule, 'Unpaused').withArgs(owner.address);
+      // prettier-ignore
+      await expect(bascule.connect(owner).unpause())
+        .to.emit(bascule, 'Unpaused')
+        .withArgs(owner.address);
     });
 
     it('unpause: reverts contract is not paused', async function () {
-      await expect(bascule.connect(owner).unpause()).to.revertedWithCustomError(bascule, 'ExpectedPause');
+      // prettier-ignore
+      await expect(bascule.connect(owner).unpause())
+        .to.revertedWithCustomError(bascule, 'ExpectedPause');
     });
   });
 
@@ -356,6 +364,7 @@ describe('GMPBasculeV1', function () {
         expect((await bascule.mintHistory(mintID))[1]).to.be.eq(0);
 
         const reportId = randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]))
           .to.emit(bascule, 'MintsReported')
           .withArgs(reportId, 1);
@@ -364,6 +373,7 @@ describe('GMPBasculeV1', function () {
       });
 
       it('Validate mint', async function () {
+        // prettier-ignore
         await expect(bascule.connect(mintValidator).validateMint(mint))
           .to.emit(bascule, 'MintValidated')
           .withArgs(mintID, amount);
@@ -373,6 +383,7 @@ describe('GMPBasculeV1', function () {
 
       it('Repeat reporting mint', async function () {
         const reportId = randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]))
           .to.emit(bascule, 'MintsReported')
           .withArgs(reportId, 1)
@@ -383,6 +394,7 @@ describe('GMPBasculeV1', function () {
       });
 
       it('Repeat mint validation', async function () {
+        // prettier-ignore
         await expect(bascule.connect(mintValidator).validateMint(mint))
           .to.be.revertedWithCustomError(bascule, 'AlreadyMinted')
           .withArgs(mintID, amount);
@@ -437,6 +449,7 @@ describe('GMPBasculeV1', function () {
         }
         const reportId = randomBytes(32);
 
+        // prettier-ignore
         await expect(bascule.connect(mintReporter).reportMints(reportId, mints, proofs))
           .to.emit(bascule, 'MintsReported')
           .withArgs(reportId, defaultMaxMints);
@@ -454,6 +467,7 @@ describe('GMPBasculeV1', function () {
         const mintID = calcMintID(mint);
         const proof = rawSign(signer1, mintID);
 
+        // prettier-ignore
         await expect(bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]))
           .to.revertedWithCustomError(bascule, 'BadProof')
           .withArgs(0, mintID, proof);
@@ -470,6 +484,7 @@ describe('GMPBasculeV1', function () {
         const mintID = calcMintID(mint);
         const proof = randomBytes(65);
 
+        // prettier-ignore
         await expect(bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]))
           .to.revertedWithCustomError(bascule, 'BadProof')
           .withArgs(0, mintID, proof);
@@ -480,10 +495,9 @@ describe('GMPBasculeV1', function () {
 
         const reportId = randomBytes(32);
 
-        await expect(bascule.connect(mintReporter).reportMints(reportId, mints, proofs)).to.revertedWithCustomError(
-          bascule,
-          'BadMintReport'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(mintReporter).reportMints(reportId, mints, proofs))
+          .to.revertedWithCustomError(bascule, 'BadMintReport');
       });
 
       it('reportMints: reverts the numbers of mints and proofs do not match', async function () {
@@ -492,20 +506,18 @@ describe('GMPBasculeV1', function () {
         proofs.pop();
         const reportId = randomBytes(32);
 
-        await expect(bascule.connect(mintReporter).reportMints(reportId, mints, proofs)).to.revertedWithCustomError(
-          bascule,
-          'BadMintProofsSize'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(mintReporter).reportMints(reportId, mints, proofs))
+          .to.revertedWithCustomError(bascule, 'BadMintProofsSize');
       });
 
       it('reportMints: reverts when called by unauthorized account', async function () {
         const reportId = randomBytes(32);
         const { mints, proofs } = generateReport(trustedSigner, 1n);
 
-        await expect(bascule.connect(signer1).reportMints(reportId, mints, proofs)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).reportMints(reportId, mints, proofs))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -520,6 +532,7 @@ describe('GMPBasculeV1', function () {
         };
         const mintID = calcMintID(mint);
 
+        // prettier-ignore
         await expect(bascule.connect(mintValidator).validateMint(mint))
           .to.be.revertedWithCustomError(bascule, 'MintFailedValidation')
           .withArgs(mintID, amount);
@@ -537,10 +550,12 @@ describe('GMPBasculeV1', function () {
         };
         const mintID = calcMintID(mint);
 
+        // prettier-ignore
         await expect(bascule.connect(mintValidator).validateMint(mint))
           .to.emit(bascule, 'MintNotValidated')
           .withArgs(mintID, amount);
 
+        // prettier-ignore
         await expect(bascule.connect(mintValidator).validateMint(mint))
           .to.be.revertedWithCustomError(bascule, 'AlreadyMinted')
           .withArgs(mintID, amount);
@@ -560,10 +575,9 @@ describe('GMPBasculeV1', function () {
 
         await bascule.connect(mintReporter).reportMints(reportId, [mint], [proof]);
 
-        await expect(bascule.connect(signer1).validateMint(mint)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).validateMint(mint))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
   });

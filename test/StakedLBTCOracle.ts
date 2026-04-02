@@ -134,6 +134,7 @@ describe('StakedLBTCOracle', function () {
 
     it('changeConsortium() only owner can', async function () {
       const newValue = ethers.Wallet.createRandom().address;
+      // prettier-ignore
       await expect(oracle.connect(owner).changeConsortium(newValue))
         .to.emit(oracle, 'Oracle_ConsortiumChanged')
         .withArgs(consortium.address, newValue);
@@ -142,6 +143,7 @@ describe('StakedLBTCOracle', function () {
 
     it('changeConsortium() reverts when called by not an owner', async function () {
       const newValue = ethers.Wallet.createRandom().address;
+      // prettier-ignore
       await expect(oracle.connect(signer1).changeConsortium(newValue))
         .to.be.revertedWithCustomError(oracle, 'OwnableUnauthorizedAccount')
         .withArgs(signer1.address);
@@ -149,14 +151,14 @@ describe('StakedLBTCOracle', function () {
 
     it('changeConsortium() reverts when zero address', async function () {
       const newValue = ethers.ZeroAddress;
-      await expect(oracle.connect(owner).changeConsortium(newValue)).to.be.revertedWithCustomError(
-        oracle,
-        'ZeroAddress'
-      );
+      // prettier-ignore
+      await expect(oracle.connect(owner).changeConsortium(newValue))
+        .to.be.revertedWithCustomError(oracle, 'ZeroAddress');
     });
 
     it('changeMaxAheadInterval() only owner can', async function () {
       const newValue = randomBigInt(8);
+      // prettier-ignore
       await expect(oracle.connect(owner).changeMaxAheadInterval(newValue))
         .to.emit(oracle, 'Oracle_MaxAheadIntervalChanged')
         .withArgs(defaultMaxAheadInterval, newValue);
@@ -165,6 +167,7 @@ describe('StakedLBTCOracle', function () {
 
     it('changeMaxAheadInterval() reverts when called by not an owner', async function () {
       const newValue = randomBigInt(8);
+      // prettier-ignore
       await expect(oracle.connect(signer1).changeMaxAheadInterval(newValue))
         .to.be.revertedWithCustomError(oracle, 'OwnableUnauthorizedAccount')
         .withArgs(signer1.address);
@@ -177,6 +180,7 @@ describe('StakedLBTCOracle', function () {
 
     it('updateRatioThreshold() only owner can', async function () {
       const newValue = randomBigInt(8);
+      // prettier-ignore
       await expect(oracle.connect(owner).updateRatioThreshold(newValue))
         .to.emit(oracle, 'RatioThresholdUpdated')
         .withArgs(100000n, newValue);
@@ -185,6 +189,7 @@ describe('StakedLBTCOracle', function () {
 
     it('updateRatioThreshold() reverts when called by not an owner', async function () {
       const newValue = randomBigInt(8);
+      // prettier-ignore
       await expect(oracle.connect(signer1).updateRatioThreshold(newValue))
         .to.be.revertedWithCustomError(oracle, 'OwnableUnauthorizedAccount')
         .withArgs(signer1.address);
@@ -192,16 +197,20 @@ describe('StakedLBTCOracle', function () {
 
     it('updateRatioThreshold() reverts when new value = 0', async function () {
       const newValue = 0n;
-      await expect(oracle.connect(owner).updateRatioThreshold(newValue)).to.be.revertedWith(
-        'new ratio threshold out of range'
-      );
+      // prettier-ignore
+      await expect(oracle.connect(owner).updateRatioThreshold(newValue))
+        .to.be.revertedWith(
+          'new ratio threshold out of range'
+        );
     });
 
     it('updateRatioThreshold() reverts when new value > MAX', async function () {
       const newValue = 100_000000;
-      await expect(oracle.connect(owner).updateRatioThreshold(newValue)).to.be.revertedWith(
-        'new ratio threshold out of range'
-      );
+      // prettier-ignore
+      await expect(oracle.connect(owner).updateRatioThreshold(newValue))
+        .to.be.revertedWith(
+          'new ratio threshold out of range'
+        );
     });
   });
 
@@ -220,6 +229,7 @@ describe('StakedLBTCOracle', function () {
       const newRatioSwitchTime = (await time.latest()) + 600;
       const payload = getPayloadForAction([stLbtcDenomHash, newRatio, newRatioSwitchTime], RATIO_UPDATE);
       const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+      // prettier-ignore
       await expect(oracle.connect(signer1).publishNewRatio(payload, proof))
         .to.emit(oracle, 'Oracle_RatioChanged')
         .withArgs(ratioBefore, newRatio, newRatioSwitchTime);
@@ -243,6 +253,7 @@ describe('StakedLBTCOracle', function () {
       newRatioSwitchTime++;
       payload = getPayloadForAction([stLbtcDenomHash, newRatio, newRatioSwitchTime], RATIO_UPDATE);
       let { proof } = await signPayload([notary1, notary2], [true, true], payload);
+      // prettier-ignore
       await expect(oracle.connect(signer1).publishNewRatio(payload, proof))
         .to.emit(oracle, 'Oracle_RatioChanged')
         .withArgs(ratioBefore, newRatio, newRatioSwitchTime);
@@ -265,6 +276,7 @@ describe('StakedLBTCOracle', function () {
         const newRatioSwitchTime = (await time.latest()) + 600;
         const payload = getPayloadForAction([stLbtcDenomHash, newRatio, newRatioSwitchTime], RATIO_UPDATE);
         const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+        // prettier-ignore
         await expect(oracle.connect(signer1).publishNewRatio(payload, proof))
           .to.emit(oracle, 'Oracle_RatioChanged')
           .withArgs(ratioBefore, newRatio, newRatioSwitchTime);
@@ -286,6 +298,7 @@ describe('StakedLBTCOracle', function () {
       const newRatioSwitchTime = (await time.latest()) + 600;
       const payload = getPayloadForAction([stLbtcDenomHash, newRatio, newRatioSwitchTime], RATIO_UPDATE);
       const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+      // prettier-ignore
       await expect(oracle.connect(signer1).publishNewRatio(payload, proof))
         .to.emit(oracle, 'Oracle_RatioChanged')
         .withArgs(ratioBefore, newRatio, newRatioSwitchTime);
@@ -306,6 +319,7 @@ describe('StakedLBTCOracle', function () {
       const newRatioSwitchTime = (await time.latest()) - 600;
       const payload = getPayloadForAction([stLbtcDenomHash, newRatio, newRatioSwitchTime], RATIO_UPDATE);
       const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+      // prettier-ignore
       await expect(oracle.connect(signer1).publishNewRatio(payload, proof))
         .to.emit(oracle, 'Oracle_RatioChanged')
         .withArgs(ratioBefore, newRatio, newRatioSwitchTime);

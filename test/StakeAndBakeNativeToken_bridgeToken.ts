@@ -101,6 +101,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
       false
     );
     erc4626Depositor.address = await erc4626Depositor.getAddress();
+    // prettier-ignore
     await expect(stakeAndBakeForNativeToken.connect(owner).setDepositor(erc4626Depositor.address))
       .to.emit(stakeAndBakeForNativeToken, 'DepositorSet')
       .withArgs(erc4626Depositor.address);
@@ -186,6 +187,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
           amount: stakeAmount
         });
 
+        // prettier-ignore
         await expect(tx)
           .to.emit(vault, 'Transfer')
           .withArgs(ethers.ZeroAddress, signer1.address, expectedMinVaultTokenAmount);
@@ -275,6 +277,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
 
         await bridgeToken.connect(signer2).approve(stakeAndBakeForNativeToken.address, approveAmount);
 
+        // prettier-ignore
         await expect(
           stakeAndBakeForNativeToken.connect(owner).stakeAndBake({
             permitPayload: '0x00',
@@ -284,7 +287,8 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
             amount: stakeAmount
           })
           // @ts-ignore
-        ).to.be.revertedWithCustomError(...arg.customError());
+        )
+          .to.be.revertedWithCustomError(...arg.customError());
       });
     });
 
@@ -319,6 +323,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
       stakeAndBakeData[0].proof = stakeAndBakeData[1].proof;
       const tx = await stakeAndBakeForNativeToken.connect(owner).batchStakeAndBake(stakeAndBakeData);
 
+      // prettier-ignore
       expect(await tx)
         .to.emit(stakeAndBakeForNativeToken, 'BatchStakeAndBakeReverted')
         .withArgs(0, anyValue, anyValue);
@@ -344,6 +349,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
 
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
+      // prettier-ignore
       await expect(
         stakeAndBakeForNativeToken.connect(signer2).stakeAndBake({
           permitPayload: '0x00',
@@ -352,7 +358,8 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      ).to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
+      )
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
     });
 
     it('stakeAndBake: rejects when depositor is not set', async function () {
@@ -395,6 +402,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
 
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
+      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBake({
           permitPayload: '0x00',
@@ -403,8 +411,10 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      ).to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
+      )
+        .to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
 
+      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).batchStakeAndBake([
           {
@@ -415,7 +425,8 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
             amount: stakeAmount
           }
         ])
-      ).to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
+      )
+        .to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
     });
 
     it('batchStakeAndBake: rejects when called by not a claimer', async function () {
@@ -430,6 +441,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
 
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
+      // prettier-ignore
       await expect(
         stakeAndBakeForNativeToken.connect(signer2).batchStakeAndBake([
           {
@@ -440,7 +452,8 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
             amount: stakeAmount
           }
         ])
-      ).to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
+      )
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
     });
 
     it('stakeAndBakeInternal: rejects when called by not the contract itself', async function () {
@@ -452,6 +465,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
 
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
+      // prettier-ignore
       await expect(
         stakeAndBakeForNativeToken.connect(owner).stakeAndBakeInternal({
           permitPayload: '0x00',

@@ -39,16 +39,16 @@ describe('PoR', function () {
       const key = ethers.randomBytes(65);
       await por.connect(owner).addRootPubkey(key);
 
+      // prettier-ignore
       await expect(por.connect(owner).addRootPubkey(key))
         .to.be.revertedWithCustomError(por, 'RootPubkeyAlreadyExists')
         .withArgs(key);
     });
 
     it('should revert if pubkey is invalid', async function () {
-      await expect(por.connect(owner).addRootPubkey(ethers.randomBytes(64))).to.be.revertedWithCustomError(
-        por,
-        'InvalidRootPubkey'
-      );
+      // prettier-ignore
+      await expect(por.connect(owner).addRootPubkey(ethers.randomBytes(64)))
+        .to.be.revertedWithCustomError(por, 'InvalidRootPubkey');
     });
 
     it('should delete root pubkey correctly', async function () {
@@ -63,24 +63,26 @@ describe('PoR', function () {
       await por
         .connect(operator)
         .addAddresses(['0xAddress1'], [ethers.keccak256(key)], ['Message1'], [ethers.keccak256('0x01')]);
-      await expect(por.connect(owner).deleteRootPubkey(key)).to.be.revertedWithCustomError(
-        por,
-        'RootPubkeyCannotBeDeleted'
-      );
+      // prettier-ignore
+      await expect(por.connect(owner).deleteRootPubkey(key))
+        .to.be.revertedWithCustomError(por, 'RootPubkeyCannotBeDeleted');
     });
 
     it('should revert if root pubkey does not exist', async function () {
       const key = ethers.randomBytes(65);
+      // prettier-ignore
       await expect(por.connect(owner).deleteRootPubkey(key))
         .to.be.revertedWithCustomError(por, 'RootPubkeyDoesNotExist')
         .withArgs(key);
     });
 
     it('should revert if not called by owner', async function () {
+      // prettier-ignore
       await expect(por.connect(operator).addRootPubkey(ethers.randomBytes(65)))
         .to.be.revertedWithCustomError(por, 'AccessControlUnauthorizedAccount')
         .withArgs(await operator.getAddress(), await por.DEFAULT_ADMIN_ROLE());
 
+      // prettier-ignore
       await expect(por.connect(operator).deleteRootPubkey(ethers.randomBytes(65)))
         .to.be.revertedWithCustomError(por, 'AccessControlUnauthorizedAccount')
         .withArgs(await operator.getAddress(), await por.DEFAULT_ADMIN_ROLE());
@@ -119,6 +121,7 @@ describe('PoR', function () {
       });
 
       it('should revert if array lengths do not match', async function () {
+        // prettier-ignore
         await expect(
           por
             .connect(operator)
@@ -128,7 +131,8 @@ describe('PoR', function () {
               ['Message1', 'Message2'],
               [ethers.keccak256('0x01')]
             )
-        ).to.be.revertedWithCustomError(por, 'ArrayLengthMismatch');
+        )
+          .to.be.revertedWithCustomError(por, 'ArrayLengthMismatch');
       });
 
       it('should revert if address already exists', async function () {
@@ -136,14 +140,17 @@ describe('PoR', function () {
           .connect(operator)
           .addAddresses(['0xAddress1'], [ethers.keccak256(pubkey1)], ['Message1'], [ethers.keccak256('0x01')]);
 
+        // prettier-ignore
         await expect(
           por
             .connect(operator)
             .addAddresses(['0xAddress1'], [ethers.keccak256(pubkey2)], ['Message2'], [ethers.keccak256('0x02')])
-        ).to.be.revertedWithCustomError(por, 'AddressAlreadyExists');
+        )
+          .to.be.revertedWithCustomError(por, 'AddressAlreadyExists');
       });
 
       it('should revert if not called by operator', async function () {
+        // prettier-ignore
         await expect(
           por
             .connect(owner)
@@ -184,6 +191,7 @@ describe('PoR', function () {
       });
 
       it('should revert if not called by owner', async function () {
+        // prettier-ignore
         await expect(por.connect(operator).deleteAddresses(['0xAddress1']))
           .to.be.revertedWithCustomError(por, 'AccessControlUnauthorizedAccount')
           .withArgs(await operator.getAddress(), await por.DEFAULT_ADMIN_ROLE());
@@ -218,6 +226,7 @@ describe('PoR', function () {
       });
 
       it('should revert if not called by operator', async function () {
+        // prettier-ignore
         await expect(
           por.connect(owner).updateMessageSignature(['0xAddress1'], ['UpdatedMessage1'], [ethers.keccak256('0x1234')])
         )
@@ -226,17 +235,21 @@ describe('PoR', function () {
       });
 
       it('should revert if address does not exist', async function () {
+        // prettier-ignore
         await expect(
           por
             .connect(operator)
             .updateMessageSignature(['0xNonExistingAddress'], ['UpdatedMessage1'], [ethers.keccak256('0x1234')])
-        ).to.be.revertedWithCustomError(por, 'AddressDoesNotExist');
+        )
+          .to.be.revertedWithCustomError(por, 'AddressDoesNotExist');
       });
 
       it('should revert when updating with both empty message and empty signature', async function () {
+        // prettier-ignore
         await expect(
           por.connect(operator).updateMessageSignature(['0xAddress1'], [''], ['0x'])
-        ).to.be.revertedWithCustomError(por, 'InvalidMessageSignature');
+        )
+          .to.be.revertedWithCustomError(por, 'InvalidMessageSignature');
       });
     });
 
