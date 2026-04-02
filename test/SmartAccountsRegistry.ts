@@ -43,7 +43,7 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 import { sleep } from '../scripts/helpers';
 import { SpentOnRebalanceEvent } from '../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
 import { MessageSentEvent } from '../typechain-types/contracts/gmp/IMailbox';
-import { EventLog } from 'ethers';
+import { BigNumberish, EventLog, Numeric } from 'ethers';
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
@@ -51,6 +51,27 @@ const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlready
 const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
   .keccak256(ethers.toUtf8Bytes('BsaAssets_UnexpectedSigArrayLength()'))
   .substring(0, 10);
+
+const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+const vout = 0;
+const timestamp = Math.round(Date.now() / 1000) - 1;
+const amount = 12345;
+const dstAddress = RECIPIENT_ADDRESS;
+const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
+const tweak =
+  '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+const signature1 =
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
+const signature2 =
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
+const signature3 =
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
+const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
+const signatures1 = '0x' + signature1.substring(2);
+const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
+const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
 describe('SmartAccountsRegistry', function () {
   let _: Signer,
@@ -75,6 +96,8 @@ describe('SmartAccountsRegistry', function () {
   let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
   let recipient: HardhatEthersSigner;
+
+  const initialFee = 1234;
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
@@ -156,11 +179,11 @@ describe('SmartAccountsRegistry', function () {
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
-    await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), owner.address);
+    await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
-    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 1234);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
 
     await ethers.provider.send('evm_mine');
     snapshot = await takeSnapshot();
@@ -182,202 +205,139 @@ describe('SmartAccountsRegistry', function () {
     // });
   });
 
-  async function prepareDepositMsgs(
-    txId: string,
-    vout: number,
-    timestamp: number,
-    amount: number,
-    dstAddress: string,
-    pubKey: string,
-    tweak: string,
-    signatures: string,
-    unlockAddressScript: string,
-    defiAdapterAddress: string = ethers.ZeroAddress
-  ): Promise<{
-    payloadDP: string;
-    payloadDPhash: string;
-    proofDP: string;
-    payloadDC: string;
-    payloadDChash: string;
-    proofDC: string;
-  }> {
-    const bodyDP = buildLockPendingPayload(
-      txId,
-      vout,
-      timestamp,
-      amount,
-      dstAddress,
-      defiAdapterAddress,
-      pubKey,
-      tweak,
-      signatures,
-      unlockAddressScript
-    );
-    let nonce = Number(randomBigInt(8));
-    const payloadDP = getGMPPayload(
-      LEDGER_MAILBOX,
-      LEDGER_CHAIN_ID,
-      CHAIN_ID,
-      nonce,
-      BSA_MODULE_ADDRESS,
-      sarBytes,
-      encode(['address'], [ethers.ZeroAddress]),
-      bodyDP
-    );
-    const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
-      [notary1, notary2],
-      [true, true],
-      payloadDP
-    );
-    const bodyDC = buildLockConfirmedPayload(txId, vout);
-    const payloadDC = getGMPPayload(
-      LEDGER_MAILBOX,
-      LEDGER_CHAIN_ID,
-      CHAIN_ID,
-      nonce++,
-      BSA_MODULE_ADDRESS,
-      sarBytes,
-      encode(['address'], [ethers.ZeroAddress]),
-      bodyDC
-    );
-    const { payloadHash: payloadDChash, proof: proofDC } = await signPayload(
-      [notary1, notary2],
-      [true, true],
-      payloadDC
-    );
-
-    return {
-      payloadDP,
-      payloadDPhash,
-      proofDP,
-      payloadDC,
-      payloadDChash,
-      proofDC
-    };
-  }
-
-  const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-  const vout = 0;
-  const timestamp = Math.round(Date.now() / 1000) - 1;
-  const amount = 12345;
-  const dstAddress = RECIPIENT_ADDRESS;
-  const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-  const tweak =
-    '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-  const signature1 =
-    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
-  const signature2 =
-    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
-  const signature3 =
-    '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-  const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
-  const signatures1 = '0x' + signature1.substring(2);
-  const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
-  const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
-
-  /*
-notary1 and notary2 must be the 1st signers
- */
-  describe.skip('Estimate gas', function () {
-    let signers: Signer[];
-    let vout = 0;
-
+  describe('Deployment', function () {
     before(async () => {
       await snapshot.restore();
-      signers = await getSignersWithPrivateKeys();
-
-      // consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
-      // consortium.address = await consortium.getAddress();
-      //
-      // const initialValidators = signers.slice(0, 2).map(s => s.publicKey);
-      // await consortium
-      //   .connect(owner)
-      //   .setInitialValidatorSet(getPayloadForAction([1, initialValidators, [1, 1], 2, 1], NEW_VALSET));
     });
 
-    for (let i = 2; i < 20; i += 1) {
-      const threshold = Math.ceil((i + 1) * 0.7);
+    it('mailbox()', async function () {
+      expect(await sar.mailbox()).to.be.equal(mailbox.address);
+    });
 
-      it(`Update number of validators to ${i + 1}`, async () => {
-        const validators = signers.slice(0, i);
-        const signatures = new Array<boolean>(i).fill(true);
+    it('token()', async function () {
+      expect(await sar.token()).to.be.equal(nativeLbtc.address);
+    });
 
-        const newValidators = signers.slice(0, i + 1).map(s => s.publicKey);
-        const newWeights = new Array<number>(i + 1).fill(1);
-        const payload = getPayloadForAction([i, newValidators, newWeights, threshold, i * 100], NEW_VALSET);
-        const { proof } = await signPayload(validators, signatures, payload);
+    it('sarConfig()', async function () {
+      expect(await sar.sarConfig()).to.be.equal(sarConfig.address);
+    });
 
-        await consortium.setNextValidatorSet(payload, proof);
+    it('getDefaultRebalanceStrategy()', async function () {
+      expect(await sar.getDefaultRebalanceStrategy()).to.be.equal(rebalanceStrategy.address);
+    });
+
+    it('getDefiProtocol() - not set yet', async function () {
+      await expect(sar.getDefiProtocol(0)).to.be.revertedWithCustomError(sar, 'InvalidIndex');
+    });
+
+    it('ledgerChainId()', async function () {
+      expect(await sar.ledgerChainId()).to.be.equal(LEDGER_CHAIN_ID);
+    });
+
+    it('OPERATOR_ROLE()', async function () {
+      expect(await sar.OPERATOR_ROLE()).to.be.equal(ethers.keccak256(ethers.toUtf8Bytes('OPERATOR_ROLE')));
+    });
+
+    it('supportsInterface()', async function () {
+      expect(await sar.supportsInterface('0x01ffc9a7')).to.be.true;
+      expect(await sar.supportsInterface('0xffffffff')).to.be.false;
+    });
+
+    it('getCurrentFee()', async function () {
+      const currentFee = await sar.getCurrentFee();
+      expect(currentFee).to.deep.equal(await sarConfig.getCurrentFee());
+      expect(currentFee.fee).to.be.eq(initialFee);
+      expect(currentFee.nonce).to.be.eq(0n);
+    });
+  });
+
+  describe('Setters', function () {
+    beforeEach(async () => {
+      await snapshot.restore();
+    });
+
+    describe('Defi protocol', function () {
+      it('addDefiProtocol() operator can', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().address;
+        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        expect(await sar.getDefiProtocol(0)).to.be.equal(adapterAddress);
       });
 
-      it('process Lock', async () => {
-        const validators = signers.slice(0, i + 1);
-        const sigs = new Array<boolean>(i + 1).fill(true, 0, threshold).fill(false, threshold, i + 1);
-        // const sigs = new Array<boolean>(i + 1).fill(true);
-
-        let txPendingResults = 0n;
-        let txConfirmedResults = 0n;
-
-        let proofDP = '';
-        const tries = 100n;
-        for (let j = 0n; j < tries; j++) {
-          const bodyDP = buildLockPendingPayload(
-            txId,
-            vout,
-            timestamp,
-            amount,
-            dstAddress,
-            ethers.ZeroAddress,
-            pubKey,
-            tweak,
-            signatures3,
-            unlockAddressScript
-          );
-          let nonce = Number(randomBigInt(8));
-          const payloadDP = getGMPPayload(
-            LEDGER_MAILBOX,
-            LEDGER_CHAIN_ID,
-            CHAIN_ID,
-            nonce,
-            BSA_MODULE_ADDRESS,
-            sarBytes,
-            sarBytes,
-            bodyDP
-          );
-          ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
-
-          const bodyDC = buildLockConfirmedPayload(txId, vout);
-          const payloadDC = getGMPPayload(
-            LEDGER_MAILBOX,
-            LEDGER_CHAIN_ID,
-            CHAIN_ID,
-            nonce++,
-            BSA_MODULE_ADDRESS,
-            sarBytes,
-            sarBytes,
-            bodyDC
-          );
-          const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
-
-          const sender = signer1;
-          const txPending = await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
-          const txConfirmed = await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
-          vout++;
-
-          const txPendingResult = await txPending.wait();
-          const txConfirmedResult = await txConfirmed.wait();
-
-          // @ts-ignore
-          txPendingResults += txPendingResult?.gasUsed;
-          // @ts-ignore
-          txConfirmedResults += txConfirmedResult?.gasUsed;
-        }
-
-        console.log(
-          `${i + 1}\t${threshold}\t${txPendingResults / tries}\t${txConfirmedResults / tries}\t${proofDP.length}`
-        );
+      it('addDefiProtocol() rejects when called by not an operator', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        // prettier-ignore
+        await expect(sar.connect(signer1).addDefiProtocol(adapterAddress))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.OPERATOR_ROLE());
       });
-    }
+
+      it('addDefiProtocol() rejects when set to zero address', async function () {
+        const adapterAddress = ethers.ZeroAddress;
+        // prettier-ignore
+        await expect(sar.connect(operator).addDefiProtocol(adapterAddress))
+          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
+      });
+
+      it('removeDefiProtocol() owner can', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        await sar.connect(operator).addDefiProtocol(adapterAddress);
+
+        await sar.connect(owner).removeDefiProtocol(adapterAddress);
+        await expect(sar.getDefiProtocol(0)).to.be.revertedWithCustomError(sar, 'InvalidIndex');
+      });
+
+      it('removeDefiProtocol() rejects when called by not an owner', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        // prettier-ignore
+        await expect(sar.connect(signer1).removeDefiProtocol(adapterAddress))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
+
+      it('removeDefiProtocol() rejects when does not exist', async function () {
+        const adapterAddress = ethers.Wallet.createRandom().getAddress();
+        // prettier-ignore
+        await expect(sar.connect(owner).removeDefiProtocol(adapterAddress))
+          .to.be.revertedWithCustomError(sar, 'DefiProtocolNotFound');
+      });
+    });
+
+    it('changeMailbox() updates mailbox()', async function () {
+      const newMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
+        owner.address,
+        consortium.address,
+        0n,
+        0n
+      ]);
+      const newMailboxAddress = await newMailbox.getAddress();
+
+      await sar.connect(owner).changeMailbox(newMailboxAddress);
+      expect(await sar.mailbox()).to.be.equal(newMailboxAddress);
+    });
+
+    it('changeLedgerChainId() updates ledgerChainId()', async function () {
+      const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('test-ledger-chain'));
+
+      await sar.connect(owner).changeLedgerChainId(newLedgerChainId);
+      expect(await sar.ledgerChainId()).to.be.equal(newLedgerChainId);
+    });
+
+    it('changeSarConfig() updates sarConfig()', async function () {
+      const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+      const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+      const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+        'SarConfig',
+        [owner.address, 0n, consortium.address, operator.address],
+        true,
+        { BsaAssets: bsaAssetLibAddress }
+      );
+      const newSarConfigAddress = await newSarConfig.getAddress();
+      await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+
+      await sar.connect(owner).changeSarConfig(newSarConfigAddress);
+      expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
+    });
   });
 
   describe('Minting', function () {
@@ -533,7 +493,7 @@ notary1 and notary2 must be the 1st signers
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
-    it('deliverAndHandle() LockConfirmed with defiAdapter not in defiProtocols mints to dstAddress', async function () {
+    it('deliverAndHandle() LockConfirmed unknown defi adapter', async function () {
       await snapshot.restore();
       const adapterAddress = '0x0000000000000000000000000000000000000123';
       const {
@@ -565,6 +525,7 @@ notary1 and notary2 must be the 1st signers
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
       await sar.connect(owner).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
+      const amount = randomBigInt(6);
       const {
         payloadDP: payloadDPAdapter,
         proofDP: proofDPAdapter,
@@ -583,14 +544,19 @@ notary1 and notary2 must be the 1st signers
         adapterAddress
       );
       await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
-      const sarBalanceBefore = await nativeLbtc.balanceOf(sar);
-      const recipientBalanceBefore = await nativeLbtc.balanceOf(recipient);
-      const registryBefore = await sar.currentBalance(dstAddress);
+
+      const adapterBalanceBefore = await nativeLbtc.balanceOf(mockAdapter);
+      const recipientNativeBalanceBefore = await nativeLbtc.balanceOf(recipient);
+      const recipientLockedBalanceBefore = await sar.currentBalance(recipient);
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
       await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
-      expect(await sar.currentBalance(dstAddress)).to.equal(registryBefore + BigInt(amount));
-      expect(await nativeLbtc.balanceOf(sar)).to.be.equal(sarBalanceBefore);
-      expect(await nativeLbtc.balanceOf(recipient)).to.be.equal(recipientBalanceBefore);
-      expect(await nativeLbtc.balanceOf(mockAdapter)).to.be.equal(amount);
+
+      expect((await nativeLbtc.balanceOf(mockAdapter)) - adapterBalanceBefore).to.be.eq(amount);
+      expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(recipientNativeBalanceBefore);
+      expect((await sar.currentBalance(recipient)) - recipientLockedBalanceBefore).to.be.eq(amount);
+      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+      expect(await sar.isImbalanced(recipient)).to.be.false;
+
       expect(await mockAdapter.lastDepositOwner()).to.be.equal(dstAddress);
       expect(await mockAdapter.lastDepositAmount()).to.be.equal(amount);
     });
@@ -1735,7 +1701,9 @@ notary1 and notary2 must be the 1st signers
     const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
     const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
     const tweakPart2 =
-      '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
     const signatures = signatures3;
     describe('Rebalance with LIFO strategy', function () {
       before(async function () {
@@ -2395,6 +2363,182 @@ notary1 and notary2 must be the 1st signers
       });
     });
   });
+
+  describe.skip('Estimate gas', function () {
+    let signers: Signer[];
+    let vout = 0;
+
+    before(async () => {
+      await snapshot.restore();
+      signers = await getSignersWithPrivateKeys();
+
+      // consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+      // consortium.address = await consortium.getAddress();
+      //
+      // const initialValidators = signers.slice(0, 2).map(s => s.publicKey);
+      // await consortium
+      //   .connect(owner)
+      //   .setInitialValidatorSet(getPayloadForAction([1, initialValidators, [1, 1], 2, 1], NEW_VALSET));
+    });
+
+    for (let i = 2; i < 20; i += 1) {
+      const threshold = Math.ceil((i + 1) * 0.7);
+
+      it(`Update number of validators to ${i + 1}`, async () => {
+        const validators = signers.slice(0, i);
+        const signatures = new Array<boolean>(i).fill(true);
+
+        const newValidators = signers.slice(0, i + 1).map(s => s.publicKey);
+        const newWeights = new Array<number>(i + 1).fill(1);
+        const payload = getPayloadForAction([i, newValidators, newWeights, threshold, i * 100], NEW_VALSET);
+        const { proof } = await signPayload(validators, signatures, payload);
+
+        await consortium.setNextValidatorSet(payload, proof);
+      });
+
+      it('process Lock', async () => {
+        const validators = signers.slice(0, i + 1);
+        const sigs = new Array<boolean>(i + 1).fill(true, 0, threshold).fill(false, threshold, i + 1);
+        // const sigs = new Array<boolean>(i + 1).fill(true);
+
+        let txPendingResults = 0n;
+        let txConfirmedResults = 0n;
+
+        let proofDP = '';
+        const tries = 100n;
+        for (let j = 0n; j < tries; j++) {
+          const bodyDP = buildLockPendingPayload(
+            txId,
+            vout,
+            timestamp,
+            amount,
+            dstAddress,
+            ethers.ZeroAddress,
+            pubKey,
+            tweak,
+            signatures3,
+            unlockAddressScript
+          );
+          let nonce = Number(randomBigInt(8));
+          const payloadDP = getGMPPayload(
+            LEDGER_MAILBOX,
+            LEDGER_CHAIN_ID,
+            CHAIN_ID,
+            nonce,
+            BSA_MODULE_ADDRESS,
+            sarBytes,
+            sarBytes,
+            bodyDP
+          );
+          ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
+
+          const bodyDC = buildLockConfirmedPayload(txId, vout);
+          const payloadDC = getGMPPayload(
+            LEDGER_MAILBOX,
+            LEDGER_CHAIN_ID,
+            CHAIN_ID,
+            nonce++,
+            BSA_MODULE_ADDRESS,
+            sarBytes,
+            sarBytes,
+            bodyDC
+          );
+          const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
+
+          const sender = signer1;
+          const txPending = await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
+          const txConfirmed = await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
+          vout++;
+
+          const txPendingResult = await txPending.wait();
+          const txConfirmedResult = await txConfirmed.wait();
+
+          // @ts-ignore
+          txPendingResults += txPendingResult?.gasUsed;
+          // @ts-ignore
+          txConfirmedResults += txConfirmedResult?.gasUsed;
+        }
+
+        console.log(
+          `${i + 1}\t${threshold}\t${txPendingResults / tries}\t${txConfirmedResults / tries}\t${proofDP.length}`
+        );
+      });
+    }
+  });
+
+  async function prepareDepositMsgs(
+    txId: string,
+    vout: number,
+    timestamp: number,
+    amount: number | bigint,
+    dstAddress: string,
+    pubKey: string,
+    tweak: string,
+    signatures: string,
+    unlockAddressScript: string,
+    defiAdapterAddress: string = ethers.ZeroAddress
+  ): Promise<{
+    payloadDP: string;
+    payloadDPhash: string;
+    proofDP: string;
+    payloadDC: string;
+    payloadDChash: string;
+    proofDC: string;
+  }> {
+    const bodyDP = buildLockPendingPayload(
+      txId,
+      vout,
+      timestamp,
+      amount,
+      dstAddress,
+      defiAdapterAddress,
+      pubKey,
+      tweak,
+      signatures,
+      unlockAddressScript
+    );
+    let nonce = Number(randomBigInt(8));
+    const payloadDP = getGMPPayload(
+      LEDGER_MAILBOX,
+      LEDGER_CHAIN_ID,
+      CHAIN_ID,
+      nonce,
+      BSA_MODULE_ADDRESS,
+      sarBytes,
+      encode(['address'], [ethers.ZeroAddress]),
+      bodyDP
+    );
+    const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
+      [notary1, notary2],
+      [true, true],
+      payloadDP
+    );
+    const bodyDC = buildLockConfirmedPayload(txId, vout);
+    const payloadDC = getGMPPayload(
+      LEDGER_MAILBOX,
+      LEDGER_CHAIN_ID,
+      CHAIN_ID,
+      nonce++,
+      BSA_MODULE_ADDRESS,
+      sarBytes,
+      encode(['address'], [ethers.ZeroAddress]),
+      bodyDC
+    );
+    const { payloadHash: payloadDChash, proof: proofDC } = await signPayload(
+      [notary1, notary2],
+      [true, true],
+      payloadDC
+    );
+
+    return {
+      payloadDP,
+      payloadDPhash,
+      proofDP,
+      payloadDC,
+      payloadDChash,
+      proofDC
+    };
+  }
 });
 
 /**
@@ -2419,7 +2563,7 @@ function buildLockPendingPayload(
   txid: string,
   vout: number,
   timestamp: number,
-  amount: number,
+  amount: number | bigint,
   dstAddress: string,
   defiAdapterAddress: string,
   pubKey: string,
