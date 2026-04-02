@@ -260,9 +260,7 @@ describe('Bridge', function () {
         await stakedLbtcSource['mint(address,uint256)'](signer1.address, 1);
 
         // prettier-ignore
-        await expect(
-          bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT + 1n)
-        )
+        await expect(bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT + 1n))
           .to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
       });
 
@@ -282,13 +280,11 @@ describe('Bridge', function () {
         );
         await stakedLbtcSource.connect(signer1).approve(await bridgeSource.getAddress(), AMOUNT + 1n);
         await bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT / 2n);
-        // prettier-ignore
         await expect(
           bridgeSource
             .connect(signer1)
             .deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT + 1n - AMOUNT / 2n)
-        )
-          .to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
+        ).to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
       });
 
       it('should allow more deposits over time', async function () {
@@ -424,9 +420,7 @@ describe('Bridge', function () {
         );
 
         // prettier-ignore
-        await expect(
-          bridgeSource.connect(signer2).deposit(CHAIN_ID, encode(['address'], [signer2.address]), bridgeLimit + 1n)
-        )
+        await expect(bridgeSource.connect(signer2).deposit(CHAIN_ID, encode(['address'], [signer2.address]), bridgeLimit + 1n))
           .to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
       });
 
@@ -452,11 +446,9 @@ describe('Bridge', function () {
 
         await time.increase(900);
 
-        // prettier-ignore
         await expect(
           bridgeSource.connect(signer2).deposit(CHAIN_ID, encode(['address'], [signer2.address]), bridgeLimit)
-        )
-          .to.be.revertedWithCustomError(bridgeDestination, 'RateLimitExceeded');
+        ).to.be.revertedWithCustomError(bridgeDestination, 'RateLimitExceeded');
       });
     });
 
@@ -475,9 +467,7 @@ describe('Bridge', function () {
         .withArgs(0, CHAIN_ID);
 
       // prettier-ignore
-      await expect(
-        bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [receiver]), amount)
-      )
+      await expect(bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [receiver]), amount))
         .to.be.revertedWithCustomError(bridgeSource, 'UnknownDestination');
     });
 
@@ -608,7 +598,6 @@ describe('Bridge', function () {
 
         await stakedLbtcSource.connect(signer1).approve(await bridgeSource.getAddress(), amount);
 
-        // prettier-ignore
         await expect(
           bridgeSource.connect(signer1).deposit(CHAIN_ID, ethers.zeroPadValue(receiver, 32), amount, {
             value: aCCIPFee

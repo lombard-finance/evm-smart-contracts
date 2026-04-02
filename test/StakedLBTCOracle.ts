@@ -199,18 +199,14 @@ describe('StakedLBTCOracle', function () {
       const newValue = 0n;
       // prettier-ignore
       await expect(oracle.connect(owner).updateRatioThreshold(newValue))
-        .to.be.revertedWith(
-          'new ratio threshold out of range'
-        );
+        .to.be.revertedWith('new ratio threshold out of range');
     });
 
     it('updateRatioThreshold() reverts when new value > MAX', async function () {
       const newValue = 100_000000;
       // prettier-ignore
       await expect(oracle.connect(owner).updateRatioThreshold(newValue))
-        .to.be.revertedWith(
-          'new ratio threshold out of range'
-        );
+        .to.be.revertedWith('new ratio threshold out of range');
     });
   });
 

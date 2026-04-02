@@ -301,9 +301,7 @@ describe('GMPBasculeV1', function () {
       };
 
       // prettier-ignore
-      await expect(
-        bascule.connect(signer1).reportMints(reportId, [mint], [randomBytes(64)])
-      )
+      await expect(bascule.connect(signer1).reportMints(reportId, [mint], [randomBytes(64)]))
         .to.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
@@ -420,7 +418,9 @@ describe('GMPBasculeV1', function () {
       //         reportId,
       //         [Buffer.from('dafc280d43b1e4d170ae84dd7a5b8499f879cf167acf038af0d399f6bda304db', 'hex')],
       //         [
-      //           '0x212f28edebea4b87f484ecfcbf4fffced9a81f8a0b81d99e92befebaeba266cc7f9a439a6e5797276eb58b4406053107c04f354fa01dc8607ccf8d58f099b1701c'
+      //           '0x' +
+      //             '212f28edebea4b87f484ecfcbf4fffced9a81f8a0b81d99e92befebaeba266cc' +
+      //             '7f9a439a6e5797276eb58b4406053107c04f354fa01dc8607ccf8d58f099b1701c'
       //         ]
       //       )
       //   )

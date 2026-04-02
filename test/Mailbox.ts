@@ -133,7 +133,6 @@ describe('Mailbox', function () {
 
         await smailbox.connect(owner).disableMessagePath(chain, mailbox, 3);
 
-        // prettier-ignore
         await expect(smailbox.connect(owner).enableMessagePath(chain, mailbox, 1))
           .to.emit(smailbox, 'MessagePathEnabled')
           .withArgs(
@@ -158,7 +157,6 @@ describe('Mailbox', function () {
 
         await smailbox.connect(owner).disableMessagePath(chain, mailbox, 3);
 
-        // prettier-ignore
         await expect(smailbox.connect(owner).enableMessagePath(chain, mailbox, 2))
           .to.emit(smailbox, 'MessagePathEnabled')
           .withArgs(
@@ -241,17 +239,16 @@ describe('Mailbox', function () {
         await expect(smailbox.connect(owner).disableMessagePath(dChain, dMailboxBytes, 3))
           .to.emit(smailbox, 'MessagePathDisabled')
           .withArgs(dChain, messagePathIn, messagePathOut, dMailboxBytes);
-        expect(await smailbox.getOutboundMessagePath(messagePathOut)).to.be.equal(
-          '0x0000000000000000000000000000000000000000000000000000000000000000'
-        );
-        expect(await smailbox.getInboundMessagePath(messagePathIn)).to.be.equal(
-          '0x0000000000000000000000000000000000000000000000000000000000000000'
-        );
+        // prettier-ignore
+        expect(await smailbox.getOutboundMessagePath(messagePathOut))
+          .to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
+        // prettier-ignore
+        expect(await smailbox.getInboundMessagePath(messagePathIn))
+          .to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       });
 
       it('disableMessagePath default admin can (outbound)', async () => {
         await smailbox.connect(owner).enableMessagePath(dChain, dMailboxBytes, 3);
-        // prettier-ignore
         await expect(smailbox.connect(owner).disableMessagePath(dChain, dMailboxBytes, 1))
           .to.emit(smailbox, 'MessagePathDisabled')
           .withArgs(
@@ -268,7 +265,6 @@ describe('Mailbox', function () {
 
       it('disableMessagePath default admin can (inbound)', async () => {
         await smailbox.connect(owner).enableMessagePath(dChain, dMailboxBytes, 1);
-        // prettier-ignore
         await expect(smailbox.connect(owner).disableMessagePath(dChain, dMailboxBytes, 2))
           .to.emit(smailbox, 'MessagePathDisabled')
           .withArgs(
@@ -289,9 +285,7 @@ describe('Mailbox', function () {
         const dCaller = encode(['address'], [ethers.ZeroAddress]);
         const body = ethers.hexlify(ethers.toUtf8Bytes('TEST'));
         // prettier-ignore
-        await expect(
-          smailbox.connect(signer1).send(dChain, recipient, dCaller, body, { value: e18 })
-        )
+        await expect(smailbox.connect(signer1).send(dChain, recipient, dCaller, body, { value: e18 }))
           .to.revertedWithCustomError(smailbox, 'Mailbox_MessagePathDisabled');
       });
 
@@ -332,17 +326,13 @@ describe('Mailbox', function () {
 
       it('disableMessagePath reverts when mailbox is 0 address', async () => {
         // prettier-ignore
-        await expect(
-          smailbox.connect(owner).disableMessagePath(dChain, encode(['address'], [ethers.ZeroAddress]), 3)
-        )
+        await expect(smailbox.connect(owner).disableMessagePath(dChain, encode(['address'], [ethers.ZeroAddress]), 3))
           .to.revertedWithCustomError(smailbox, 'Mailbox_ZeroMailbox');
       });
 
       it('disableMessagePath reverts when chain is 0', async () => {
         // prettier-ignore
-        await expect(
-          smailbox.connect(owner).disableMessagePath(encode(['uint256'], [0]), dMailboxBytes, 3)
-        )
+        await expect(smailbox.connect(owner).disableMessagePath(encode(['uint256'], [0]), dMailboxBytes, 3))
           .to.revertedWithCustomError(smailbox, 'Mailbox_ZeroChainId');
       });
     });
@@ -939,13 +929,11 @@ describe('Mailbox', function () {
     invalidArgs.forEach(function (arg) {
       it(`Reverts when ${arg.name}`, async () => {
         const { fee } = arg.feeFunc(arg.body(), DEFAULT_FEE_PER_BYTE);
-        // prettier-ignore
         await expect(
           smailbox.connect(signer1).send(arg.destinationChain(), arg.recipient(), arg.dCaller(), arg.body(), {
             value: fee
           })
-        )
-          .to.revertedWithCustomError(smailbox, arg.error);
+        ).to.revertedWithCustomError(smailbox, arg.error);
       });
     });
 
@@ -976,9 +964,7 @@ describe('Mailbox', function () {
       const body = ethers.hexlify(new Uint8Array(16));
       const { fee } = calcFee(body, DEFAULT_FEE_PER_BYTE);
       // prettier-ignore
-      await expect(
-        smailbox.connect(signer1).send(lChainId, recipient, dCaller, body, { value: fee })
-      )
+      await expect(smailbox.connect(signer1).send(lChainId, recipient, dCaller, body, { value: fee }))
         .to.revertedWithCustomError(smailbox, 'EnforcedPause');
     });
   });
@@ -1425,10 +1411,8 @@ describe('Mailbox', function () {
           const { proof } = await signPayload([arg.notary()], [true], payload);
 
           // prettier-ignore
-          await expect(
-            dmailbox.connect(dCaller).deliverAndHandle(payload, proof)
+          await expect(dmailbox.connect(dCaller).deliverAndHandle(payload, proof))
             // @ts-ignore
-          )
             .to.be.revertedWithCustomError(...arg.customError());
         });
       });

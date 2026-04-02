@@ -164,9 +164,7 @@ describe('BridgeV2', function () {
 
       it('setDestinationBridge reverts when chain is 0', async () => {
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).setDestinationBridge(encode(['uint256'], [0]), dBridgeBytes)
-        )
+        await expect(sbridge.connect(owner).setDestinationBridge(encode(['uint256'], [0]), dBridgeBytes))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroChainId');
       });
 
@@ -217,18 +215,14 @@ describe('BridgeV2', function () {
       it('Reverts when destination token has mapping', async () => {
         const sourceToken = ethers.Wallet.createRandom().address;
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sourceToken, dToken)
-        )
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sourceToken, dToken))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
       });
 
       it('Reverts when source token has mapping', async () => {
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sToken, destinationToken)
-        )
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sToken, destinationToken))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
       });
 
@@ -246,9 +240,7 @@ describe('BridgeV2', function () {
         const sourceToken = ethers.Wallet.createRandom().address;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).addDestinationToken(destinationChain, sourceToken, destinationToken)
-        )
+        await expect(sbridge.connect(owner).addDestinationToken(destinationChain, sourceToken, destinationToken))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroPath');
       });
 
@@ -256,9 +248,7 @@ describe('BridgeV2', function () {
         const sourceToken = ethers.ZeroAddress;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sourceToken, destinationToken)
-        )
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sourceToken, destinationToken))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroToken');
       });
     });
@@ -329,9 +319,7 @@ describe('BridgeV2', function () {
 
       it('Reverts when destination token is not set', async () => {
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).removeDestinationToken(dChain, signer1.address)
-        )
+        await expect(sbridge.connect(owner).removeDestinationToken(dChain, signer1.address))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_TokenNotAllowed');
       });
     });
@@ -411,7 +399,6 @@ describe('BridgeV2', function () {
       const { proof } = await signPayload([notary], [true], payload);
 
       const fee = await sbridge.getFee(signer1);
-      // prettier-ignore
       await expect(
         sbridge
           .connect(signer1)
@@ -601,7 +588,6 @@ describe('BridgeV2', function () {
 
       const amount = randomBigInt(6);
       const fee = await sbridge.getFee(signer1);
-      // prettier-ignore
       await expect(
         sbridge
           .connect(signer1)
@@ -642,7 +628,6 @@ describe('BridgeV2', function () {
       );
 
       const fee = await sbridge.getFee(signer1);
-      // prettier-ignore
       await expect(
         sbridge
           .connect(signer1)
@@ -793,17 +778,13 @@ describe('BridgeV2', function () {
 
       it('setSenderConfig reverts when discount too big', async () => {
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).setSenderConfig(ethers.Wallet.createRandom().address, 100_01n, true)
-        )
+        await expect(sbridge.connect(owner).setSenderConfig(ethers.Wallet.createRandom().address, 100_01n, true))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_TooBigDiscount');
       });
 
       it('setSenderConfig reverts when sender is zero address', async () => {
         // prettier-ignore
-        await expect(
-          sbridge.connect(owner).setSenderConfig(ethers.ZeroAddress, 0, false)
-        )
+        await expect(sbridge.connect(owner).setSenderConfig(ethers.ZeroAddress, 0, false))
           .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroSender');
       });
     });

@@ -635,9 +635,7 @@ describe('BridgeTokenAdapter', function () {
         await bridgeTokenAdapter.connect(signer1).mintV1(payload, proof);
         // @ts-ignore
         // prettier-ignore
-        await expect(
-          bridgeTokenAdapter.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n })
-        )
+        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n }))
           .to.be.revertedWithCustomError(bridgeTokenAdapter, 'PayloadAlreadyUsed');
       });
 
@@ -699,17 +697,13 @@ describe('BridgeTokenAdapter', function () {
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
           // prettier-ignore
-          await expect(
-            bridgeTokenAdapter.connect(minter).batchMint([signer1.address], [amount1, amount2])
-          )
+          await expect(bridgeTokenAdapter.connect(minter).batchMint([signer1.address], [amount1, amount2]))
             .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
           // prettier-ignore
-          await expect(
-            bridgeTokenAdapter.connect(minter).batchMint([signer1.address, signer2.address], [amount1])
-          )
+          await expect(bridgeTokenAdapter.connect(minter).batchMint([signer1.address, signer2.address], [amount1]))
             .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
@@ -811,26 +805,20 @@ describe('BridgeTokenAdapter', function () {
 
         it('batchMintV1() reverts when there is less payloads than proofs', async function () {
           // prettier-ignore
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof])
-          )
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof]))
             .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when there is more payloads than proofs', async function () {
           // prettier-ignore
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof])
-          )
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof]))
             .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when paused', async function () {
           await bridgeTokenAdapter.connect(pauser).pause();
           // prettier-ignore
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof, data2.proof])
-          )
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof, data2.proof]))
             .to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
         });
       });

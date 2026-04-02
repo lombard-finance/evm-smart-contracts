@@ -43,14 +43,10 @@ describe('Bascule', function () {
 
       // Pauser can't report deposits
       // prettier-ignore
-      await expect(
-        bascule.connect(pauser).reportDeposits(ethers.randomBytes(32), [uniqueID])
-      )
+      await expect(bascule.connect(pauser).reportDeposits(ethers.randomBytes(32), [uniqueID]))
         .to.be.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       // prettier-ignore
-      await expect(
-        bascule.connect(pauser).reportDeposits(ethers.randomBytes(32), [uniqueID])
-      )
+      await expect(bascule.connect(pauser).reportDeposits(ethers.randomBytes(32), [uniqueID]))
         .to.be.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
 
       // Withdrawal validator can validate withdrawals
@@ -86,9 +82,7 @@ describe('Bascule', function () {
 
       // No deposit reporting while paused
       // prettier-ignore
-      await expect(
-        bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [uniqueID])
-      )
+      await expect(bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [uniqueID]))
         .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
 
       // No withdrawal validating while paused
@@ -127,9 +121,7 @@ describe('Bascule', function () {
 
       // fail to change admin without confirmation
       // prettier-ignore
-      await expect(
-        bascule.connect(admin).grantRole(adminRole, await pauser.getAddress())
-      )
+      await expect(bascule.connect(admin).grantRole(adminRole, await pauser.getAddress()))
         .to.be.revertedWithCustomError(bascule, 'AccessControlEnforcedDefaultAdminRules');
       // initiate transfer
       await expect(bascule.connect(admin).beginDefaultAdminTransfer(await pauser.getAddress())).to.be.emit(
@@ -232,9 +224,7 @@ describe('Bascule', function () {
           .withArgs(depositID, i);
         // should fail if we already validated or the id and address don't match
         // prettier-ignore
-        await expect(
-          bascule.connect(withdrawalValidator).validateWithdrawal(depositID, i)
-        )
+        await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositID, i))
           .to.be.revertedWithCustomError(bascule, 'AlreadyWithdrawn');
       }
     });
@@ -249,16 +239,12 @@ describe('Bascule', function () {
 
       // No deposits over the max number
       // prettier-ignore
-      await expect(
-        bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, three, four, five])
-      )
+      await expect(bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, three, four, five]))
         .to.be.revertedWithCustomError(bascule, 'BadDepositReport');
 
       // No re-used unique IDs
       // prettier-ignore
-      await expect(
-        bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, two])
-      )
+      await expect(bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, two]))
         .to.be.revertedWithCustomError(bascule, 'AlreadyReported');
     });
   });
@@ -333,9 +319,7 @@ describe('Bascule', function () {
 
       // Deposit five transactions is not allowed
       // prettier-ignore
-      await expect(
-        bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, three, four, five])
-      )
+      await expect(bascule.connect(depositReporter).reportDeposits(ethers.randomBytes(32), [one, two, three, four, five]))
         .to.be.revertedWithCustomError(bascule, 'BadDepositReport');
 
       // Get max number of deposits

@@ -487,7 +487,6 @@ describe('OFTAdapter', function () {
 
         await lbtc.connect(signer1).approve(await aOFTAdapter.getAddress(), AMOUNT);
 
-        // prettier-ignore
         await expect(
           aOFTAdapter.connect(signer1).send(
             args,
@@ -500,8 +499,7 @@ describe('OFTAdapter', function () {
               value: msgFee.nativeFee
             }
           )
-        )
-          .to.be.revertedWithCustomError(aOFTAdapter, 'RateLimitExceeded');
+        ).to.be.revertedWithCustomError(aOFTAdapter, 'RateLimitExceeded');
       });
 
       it('LBTCBurnMintOFTAdapter::send() by outbound limit', async () => {
@@ -517,7 +515,6 @@ describe('OFTAdapter', function () {
 
         const msgFee = await bBMOFTAdapter.quoteSend(args, false);
 
-        // prettier-ignore
         await expect(
           bBMOFTAdapter.connect(signer1).send(
             args,
@@ -530,8 +527,7 @@ describe('OFTAdapter', function () {
               value: msgFee.nativeFee
             }
           )
-        )
-          .to.be.revertedWithCustomError(bBMOFTAdapter, 'RateLimitExceeded');
+        ).to.be.revertedWithCustomError(bBMOFTAdapter, 'RateLimitExceeded');
       });
 
       it('LBTCOFTAdapter::send() by inbound limit', async () => {

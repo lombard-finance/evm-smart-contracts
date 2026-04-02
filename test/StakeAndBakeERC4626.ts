@@ -279,7 +279,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBake({
           permitPayload: permitPayload,
@@ -288,8 +287,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'EnforcedPause');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'EnforcedPause');
     });
 
     it('should not allow batchStakeAndBake when paused', async function () {
@@ -316,7 +314,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).batchStakeAndBake([
           {
@@ -327,8 +324,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
             amount: stakeAmount
           }
         ])
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'EnforcedPause');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'EnforcedPause');
     });
 
     it('unpause: reverts when called by not an owner', async function () {
@@ -513,7 +509,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
         );
         const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-        // prettier-ignore
         await expect(
           stakeAndBake.connect(owner).stakeAndBake({
             permitPayload: permitPayload,
@@ -523,8 +518,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
             amount: stakeAmount
           })
           // @ts-ignore
-        )
-          .to.be.revertedWithCustomError(...arg.customError());
+        ).to.be.revertedWithCustomError(...arg.customError());
       });
     });
 
@@ -605,7 +599,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
 
       await time.increase(101);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBake({
           permitPayload: permitPayload,
@@ -614,8 +607,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakedLbtc, 'ERC2612ExpiredSignature');
+      ).to.be.revertedWithCustomError(stakedLbtc, 'ERC2612ExpiredSignature');
     });
 
     it('batchStakeAndBake: skips invalid payloads', async function () {
@@ -694,7 +686,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBake({
           permitPayload: permitPayload,
@@ -703,8 +694,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakedLbtc, 'ERC2612InvalidSigner');
+      ).to.be.revertedWithCustomError(stakedLbtc, 'ERC2612InvalidSigner');
     });
 
     it('stakeAndBake: rejects when called by not a claimer', async function () {
@@ -732,7 +722,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(signer2).stakeAndBake({
           permitPayload: permitPayload,
@@ -741,8 +730,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'AccessControlUnauthorizedAccount');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'AccessControlUnauthorizedAccount');
     });
 
     it('stakeAndBake: rejects when depositor is not set', async function () {
@@ -797,7 +785,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBake({
           permitPayload: permitPayload,
@@ -806,10 +793,8 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).batchStakeAndBake([
           {
@@ -820,8 +805,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
             amount: stakeAmount
           }
         ])
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
     });
 
     it('batchStakeAndBake: rejects when called by not a claimer', async function () {
@@ -849,7 +833,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(signer2).batchStakeAndBake([
           {
@@ -860,8 +843,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
             amount: stakeAmount
           }
         ])
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'AccessControlUnauthorizedAccount');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'AccessControlUnauthorizedAccount');
     });
 
     it('stakeAndBakeInternal: rejects when called by not the contract itself', async function () {
@@ -889,7 +871,6 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
       );
       const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(owner).stakeAndBakeInternal({
           permitPayload: permitPayload,

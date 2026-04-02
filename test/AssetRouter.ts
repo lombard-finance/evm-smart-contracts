@@ -489,7 +489,6 @@ describe('AssetRouter', function () {
       });
 
       it('changeRedeemForBtcMinAmount() reverts when called by not an owner', async function () {
-        // prettier-ignore
         await expect(
           assetRouter.connect(signer2)['changeRedeemForBtcMinAmount(address,uint256)'](signer2, randomBigInt(4))
         )
@@ -539,9 +538,7 @@ describe('AssetRouter', function () {
 
       it('changeTokenConfig() reverts when called by not admin', async function () {
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).changeTokenConfig(signer1.address, randomBigInt(3), randomBigInt(4), false)
-        )
+        await expect(assetRouter.connect(signer1).changeTokenConfig(signer1.address, randomBigInt(3), randomBigInt(4), false))
           .to.revertedWithCustomError(assetRouter, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, await assetRouter.DEFAULT_ADMIN_ROLE());
       });
@@ -602,9 +599,7 @@ describe('AssetRouter', function () {
           await assetRouter.connect(owner).setRoute(fromToken, arg.fromChainId, toToken, arg.toChainId, arg.type);
 
           // prettier-ignore
-          await expect(
-            assetRouter.connect(owner).setRoute(fromToken, arg.fromChainId, toToken, arg.toChainId, arg.type)
-          )
+          await expect(assetRouter.connect(owner).setRoute(fromToken, arg.fromChainId, toToken, arg.toChainId, arg.type))
             .to.emit(assetRouter, 'AssetRouter_RouteSet')
             .withArgs(fromToken, arg.fromChainId, toToken, arg.toChainId, arg.type);
 
@@ -656,9 +651,7 @@ describe('AssetRouter', function () {
         const toChainId = randomChainId;
         await assetRouter.connect(owner).setRoute(fromToken, fromChainId, toToken, toChainId, 1);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(owner).setRoute(nativeLbtcBytes, fromChainId, toToken, toChainId, 1)
-        )
+        await expect(assetRouter.connect(owner).setRoute(nativeLbtcBytes, fromChainId, toToken, toChainId, 1))
           .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_WrongNativeToken');
       });
 
@@ -669,9 +662,7 @@ describe('AssetRouter', function () {
         const toChainId = randomChainId;
         await assetRouter.connect(owner).setRoute(fromToken, fromChainId, toToken, toChainId, 1);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(owner).setRoute(toToken, toChainId, nativeLbtcBytes, fromChainId, 2)
-        )
+        await expect(assetRouter.connect(owner).setRoute(toToken, toChainId, nativeLbtcBytes, fromChainId, 2))
           .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_WrongNativeToken');
       });
 
@@ -769,7 +760,6 @@ describe('AssetRouter', function () {
           const { proof } = await signPayload([notary1, notary2], [true, true], payload);
 
           const sender = arg.msgSender();
-          // @ts-ignore
           const tx = await assetRouter.connect(sender).mint(payload, proof);
           // prettier-ignore
           await expect(tx)
@@ -797,7 +787,6 @@ describe('AssetRouter', function () {
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
 
-        // @ts-ignore
         const tx = stakedLbtc.connect(signer1)['mint(bytes,bytes)'](payload, proof);
         // prettier-ignore
         await expect(tx)
@@ -894,18 +883,14 @@ describe('AssetRouter', function () {
       it('mint() reverts when payload has been used', async function () {
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
         await assetRouter.connect(signer1).mint(payload, proof);
-        // @ts-ignore
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).mint(payload, proof, { gasLimit: 500_000n })
-        )
+        await expect(assetRouter.connect(signer1).mint(payload, proof, { gasLimit: 500_000n }))
           .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_MintProcessingError');
       });
 
       it('mint() reverts when paused', async function () {
         await stakedLbtc.connect(pauser).pause();
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
-        // @ts-ignore
         // prettier-ignore
         await expect(assetRouter.connect(signer1).mint(payload, proof))
           .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_MintProcessingError');
@@ -978,7 +963,6 @@ describe('AssetRouter', function () {
               snapshotTimestamp + DAY
             );
 
-            // @ts-ignore
             const tx = await assetRouter
               .connect(claimer)
               .mintWithFee(payload, proof, feeApprovalPayload, userSignature);
@@ -1021,7 +1005,6 @@ describe('AssetRouter', function () {
           await time.increase(3600);
           const amount = randomBigInt(8);
           const { payload, proof } = await defaultData(recipient, amount);
-          // @ts-ignore
           const tx = await assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature);
           // prettier-ignore
           await expect(tx)
@@ -1075,21 +1058,16 @@ describe('AssetRouter', function () {
         const feeApprovalPayload = getPayloadForAction([1, snapshotTimestamp - 1], 'feeApproval');
         const userSignature = await getFeeTypedMessage(signer1, stakedLbtc, 1, snapshotTimestamp - 1);
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature)
-        )
+        await expect(assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(assetRouter, 'UserSignatureExpired')
           .withArgs(snapshotTimestamp - 1);
       });
 
       it('mintWithFee() reverts when mint payload type is invalid', async function () {
         const { feeApprovalPayload, userSignature } = await defaultData();
+        // @ts-ignore
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(feeApprovalPayload, userSignature, feeApprovalPayload, userSignature)
-        )
+        await expect(assetRouter.connect(claimer).mintWithFee(feeApprovalPayload, userSignature, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(mailbox, 'GMP_InvalidAction')
           .withArgs(GMP_V1_SELECTOR, FEE_APPROVAL_ACTION);
       });
@@ -1097,10 +1075,7 @@ describe('AssetRouter', function () {
       it('mintWithFee() reverts when fee payload type is invalid', async function () {
         const { payload, proof } = await defaultData();
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(payload, proof, payload, proof)
-        )
+        await expect(assetRouter.connect(claimer).mintWithFee(payload, proof, payload, proof))
           .to.revertedWithCustomError(assetRouter, 'InvalidAction')
           .withArgs(FEE_APPROVAL_ACTION, GMP_V1_SELECTOR);
       });
@@ -1122,10 +1097,8 @@ describe('AssetRouter', function () {
         const { payload, proof, feeApprovalPayload, userSignature } = await defaultData(signer1, amount, fee);
         await assetRouter.connect(operator).setMaxMintCommission(stakedLbtc.address, fee);
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature)
-        )
+        // @ts-ignore
+        await expect(assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
       });
 
@@ -1133,10 +1106,8 @@ describe('AssetRouter', function () {
         const { payload, proof, feeApprovalPayload } = await defaultData();
         const userSignature = await getFeeTypedMessage(claimer, stakedLbtc, 1, snapshotTimestamp + DAY);
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature)
-        )
+        // @ts-ignore
+        await expect(assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(assetRouter, 'InvalidFeeApprovalSignature');
       });
 
@@ -1144,10 +1115,8 @@ describe('AssetRouter', function () {
         const { payload, proof, feeApprovalPayload } = await defaultData();
         const userSignature = await getFeeTypedMessage(signer1, stakedLbtc, 2, snapshotTimestamp + DAY);
         // prettier-ignore
-        await expect(
-          // @ts-ignore
-          assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature)
-        )
+        // @ts-ignore
+        await expect(assetRouter.connect(claimer).mintWithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(assetRouter, 'InvalidFeeApprovalSignature');
       });
     });
@@ -1216,17 +1185,13 @@ describe('AssetRouter', function () {
 
         it('batchMint() reverts when there is less payloads than proofs', async function () {
           // prettier-ignore
-          await expect(
-            assetRouter.connect(signer1).batchMint([data1.payload], [data1.proof, data2.proof])
-          )
+          await expect(assetRouter.connect(signer1).batchMint([data1.payload], [data1.proof, data2.proof]))
             .to.be.revertedWithCustomError(stakedLbtc, 'NonEqualLength');
         });
 
         it('batchMint() reverts when there is more payloads than proofs', async function () {
           // prettier-ignore
-          await expect(
-            assetRouter.connect(signer1).batchMint([data1.payload, data2.payload], [data1.proof])
-          )
+          await expect(assetRouter.connect(signer1).batchMint([data1.payload, data2.payload], [data1.proof]))
             .to.be.revertedWithCustomError(stakedLbtc, 'NonEqualLength');
         });
 
@@ -1672,13 +1637,11 @@ describe('AssetRouter', function () {
           .withArgs(stakedLbtc.address, false);
         const amount = 100_000_000n;
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
-        // prettier-ignore
         await expect(
           assetRouter
             .connect(signer1)
             .redeemForBtc(signer1.address, stakedLbtc.address, '0x00143dee6158aac9b40cd766b21a1eb8956e99b1ff03', amount)
-        )
-          .to.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
+        ).to.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
       });
 
       it('redeemForBtc() reverts when amount < toNativeCommission', async function () {
@@ -1690,7 +1653,6 @@ describe('AssetRouter', function () {
         await stakedLbtc.connect(owner).changeRedeemFee(redeemFee);
         const amount = toNativeCommission - 1n;
 
-        // prettier-ignore
         await expect(
           assetRouter
             .connect(signer1)
@@ -1709,13 +1671,11 @@ describe('AssetRouter', function () {
         await stakedLbtc.connect(owner).changeRedeemFee(redeemFee);
         const amount = redeemFee - 1n;
 
-        // prettier-ignore
         await expect(
           assetRouter
             .connect(signer1)
             .redeemForBtc(signer1.address, stakedLbtc.address, '0x00143dee6158aac9b40cd766b21a1eb8956e99b1ff03', amount)
-        )
-          .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+        ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
       });
 
       it('redeemForBtc() reverts when amount is below the min limit', async () => {
@@ -1737,7 +1697,6 @@ describe('AssetRouter', function () {
         // Now 'amount' is just above the dust limit. Let's use an amount 1 less than this.
         const amountJustBelowDustLimit = amount - 1n;
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amountJustBelowDustLimit);
-        // prettier-ignore
         await expect(
           assetRouter
             .connect(signer1)
@@ -1752,9 +1711,7 @@ describe('AssetRouter', function () {
         const p2sh = '0xa914aec38a317950a98baa9f725c0cb7e50ae473ba2f87';
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2sh, amount)
-        )
+        await expect(assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2sh, amount))
           .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
@@ -1763,33 +1720,36 @@ describe('AssetRouter', function () {
         const p2pkh = '0x76a914aec38a317950a98baa9f725c0cb7e50ae473ba2f88ac';
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2pkh, amount)
-        )
+        await expect(assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2pkh, amount))
           .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
       it('redeemForBtc() reverts with P2PK', async () => {
         const amount = 100_000_000n;
         const p2pk =
-          '0x4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac';
+          '0x' +
+          '4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61' +
+          'deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac';
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2pk, amount)
-        )
+        await expect(assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2pk, amount))
           .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
       it('redeemForBtc() reverts with P2MS', async () => {
         const amount = 100_000_000n;
         const p2ms =
-          '0x524104d81fd577272bbe73308c93009eec5dc9fc319fc1ee2e7066e17220a5d47a18314578be2faea34b9f1f8ca078f8621acd4bc22897b03daa422b9bf56646b342a24104ec3afff0b2b66e8152e9018fe3be3fc92b30bf886b3487a525997d00fd9da2d012dce5d5275854adc3106572a5d1e12d4211b228429f5a7b2f7ba92eb0475bb14104b49b496684b02855bc32f5daefa2e2e406db4418f3b86bca5195600951c7d918cdbe5e6d3736ec2abf2dd7610995c3086976b2c0c7b4e459d10b34a316d5a5e753ae';
+          '0x' +
+          '524104d81fd577272bbe73308c93009eec5dc9fc319fc1ee2e7066e17220a5d4' +
+          '7a18314578be2faea34b9f1f8ca078f8621acd4bc22897b03daa422b9bf56646' +
+          'b342a24104ec3afff0b2b66e8152e9018fe3be3fc92b30bf886b3487a525997d' +
+          '00fd9da2d012dce5d5275854adc3106572a5d1e12d4211b228429f5a7b2f7ba9' +
+          '2eb0475bb14104b49b496684b02855bc32f5daefa2e2e406db4418f3b86bca51' +
+          '95600951c7d918cdbe5e6d3736ec2abf2dd7610995c3086976b2c0c7b4e459d10' +
+          'b34a316d5a5e753ae';
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
         // prettier-ignore
-        await expect(
-          assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2ms, amount)
-        )
+        await expect(assetRouter.connect(signer1).redeemForBtc(signer1.address, stakedLbtc.address, p2ms, amount))
           .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
     });
@@ -1920,9 +1880,7 @@ describe('AssetRouter', function () {
             const fromToken = arg.fromToken();
             const amount = await arg.amount();
             // prettier-ignore
-            await expect(
-              assetRouter.connect(arg.msgSender())['redeem(address,address,uint256)'](signer1, fromToken, amount)
-            )
+            await expect(assetRouter.connect(arg.msgSender())['redeem(address,address,uint256)'](signer1, fromToken, amount))
               .to.be.revertedWithCustomError(arg.errContract(), arg.err);
           });
         });
@@ -1932,9 +1890,7 @@ describe('AssetRouter', function () {
           const amount = randomBigInt(6);
           await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID, 0);
           // prettier-ignore
-          await expect(
-            assetRouter.connect(sender)['redeem(address,address,uint256)'](sender.address, stakedLbtc.address, amount)
-          )
+          await expect(assetRouter.connect(sender)['redeem(address,address,uint256)'](sender.address, stakedLbtc.address, amount))
             .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
         });
 
@@ -1943,9 +1899,7 @@ describe('AssetRouter', function () {
           const amount = randomBigInt(6);
           await stakedLbtc.connect(pauser).pause();
           // prettier-ignore
-          await expect(
-            assetRouter.connect(sender)['redeem(address,address,uint256)'](sender.address, stakedLbtc.address, amount)
-          )
+          await expect(assetRouter.connect(sender)['redeem(address,address,uint256)'](sender.address, stakedLbtc.address, amount))
             .to.be.revertedWithCustomError(stakedLbtc, 'EnforcedPause');
         });
       });
@@ -2203,15 +2157,13 @@ describe('AssetRouter', function () {
             const toToken = arg.toToken();
             const recipient = encode(['address'], [arg.recipient()]);
             const amount = await arg.amount();
-            // prettier-ignore
             await expect(
               assetRouter
                 .connect(arg.msgSender())
                 [
                   'redeem(address,bytes32,address,bytes32,bytes32,uint256)'
                 ](arg.fromAddress(), arg.toChainId, fromToken, toToken, recipient, amount)
-            )
-              .to.be.revertedWithCustomError(arg.errContract(), arg.err);
+            ).to.be.revertedWithCustomError(arg.errContract(), arg.err);
           });
         });
 
@@ -2220,15 +2172,13 @@ describe('AssetRouter', function () {
           const amount = randomBigInt(6);
           const recipient = encode(['address'], [sender.address]);
           await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID, 0);
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(sender)
               [
                 'redeem(address,bytes32,address,bytes32,bytes32,uint256)'
               ](sender.address, CHAIN_ID, stakedLbtc.address, nativeLbtcBytes, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
         });
 
         it('redeem() reverts when contract paused', async function () {
@@ -2236,15 +2186,13 @@ describe('AssetRouter', function () {
           const amount = randomBigInt(6);
           const recipient = encode(['address'], [sender.address]);
           await stakedLbtc.connect(pauser).pause();
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(sender)
               [
                 'redeem(address,bytes32,address,bytes32,bytes32,uint256)'
               ](sender.address, CHAIN_ID, stakedLbtc.address, nativeLbtcBytes, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(stakedLbtc, 'EnforcedPause');
+          ).to.be.revertedWithCustomError(stakedLbtc, 'EnforcedPause');
         });
       });
     });
@@ -2339,27 +2287,22 @@ describe('AssetRouter', function () {
         });
         it('deposit() reverts when msgSender is not a fromAddress', async function () {
           const amount = randomBigInt(6);
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer2)
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_Unauthorized');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_Unauthorized');
         });
 
         it('deposit() reverts when amount is 0', async function () {
           // prettier-ignore
-          await expect(
-            assetRouter.connect(signer1)['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, 0n)
-          )
+          await expect(assetRouter.connect(signer1)['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, 0n))
             .to.be.revertedWithCustomError(assetRouter, 'Assets_ZeroAmount');
         });
 
         it('deposit() reverts when amount greater than balance', async function () {
           const balance = await nativeLbtc.balanceOf(signer1);
           const amount = balance + 1n;
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
@@ -2371,36 +2314,30 @@ describe('AssetRouter', function () {
 
         it('deposit() reverts when deposit route is inactive', async function () {
           await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, stakedLbtcBytes, CHAIN_ID, 0);
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, randomBigInt(6))
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
         });
 
         it('deposit() reverts when nativeLBTC paused', async function () {
           await nativeLbtc.connect(pauser).pause();
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, randomBigInt(6))
-          )
-            .to.be.revertedWithCustomError(nativeLbtc, 'EnforcedPause');
+          ).to.be.revertedWithCustomError(nativeLbtc, 'EnforcedPause');
         });
 
         it('deposit() reverts when amount is too small', async function () {
           const minAmount = randomBigInt(8);
           await assetRouter.connect(owner).changeDepositMinAmount(nativeLbtc.address, minAmount);
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, minAmount - 1n)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
         });
       });
     });
@@ -2508,13 +2445,11 @@ describe('AssetRouter', function () {
           const toToken = stakedLbtcBytes;
           const recipient = encode(['address'], [signer1.address]);
           const amount = 0n;
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChain, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'Assets_ZeroAmount');
+          ).to.be.revertedWithCustomError(assetRouter, 'Assets_ZeroAmount');
         });
 
         it('deposit() reverts when recipient is 0 address', async function () {
@@ -2522,13 +2457,11 @@ describe('AssetRouter', function () {
           const toToken = stakedLbtcBytes;
           const recipient = encode(['address'], [ethers.ZeroAddress]);
           const amount = randomBigInt(6);
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChain, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'Assets_ZeroRecipient');
+          ).to.be.revertedWithCustomError(assetRouter, 'Assets_ZeroRecipient');
         });
 
         it('deposit() reverts when amount greater than balance', async function () {
@@ -2537,7 +2470,6 @@ describe('AssetRouter', function () {
           const recipient = encode(['address'], [signer1.address]);
           const balance = await nativeLbtc.balanceOf(signer1);
           const amount = balance + 1n;
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
@@ -2561,13 +2493,11 @@ describe('AssetRouter', function () {
             .to.emit(assetRouter, 'AssetRouter_RouteSet')
             .withArgs(fromToken, fromChainId, toToken, toChainId, type);
 
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChainId, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
         });
 
         it('deposit() reverts when toToken is unknown', async function () {
@@ -2576,13 +2506,11 @@ describe('AssetRouter', function () {
           const recipient = encode(['address'], [signer1.address]);
           const amount = randomBigInt(6);
 
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChainId, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
         });
 
         it('deposit() reverts when toChain is unknown', async function () {
@@ -2591,13 +2519,11 @@ describe('AssetRouter', function () {
           const recipient = encode(['address'], [signer1.address]);
           const amount = randomBigInt(6);
 
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChainId, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_DepositNotAllowed');
         });
 
         it('deposit() reverts when nativeLBTC paused', async function () {
@@ -2606,13 +2532,11 @@ describe('AssetRouter', function () {
           const recipient = encode(['address'], [signer1.address]);
           const amount = randomBigInt(6);
           await nativeLbtc.connect(pauser).pause();
-          // prettier-ignore
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(bytes32,bytes32,bytes32,uint256)'](toChainId, toToken, recipient, amount)
-          )
-            .to.be.revertedWithCustomError(nativeLbtc, 'EnforcedPause');
+          ).to.be.revertedWithCustomError(nativeLbtc, 'EnforcedPause');
         });
       });
     });

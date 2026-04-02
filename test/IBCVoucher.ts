@@ -170,9 +170,7 @@ describe('IBCVoucher', function () {
 
     it('should allow a relayer to wrap LBTC to a given address with fee control', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, amount - fee)
-      )
+      await expect(ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, amount - fee))
         .to.emit(lbtc, 'Transfer')
         .withArgs(relayer.address, await ibcVoucher.getAddress(), amount)
         .to.emit(lbtc, 'Transfer')
@@ -198,9 +196,7 @@ describe('IBCVoucher', function () {
 
     it('should not allow to wrapTo with amount equal to or below fee amount', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, fee, 0)
-      )
+      await expect(ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, fee, 0))
         .to.be.revertedWithCustomError(ibcVoucher, 'AmountTooLow');
     });
 
@@ -213,9 +209,7 @@ describe('IBCVoucher', function () {
 
     it('should not allow wrapTo with slippage protection exceeded', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, amount - fee + 1n)
-      )
+      await expect(ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, amount - fee + 1n))
         .to.be.revertedWithCustomError(ibcVoucher, 'SlippageExceeded')
         .withArgs(amount - fee, amount - fee + 1n);
     });
@@ -294,9 +288,7 @@ describe('IBCVoucher', function () {
 
     it('should not allow just anyone to wrap LBTC to a given address', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(signer1)['wrapTo(address,uint256,uint256)'](signer2.address, amount, 0)
-      )
+      await expect(ibcVoucher.connect(signer1)['wrapTo(address,uint256,uint256)'](signer2.address, amount, 0))
         .to.be.revertedWithCustomError(ibcVoucher, 'AccessControlUnauthorizedAccount');
     });
 
@@ -333,9 +325,7 @@ describe('IBCVoucher', function () {
 
     it('should disallow `wrapTo` when paused', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, 0)
-      )
+      await expect(ibcVoucher.connect(relayer)['wrapTo(address,uint256,uint256)'](signer1.address, amount, 0))
         .to.be.revertedWithCustomError(ibcVoucher, 'EnforcedPause');
     });
 
@@ -416,9 +406,7 @@ describe('IBCVoucher', function () {
 
     it('setRateLimit: rejects when called by not admin', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(signer1).setRateLimit(rateLimitPercent, oneHour, await time.latest())
-      )
+      await expect(ibcVoucher.connect(signer1).setRateLimit(rateLimitPercent, oneHour, await time.latest()))
         .to.be.revertedWithCustomError(ibcVoucher, 'AccessControlUnauthorizedAccount');
     });
 
@@ -615,17 +603,13 @@ describe('IBCVoucher', function () {
 
     it('setRateLimit: rejects when start time in the future', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(admin).setRateLimit(rateLimitPercent, oneHour, (await time.latest()) + 100)
-      )
+      await expect(ibcVoucher.connect(admin).setRateLimit(rateLimitPercent, oneHour, (await time.latest()) + 100))
         .to.be.revertedWithCustomError(ibcVoucher, 'FutureStartTime');
     });
 
     it('setRateLimit: rejects when threshold is beyond 100%', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(admin).setRateLimit(RATIO_MULTIPLIER + 1n, oneHour, (await time.latest()) - 1)
-      )
+      await expect(ibcVoucher.connect(admin).setRateLimit(RATIO_MULTIPLIER + 1n, oneHour, (await time.latest()) - 1))
         .to.be.revertedWithCustomError(ibcVoucher, 'InconsistentThreshold');
     });
 
@@ -641,9 +625,7 @@ describe('IBCVoucher', function () {
 
     it('setRateLimit: rejects when threshold is 0', async function () {
       // prettier-ignore
-      await expect(
-        ibcVoucher.connect(admin).setRateLimit(0n, oneHour, (await time.latest()) - 1)
-      )
+      await expect(ibcVoucher.connect(admin).setRateLimit(0n, oneHour, (await time.latest()) - 1))
         .to.be.revertedWithCustomError(ibcVoucher, 'ZeroThreshold');
     });
   });

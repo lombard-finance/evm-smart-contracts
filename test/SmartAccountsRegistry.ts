@@ -61,13 +61,20 @@ const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b96
 const tweak =
   '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
   'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
-  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef';
 const signature1 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
+  '0x' +
+  'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+  '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
 const signature2 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
+  '0x' +
+  'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+  '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
 const signature3 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
+  '0x' +
+  'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+  '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
 const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
 const signatures1 = '0x' + signature1.substring(2);
 const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
@@ -744,7 +751,6 @@ describe('SmartAccountsRegistry', function () {
           .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
-
       });
 
       it('deliverAndHandle() rejects LockCompleted', async function () {
@@ -1875,7 +1881,8 @@ describe('SmartAccountsRegistry', function () {
     const tweakPart2 =
       '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
       'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
-      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+      'ef0123456789abcdef0123456789abcdef';
     const signatures = signatures3;
     describe('Rebalance with LIFO strategy', function () {
       before(async function () {

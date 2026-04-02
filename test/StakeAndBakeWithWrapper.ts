@@ -280,25 +280,19 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       const anotherSnb = ethers.Wallet.createRandom().address;
       const anotherToken = ethers.ZeroAddress;
       // prettier-ignore
-      await expect(
-        erc4626Wrapper.connect(owner).addStakeAndBake(anotherSnb, anotherToken)
-      )
+      await expect(erc4626Wrapper.connect(owner).addStakeAndBake(anotherSnb, anotherToken))
         .to.be.revertedWithCustomError(erc4626Wrapper, 'ZeroAddress');
     });
 
     it('addStakeAndBake rejects when called by not admin', async function () {
       // prettier-ignore
-      await expect(
-        erc4626Wrapper.connect(signer1).addStakeAndBake(stakeAndBake.address, stakedLbtc.address)
-      )
+      await expect(erc4626Wrapper.connect(signer1).addStakeAndBake(stakeAndBake.address, stakedLbtc.address))
         .to.be.revertedWithCustomError(erc4626Wrapper, 'AccessControlUnauthorizedAccount');
     });
 
     it('removeStakeAndBake rejects when called by not admin', async function () {
       // prettier-ignore
-      await expect(
-        erc4626Wrapper.connect(signer1).removeStakeAndBake(stakeAndBake.address)
-      )
+      await expect(erc4626Wrapper.connect(signer1).removeStakeAndBake(stakeAndBake.address))
         .to.be.revertedWithCustomError(erc4626Wrapper, 'AccessControlUnauthorizedAccount');
     });
 
@@ -409,7 +403,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       );
       const depositPayload = encode(['uint256'], [expectedShares]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(claimer).stakeAndBake({
           permitPayload: permitPayload,
@@ -418,8 +411,7 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
+      ).to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
     });
 
     it('deposit lbtc: rejects when contract is paused', async function () {
@@ -429,24 +421,20 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       await stakedLbtc.connect(minter)['mint(address,uint256)'](signer3.address, amountToStake);
       await stakedLbtc.connect(signer3).approve(erc4626Wrapper.address, amountToStake);
 
-      // prettier-ignore
       await expect(
         erc4626Wrapper
           .connect(signer3)
           [
             'deposit(address,uint256,address,uint256)'
           ](stakedLbtc.address, amountToStake, signer3.address, expectedShares)
-      )
-        .to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
+      ).to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
     });
 
     it('deposit LBTCv: rejects when contract is paused', async function () {
       const amount = await vedavault.balanceOf(signer1);
       await vedavault.connect(signer1).approve(erc4626Wrapper.address, amount);
       // prettier-ignore
-      await expect(
-        erc4626Wrapper.connect(signer1)['deposit(uint256,address)'](amount, signer1.address)
-      )
+      await expect(erc4626Wrapper.connect(signer1)['deposit(uint256,address)'](amount, signer1.address))
         .to.be.revertedWithCustomError(erc4626Wrapper, 'EnforcedPause');
     });
 
@@ -641,7 +629,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
         );
         const depositPayload = encode(['uint256'], [minVaultTokenAmount]);
 
-        // prettier-ignore
         await expect(
           stakeAndBake.connect(claimer).stakeAndBake({
             permitPayload: permitPayload,
@@ -651,8 +638,7 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
             amount: stakeAmount
           })
           // @ts-ignore
-        )
-          .to.be.revertedWithCustomError(...arg.customError());
+        ).to.be.revertedWithCustomError(...arg.customError());
       });
     });
 
@@ -736,7 +722,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       );
       const depositPayload = encode(['uint256'], [expectedShares]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(claimer).stakeAndBake({
           permitPayload: permitPayload,
@@ -745,8 +730,7 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(erc4626Wrapper, 'UnauthorizedAccount');
+      ).to.be.revertedWithCustomError(erc4626Wrapper, 'UnauthorizedAccount');
     });
 
     it('stakeAndBake: rejects when depositor is not set', async function () {
@@ -783,7 +767,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       );
       const depositPayload = encode(['uint256'], [expectedShares]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(claimer).stakeAndBake({
           permitPayload: permitPayload,
@@ -792,8 +775,7 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
           proof: data.proof,
           amount: stakeAmount
         })
-      )
-        .to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
+      ).to.be.revertedWithCustomError(stakeAndBake, 'NoDepositorSet');
     });
 
     it('stakeAndBakeInternal: rejects when called by not the contract itself', async function () {
@@ -822,7 +804,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       );
       const depositPayload = encode(['uint256'], [expectedShares]);
 
-      // prettier-ignore
       await expect(
         stakeAndBake.connect(claimer).stakeAndBakeInternal({
           permitPayload: permitPayload,
@@ -886,7 +867,6 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
 
       await changeAssetSupplyOnWrapper(1n);
 
-      // prettier-ignore
       await expect(
         erc4626Wrapper
           .connect(stakeAndBakeMock)
@@ -1102,9 +1082,7 @@ describeFork('StakeandBake_with_ERC4626VaultWrapper', function () {
       await vedavault.connect(signer3).transfer(erc4626Wrapper.address, expectedSharesAdd);
 
       // prettier-ignore
-      await expect(
-        erc4626Wrapper.connect(owner).rescueERC20(vedavault.address, dummy.address, expectedSharesAdd + 1n)
-      )
+      await expect(erc4626Wrapper.connect(owner).rescueERC20(vedavault.address, dummy.address, expectedSharesAdd + 1n))
         .to.revertedWithCustomError(erc4626Wrapper, 'RescueAssetAmountTooBig');
     });
 
