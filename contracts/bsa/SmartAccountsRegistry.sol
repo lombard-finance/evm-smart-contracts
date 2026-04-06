@@ -8,6 +8,8 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IHandler, GMPUtils} from "../gmp/IHandler.sol";
 import {IMailbox} from "../gmp/IMailbox.sol";
 import {IBaseLBTC} from "../LBTC/interfaces/IBaseLBTC.sol";
@@ -24,6 +26,9 @@ contract SmartAccountsRegistry is
     AccessControlDefaultAdminRulesUpgradeable,
     ReentrancyGuardUpgradeable
 {
+    using SafeERC20 for IERC20;
+    using EnumerableSet for EnumerableSet.AddressSet;
+
     error MailboxExpected();
     error WrongSender();
     error GmpMessageProcessingError(bytes res);
@@ -32,6 +37,8 @@ contract SmartAccountsRegistry is
     error UnknownMesageType(bytes4 selector);
     error WrongUtxoStatus();
     error WrondArrayStartIndex();
+    error DefiProtocolAlreadyAdded();
+    error DefiProtocolNotFound();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event SarConfigChanged(address indexed prevVal, address indexed newVal);
@@ -54,8 +61,8 @@ contract SmartAccountsRegistry is
         mapping(address => AccountInfo) accountInfo;
         mapping(bytes32 => UTXOStatus) utxoStatus;
         mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
-        // supported defi protocols for which deposited collateral is counted as funds under user control
-        IDeFiProtocolAdapter[] defiProtocols;
+        /// @dev Supported defi protocol adapter addresses (deposited collateral counted in _currentBalance; also used for LockConfirmed auto-deposit).
+        EnumerableSet.AddressSet defiProtocols;
         bytes32 ledgerChainId;
         mapping(bytes32 => TweakData) tweakData;
         mapping(bytes32 => UTXO) utxos;
@@ -120,8 +127,12 @@ contract SmartAccountsRegistry is
     function addDefiProtocol(
         IDeFiProtocolAdapter protocol_
     ) external onlyRole(OPERATOR_ROLE) {
-        _getSmartAccountsRegistryStorage().defiProtocols.push(protocol_);
-
+        if (address(protocol_) == address(0)) revert ZeroAddress();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if (!$.defiProtocols.add(address(protocol_)))
+            revert DefiProtocolAlreadyAdded();
+        IERC20($.token).forceApprove(address(protocol_), type(uint256).max);
         emit AddedDefiProtocol(address(protocol_));
     }
 
@@ -129,19 +140,14 @@ contract SmartAccountsRegistry is
      * @inheritdoc ISmartAccountRegistry
      */
     function removeDefiProtocol(
-        uint256 index_
+        address protocol_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (protocol_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (index_ >= $.defiProtocols.length) {
-            revert InvalidIndex();
-        }
-
-        address removedProtocol_ = address($.defiProtocols[index_]);
-        $.defiProtocols[index_] = $.defiProtocols[$.defiProtocols.length - 1];
-        $.defiProtocols.pop();
-
-        emit RemovedDefiProtocol(removedProtocol_);
+        if (!$.defiProtocols.remove(protocol_)) revert DefiProtocolNotFound();
+        IERC20($.token).forceApprove(address(protocol_), 0);
+        emit RemovedDefiProtocol(protocol_);
     }
 
     function getDefiProtocol(
@@ -149,11 +155,8 @@ contract SmartAccountsRegistry is
     ) external view returns (IDeFiProtocolAdapter) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (index_ >= $.defiProtocols.length) {
-            revert InvalidIndex();
-        }
-
-        return $.defiProtocols[index_];
+        if (index_ >= $.defiProtocols.length()) revert InvalidIndex();
+        return IDeFiProtocolAdapter($.defiProtocols.at(index_));
     }
 
     /**
@@ -190,6 +193,7 @@ contract SmartAccountsRegistry is
         return _getSmartAccountsRegistryStorage().ledgerChainId;
     }
 
+    /// @inheritdoc ISmartAccountRegistry
     function token() external view returns (address) {
         return _getSmartAccountsRegistryStorage().token;
     }
@@ -289,7 +293,7 @@ contract SmartAccountsRegistry is
 
     function handlePayload(
         GMPUtils.Payload memory payload
-    ) external override returns (bytes memory) {
+    ) external override nonReentrant returns (bytes memory) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         if (_msgSender() != address($.mailbox)) {
@@ -311,26 +315,6 @@ contract SmartAccountsRegistry is
             BsaAssets.LockConfirmedMsg memory decodedMsg = BsaAssets
                 .decodeLockConfirmedMsg(rawPayload);
             _verifyAndMint($, decodedMsg);
-        } else if (selector == BsaAssets.ARBITER_VERSION_MSG_SELECTOR) {
-            BsaAssets.ArbiterVersionMsg memory decodedMsg = BsaAssets
-                .decodeArbiterVersionMsg(rawPayload);
-            _setArbiterVersionValidity(
-                $,
-                ISarConfig.ArbiterVersionValidity(
-                    decodedMsg.pcr0,
-                    decodedMsg.expiration,
-                    decodedMsg.signature
-                )
-            );
-            // } else if (selector == BsaAssets.FEE_UPDATED_MSG_SELECTOR) {
-            //     BsaAssets.FeeUpdatedMsg memory decodedMsg = BsaAssets
-            //         .decodeFeeUpdatedMsg(rawPayload);
-            //     _addNewFee(
-            //         $,
-            //         decodedMsg.timestamp,
-            //         decodedMsg.fee,
-            //         decodedMsg.nonce
-            //     );
         } else {
             revert UnknownMesageType(selector);
         }
@@ -400,16 +384,11 @@ contract SmartAccountsRegistry is
                 spentUtxo.value
             );
 
-            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
+            _sendLockDiscarded(
+                $,
                 spentUtxo.txId,
                 spentUtxo.vout,
-                uint8(UTXOStatus.SpentOnRebalance)
-            );
-            $.mailbox.send(
-                $.ledgerChainId,
-                BsaAssets.BSA_MODULE_ADDRESS,
-                BsaAssets.LEDGER_CALLER,
-                rawPayload
+                UTXOStatus.SpentOnRebalance
             );
 
             accountInfo_.utxoIds[spentUtxos_[i]] = accountInfo_.utxoIds[
@@ -585,8 +564,7 @@ contract SmartAccountsRegistry is
      */
     function getCurrentFee() external view returns (ISarConfig.Fee memory) {
         return
-            _getFee(
-                _getSmartAccountsRegistryStorage(),
+            _getSmartAccountsRegistryStorage().config.getFee(
                 uint64(block.timestamp)
             );
     }
@@ -627,13 +605,12 @@ contract SmartAccountsRegistry is
         );
 
         // and collateral deposited in supported defi protocols
-        for (uint256 i = 0; i < $.defiProtocols.length; ) {
-            controlledAmount_ += $.defiProtocols[i].deposited(
-                constrainedToken_,
-                account_
-            );
+        uint256 len = $.defiProtocols.length();
+        for (uint256 i; i < len; ) {
+            controlledAmount_ += IDeFiProtocolAdapter($.defiProtocols.at(i))
+                .deposited(account_);
             unchecked {
-                i++;
+                ++i;
             }
         }
 
@@ -651,7 +628,7 @@ contract SmartAccountsRegistry is
             revert UTXOAlreadyUsed();
         }
         bytes32 tweakKey = keccak256(
-            abi.encodePacked($.token, lockMsg.dstAddress, lockMsg.tweak)
+            abi.encodePacked($.token, lockMsg.defiAddress, lockMsg.tweak)
         );
         bytes storage unlockAddressScript = $
             .tweakData[tweakKey]
@@ -662,12 +639,12 @@ contract SmartAccountsRegistry is
         } else if (
             !BytesArrays.Same(unlockAddressScript, lockMsg.unlockAddressScript)
         ) {
-            $.rejectedUtxos[lockMsg.dstAddress][utxoIdentifier_] = true;
+            $.rejectedUtxos[lockMsg.defiAddress][utxoIdentifier_] = true;
         }
 
         if (
             _checkAndNotifyIfRejected(
-                lockMsg.dstAddress,
+                lockMsg.defiAddress,
                 utxoIdentifier_,
                 lockMsg.txId,
                 lockMsg.vout,
@@ -682,23 +659,25 @@ contract SmartAccountsRegistry is
         }
 
         $.utxos[utxoIdentifier_] = UTXO(
-            lockMsg.amount,
+            lockMsg.value,
             lockMsg.txId,
             lockMsg.vout,
             lockMsg.timestamp,
             tweakKey,
-            lockMsg.dstAddress,
+            lockMsg.defiAddress,
             lockMsg.unlockingChallengeResolutionSig,
             lockMsg.rebalanceChallengeResolutionSig,
-            lockMsg.operatorUnlockSig
+            lockMsg.operatorUnlockSig,
+            lockMsg.defiAdapterAddress
         );
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralPending;
 
         emit LockPending(
-            lockMsg.dstAddress,
+            lockMsg.defiAddress,
             lockMsg.txId,
             lockMsg.vout,
-            lockMsg.amount
+            lockMsg.value,
+            lockMsg.defiAdapterAddress
         );
         return;
     }
@@ -730,7 +709,47 @@ contract SmartAccountsRegistry is
         accountInfo_.utxoIds.push(utxoIdentifier_);
         $.utxoStatus[utxoIdentifier_] = UTXOStatus.CollateralActive;
         accountInfo_.expectedBalance += utxo.value;
-        IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
+
+        if (
+            utxo.defiAdapterAddress != address(0) &&
+            $.defiProtocols.contains(utxo.defiAdapterAddress)
+        ) {
+            IBaseLBTC($.token).mint(address(this), utxo.value);
+            IERC20 t = IERC20($.token);
+            address adapter = utxo.defiAdapterAddress;
+            try
+                IDeFiProtocolAdapter(adapter).deposit(
+                    utxo.dstAddress,
+                    utxo.value,
+                    ""
+                )
+            returns (bytes memory depositResult) {
+                emit LockActivatedDeposited(
+                    utxo.dstAddress,
+                    adapter,
+                    utxo.value,
+                    depositResult
+                );
+            } catch (bytes memory revertData) {
+                t.safeTransfer(utxo.dstAddress, utxo.value);
+                emit LockActivatedDepositSkipped(
+                    utxo.dstAddress,
+                    adapter,
+                    utxo.value,
+                    revertData
+                );
+            }
+        } else {
+            IBaseLBTC($.token).mint(utxo.dstAddress, utxo.value);
+            if (utxo.defiAdapterAddress != address(0)) {
+                emit LockActivatedDepositSkipped(
+                    utxo.dstAddress,
+                    utxo.defiAdapterAddress,
+                    utxo.value,
+                    hex"01"
+                );
+            }
+        }
 
         emit LockActivated(utxo.dstAddress, utxo.txId, utxo.vout, utxo.value);
     }
@@ -798,18 +817,7 @@ contract SmartAccountsRegistry is
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
-            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
-                utxo_.txId,
-                utxo_.vout,
-                uint8(UTXOStatus.Unlocked)
-            );
-
-            $.mailbox.send(
-                $.ledgerChainId,
-                BsaAssets.BSA_MODULE_ADDRESS,
-                BsaAssets.LEDGER_CALLER,
-                rawPayload
-            );
+            _sendLockDiscarded($, utxo_.txId, utxo_.vout, UTXOStatus.Unlocked);
 
             emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
@@ -869,18 +877,7 @@ contract SmartAccountsRegistry is
     ) internal returns (bool) {
         if (_isRejected(dstAddress_, utxoIdentifier_, $)) {
             // revert UTXORejected();
-            bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
-                txId_,
-                vout_,
-                uint8(UTXOStatus.Rejected)
-            );
-
-            $.mailbox.send(
-                $.ledgerChainId,
-                BsaAssets.BSA_MODULE_ADDRESS,
-                BsaAssets.LEDGER_CALLER,
-                rawPayload
-            );
+            _sendLockDiscarded($, txId_, vout_, UTXOStatus.Rejected);
             $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
             return true;
         }
@@ -892,6 +889,25 @@ contract SmartAccountsRegistry is
         uint32 vout_
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(txId_, vout_));
+    }
+
+    function _sendLockDiscarded(
+        SmartAccountsRegistryStorage storage $,
+        bytes32 txId_,
+        uint32 vout_,
+        UTXOStatus status_
+    ) internal {
+        bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
+            txId_,
+            vout_,
+            uint8(status_)
+        );
+        $.mailbox.send(
+            $.ledgerChainId,
+            BsaAssets.BSA_MODULE_ADDRESS,
+            BsaAssets.LEDGER_CALLER,
+            rawPayload
+        );
     }
 
     function _changeMailbox(address newVal) internal {
@@ -916,13 +932,6 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit LedgerChainIdChanged($.ledgerChainId, newVal);
         $.ledgerChainId = newVal;
-    }
-
-    function _setArbiterVersionValidity(
-        SmartAccountsRegistryStorage storage $,
-        ISarConfig.ArbiterVersionValidity memory validity_
-    ) internal {
-        $.config.setArbiterVersionValidity(validity_);
     }
 
     function _setDefaultRebalanceStrategy(IRebalanceStrategy newVal) internal {
@@ -975,22 +984,6 @@ contract SmartAccountsRegistry is
         }
         revert RebalanceStargegyUnknown();
     }
-
-    function _getFee(
-        SmartAccountsRegistryStorage storage $,
-        uint64 timestamp
-    ) internal view returns (ISarConfig.Fee memory) {
-        return $.config.getFee(timestamp);
-    }
-
-    // function _addNewFee(
-    //     SmartAccountsRegistryStorage storage $,
-    //     uint64 timestamp,
-    //     uint32 fee,
-    //     uint16 nonce
-    // ) internal {
-    //     return $.config.addNewFee(timestamp, fee, nonce);
-    // }
 
     function _getUTXOsForAccount(
         address account_,

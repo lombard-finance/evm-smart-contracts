@@ -14,17 +14,21 @@ library BsaAssets {
     error BsaAssets_ZeroTimestamp();
     error BsaAssets_EmptyAddressScript();
     error BsaAssets_UnexpectedSigArrayLength();
+    error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
+    /// @dev Matches Ledger lockPendingMsgArgs order: txid, vout|timestamp, value, defi, defiAdapter, tweak, signatures (3×64), unlockAddressScript.
     struct LockPendingMsg {
         bytes32 txId;
         uint32 vout;
-        uint256 amount;
-        address dstAddress;
+        uint64 timestamp;
+        uint256 value;
+        address defiAddress;
+        /// @dev Not part of tweak data; lock-related only (zero if not set).
+        address defiAdapterAddress;
         bytes tweak;
+        bytes operatorUnlockSig;
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
-        bytes operatorUnlockSig;
-        uint64 timestamp;
         bytes unlockAddressScript;
     }
 
@@ -45,9 +49,9 @@ library BsaAssets {
         uint16 nonce; // The fee update nonce
     }
 
-    // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes,bytes,bytes)"))
-    //                                 txid  out|timestamp amount dstAddress tweak signatures unlockAddressScript
-    bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xe1745705;
+    // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes32,bytes,bytes,bytes)"))
+    // Ledger-aligned: txid, vout|timestamp, value, defiAddress, defiAdapterAddress, tweak, signatures (3×64), unlockAddressScript
+    bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xbeeafb41;
     // bytes4(keccak256("LockConfirmed(bytes32,uint32)"))
     //                                   txid   vout
     bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0xdb9ee7d1;
@@ -81,14 +85,9 @@ library BsaAssets {
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
     uint256 internal constant SIG_SECTION_LENGTH_3_SIGS = SIG_SIZE * 3;
-    uint256 internal constant SIG_SECTION_LENGTH_1_SIG = SIG_SIZE * 1;
-    uint256 internal constant LOCK_PENDING_MSG_MIN_LEN_WO_SIG =
-        4 + 9 * ABI_SLOT_SIZE;
+    /// @dev Ledger lockPendingMsgMinLength = abi.SelectorLength + 9*ethcommon.HashLength
     uint256 internal constant LOCK_PENDING_MSG_MIN_LENGTH =
-        LOCK_PENDING_MSG_MIN_LEN_WO_SIG +
-            SIG_SECTION_LENGTH_1_SIG +
-            2 *
-            ABI_SLOT_SIZE;
+        4 + 9 * ABI_SLOT_SIZE;
     uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 2 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
@@ -105,7 +104,6 @@ library BsaAssets {
             );
         }
         bytes4 selector;
-        bytes memory sigArray;
         bytes memory rawPayloadShifted;
         assembly {
             selector := mload(add(rawPayload, 0x20)) // first 4 bytes
@@ -119,36 +117,20 @@ library BsaAssets {
             );
         }
 
-        bytes32 rawDstAddress;
-        uint256 voutAndTimestamp;
-        (
-            lockPendingMsg.txId,
-            voutAndTimestamp,
-            lockPendingMsg.amount,
-            rawDstAddress,
-            lockPendingMsg.tweak,
-            sigArray,
-            lockPendingMsg.unlockAddressScript
-        ) = abi.decode(
-            rawPayloadShifted,
-            (bytes32, uint256, uint256, bytes32, bytes, bytes, bytes)
+        bytes memory sigArray;
+        (lockPendingMsg, sigArray) = _decodeLockPendingMsgBody(
+            rawPayloadShifted
         );
-        if (lockPendingMsg.amount == 0) {
+
+        if (lockPendingMsg.value == 0) {
             revert BsaAssets_ZeroAmount();
         }
         if (lockPendingMsg.txId == bytes32(0)) {
             revert BsaAssets_ZeroTxId();
         }
-        lockPendingMsg.dstAddress = GMPUtils.bytes32ToAddress(rawDstAddress);
-        if (lockPendingMsg.dstAddress == address(0)) {
+        if (lockPendingMsg.defiAddress == address(0)) {
             revert BsaAssets_ZeroAddress();
         }
-        lockPendingMsg.vout = uint32(
-            (voutAndTimestamp & VOUT_MASK) >> VOUT_SHIFT
-        );
-        lockPendingMsg.timestamp = uint64(
-            (voutAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
-        );
         if (lockPendingMsg.timestamp == 0) {
             revert BsaAssets_ZeroTimestamp();
         }
@@ -156,55 +138,77 @@ library BsaAssets {
             revert BsaAssets_EmptyAddressScript();
         }
 
-        bytes memory sig1 = new bytes(SIG_SIZE);
-        bytes memory sig2;
-        bytes memory sig3;
-        if (sigArray.length == SIG_SECTION_LENGTH_3_SIGS) {
-            sig2 = new bytes(SIG_SIZE);
-            sig3 = new bytes(SIG_SIZE);
-            assembly {
-                let src := add(sigArray, 0x20)
-                let end := add(src, SIG_SIZE)
-                let dst := sig1
-                for {} lt(src, end) {} {
-                    dst := add(dst, 0x20)
-                    mstore(dst, mload(src))
-                    src := add(src, 0x20)
-                }
-                end := add(end, SIG_SIZE)
-                dst := sig2
-                for {} lt(src, end) {} {
-                    dst := add(dst, 0x20)
-                    mstore(dst, mload(src))
-                    src := add(src, 0x20)
-                }
-                end := add(end, SIG_SIZE)
-                dst := sig3
-                for {} lt(src, end) {} {
-                    dst := add(dst, 0x20)
-                    mstore(dst, mload(src))
-                    src := add(src, 0x20)
-                }
-            }
-        } else if (sigArray.length == SIG_SECTION_LENGTH_1_SIG) {
-            sig2 = new bytes(0);
-            sig3 = new bytes(0);
-            assembly {
-                let src := add(sigArray, 0x20)
-                let end := add(src, SIG_SIZE)
-                let dst := sig1
-                for {} lt(src, end) {} {
-                    dst := add(dst, 0x20)
-                    mstore(dst, mload(src))
-                    src := add(src, 0x20)
-                }
-            }
-        } else {
+        if (sigArray.length != SIG_SECTION_LENGTH_3_SIGS) {
             revert BsaAssets_UnexpectedSigArrayLength();
         }
-        lockPendingMsg.operatorUnlockSig = sig1;
-        lockPendingMsg.unlockingChallengeResolutionSig = sig2;
-        lockPendingMsg.rebalanceChallengeResolutionSig = sig3;
+        lockPendingMsg.operatorUnlockSig = _sliceBytes(sigArray, 0, SIG_SIZE);
+        lockPendingMsg.unlockingChallengeResolutionSig = _sliceBytes(
+            sigArray,
+            SIG_SIZE,
+            SIG_SIZE
+        );
+        lockPendingMsg.rebalanceChallengeResolutionSig = _sliceBytes(
+            sigArray,
+            SIG_SIZE * 2,
+            SIG_SIZE
+        );
+    }
+
+    /// @dev Splits ABI-decoded body into struct + sig bytes to avoid stack-too-deep.
+    function _decodeLockPendingMsgBody(
+        bytes memory rawPayloadShifted
+    ) internal pure returns (LockPendingMsg memory m, bytes memory sigArray) {
+        bytes32 rawDefiAddress;
+        bytes32 rawDefiAdapterAddress;
+        uint256 voutAndTimestamp;
+        (
+            m.txId,
+            voutAndTimestamp,
+            m.value,
+            rawDefiAddress,
+            rawDefiAdapterAddress,
+            m.tweak,
+            sigArray,
+            m.unlockAddressScript
+        ) = abi.decode(
+            rawPayloadShifted,
+            (bytes32, uint256, uint256, bytes32, bytes32, bytes, bytes, bytes)
+        );
+        m.defiAddress = GMPUtils.bytes32ToAddress(rawDefiAddress);
+        m.defiAdapterAddress = GMPUtils.bytes32ToAddress(rawDefiAdapterAddress);
+        m.vout = uint32((voutAndTimestamp & VOUT_MASK) >> VOUT_SHIFT);
+        m.timestamp = uint64(
+            (voutAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
+        );
+    }
+
+    /// @dev Memory copy: full 32-byte words via mload/mstore, tail byte-by-byte (cheaper than Solidity loop).
+    function _sliceBytes(
+        bytes memory b,
+        uint256 start,
+        uint256 length
+    ) internal pure returns (bytes memory out) {
+        if (start + length > b.length) {
+            revert BsaAssets_SliceOutOfBounds(b.length, start + length);
+        }
+        out = new bytes(length);
+        assembly {
+            let src := add(add(b, 0x20), start)
+            let dst := add(out, 0x20)
+            let chunkEnd := add(dst, and(length, not(0x1f)))
+            for {} lt(dst, chunkEnd) {} {
+                mstore(dst, mload(src))
+                dst := add(dst, 0x20)
+                src := add(src, 0x20)
+            }
+            let tailEnd := add(add(out, 0x20), length)
+            for {} lt(dst, tailEnd) {} {
+                // first byte at `src` is MSB of the loaded word
+                mstore8(dst, shr(0xf8, mload(src)))
+                dst := add(dst, 1)
+                src := add(src, 1)
+            }
+        }
     }
 
     function decodeLockConfirmedMsg(

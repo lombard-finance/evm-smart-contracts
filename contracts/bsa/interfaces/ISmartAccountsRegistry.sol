@@ -37,13 +37,31 @@ interface ISmartAccountRegistry {
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value
+        uint256 value,
+        address defiAdapter
     );
     event LockActivated(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
         uint256 value
+    );
+    /// @dev Emitted when LockConfirmed mints to SAR and deposits via a whitelisted defi adapter.
+    /// @param depositResult ABI-encoded return data from `IDeFiProtocolAdapter.deposit` (may be empty).
+    event LockActivatedDeposited(
+        address indexed account,
+        address indexed adapter,
+        uint256 value,
+        bytes depositResult
+    );
+    /// @dev Emitted when LockConfirmed had a defi adapter set but deposit was skipped (not whitelisted or
+    ///      `deposit` reverted); user received minted tokens directly or via transfer from SAR.
+    /// @param reason Full revert data from a failed `deposit`, or `hex"01"` when adapter was set but not whitelisted.
+    event LockActivatedDepositSkipped(
+        address indexed account,
+        address indexed adapter,
+        uint256 value,
+        bytes reason
     );
 
     event LockRejected(
@@ -71,6 +89,8 @@ interface ISmartAccountRegistry {
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
+        /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of dstAddress.
+        address defiAdapterAddress;
     }
 
     struct UTXOshort {
@@ -121,9 +141,14 @@ interface ISmartAccountRegistry {
      * @dev ATTENTION: this function will potentially lower the controlled amount of all
      * accounts, potentially triggering rebalance for all of them.
      *
-     * @param index_ the index of the defi protocol to remove
+     * @param protocol_ address of the defi protocol adapter to remove
      */
-    function removeDefiProtocol(uint256 index_) external;
+    function removeDefiProtocol(address protocol_) external;
+
+    /**
+     * ERC-20 token (e.g. LBTC) whose balances and DeFi positions are tracked by this registry.
+     */
+    function token() external view returns (address);
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs

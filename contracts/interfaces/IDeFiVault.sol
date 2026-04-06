@@ -9,4 +9,16 @@ interface IDeFiVault {
     ) external view returns (uint256);
 
     function btcb() external view returns (IERC20);
+
+    /**
+     * @notice Deposit function interface.
+     * @param owner The address of the user who will receive the shares
+     * @param depositPayload Optional ABI encoded parameters needed for a deposit call
+     * @return Number of shares minted for deposit
+     */
+    function deposit(
+        address owner,
+        uint256 depositAmount,
+        bytes calldata depositPayload // TODO: consider removing this parameter
+    ) external returns (bytes memory);
 }

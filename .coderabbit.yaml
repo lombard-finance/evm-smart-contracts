@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+reviews:
+  profile: "assertive"
+  path_filters:
+    - "!.vscode/**"
+    - "!.idea/**"
+    - "!assets/**"
+    - "!.openzeppelin/**"
+    - "!docs/**"
+    - "!.cursor/**"
+    - "!**/.env*"
+    - "!ignition/**"
+    - "!node_modules/**"
+    - "!artifacts/**"
+    - "!cache/**"
+
+knowledge_base:
+  web_search:
+    enabled: true
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "**/CONTRIBUTING.md"
+      - "**/AGENTS.md"

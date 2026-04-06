@@ -97,6 +97,7 @@ interface IHub {
 }
 
 type ReserveFlags is uint8;
+
 interface ISpoke {
     /// @notice Reserve level data.
     /// @dev underlying The address of the underlying asset.
@@ -150,4 +151,19 @@ interface ISpoke {
         uint256 reserveId,
         address user
     ) external view returns (UserPosition memory);
+
+    /// @notice Supplies an amount of underlying asset of the specified reserve.
+    /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
+    /// @dev The Spoke pulls the underlying asset from the caller, so prior token approval is required.
+    /// @dev Caller must be `onBehalfOf` or an authorized position manager for `onBehalfOf`.
+    /// @param reserveId The reserve identifier.
+    /// @param amount The amount of asset to supply.
+    /// @param onBehalfOf The owner of the position to add supply shares to.
+    /// @return The amount of shares supplied.
+    /// @return The amount of assets supplied.
+    function supply(
+        uint256 reserveId,
+        uint256 amount,
+        address onBehalfOf
+    ) external returns (uint256, uint256);
 }
