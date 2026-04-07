@@ -185,7 +185,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000);
     await tx.wait();
 
-    const operatorRole = await smartAccountsRegistry.OPERATOR_ROLE()
+    const operatorRole = await smartAccountsRegistry.OPERATOR_ROLE();
     tx = await smartAccountsRegistry.connect(accounts.owner).grantRole(operatorRole, accounts.operator.address);
     await tx.wait();
     tx = await smartAccountsRegistry.connect(accounts.operator).addDefiProtocol(addresses.defiAdapterMock);

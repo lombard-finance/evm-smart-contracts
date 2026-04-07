@@ -53,6 +53,7 @@ const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
   .substring(0, 10);
 
 const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
+const txId2 = '0x77b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e';
 const vout = 0;
 const timestamp = Math.round(Date.now() / 1000) - 1;
 const amount = 12345;
@@ -659,6 +660,91 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await mockAdapter.lastDepositOwner()).to.be.equal(dstAddress);
       expect(await mockAdapter.lastDepositAmount()).to.be.equal(amount);
+      expect(await mockAdapter.deposited(dstAddress)).to.be.equal(amount);
+    });
+
+    it('deliverAndHandle() defi adapter accumulates deposited() across two UTXOs', async function () {
+      await snapshot.restore();
+      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
+      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      const adapterAddress = await mockAdapter.getAddress();
+      const amount1 = randomBigInt(5);
+      const amount2 = randomBigInt(5);
+      const msgs1 = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount1,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
+      await mailbox.connect(signer1).deliverAndHandle(msgs1.payloadDP, msgs1.proofDP);
+      await mailbox.connect(signer1).deliverAndHandle(msgs1.payloadDC, msgs1.proofDC);
+
+      const msgs2 = await prepareDepositMsgs(
+        txId2,
+        vout,
+        timestamp,
+        amount2,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
+      await mailbox.connect(signer1).deliverAndHandle(msgs2.payloadDP, msgs2.proofDP);
+      await mailbox.connect(signer1).deliverAndHandle(msgs2.payloadDC, msgs2.proofDC);
+
+      expect(await mockAdapter.deposited(dstAddress)).to.be.equal(amount1 + amount2);
+      expect(await nativeLbtc.balanceOf(mockAdapter)).to.be.equal(amount1 + amount2);
+      expect(await sar.currentBalance(recipient)).to.be.equal(amount1 + amount2);
+      expect(await sar.isImbalanced(recipient)).to.be.false;
+    });
+
+    it('adapter withdraw reduces SAR currentBalance and imbalances account', async function () {
+      await snapshot.restore();
+      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
+      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      const adapterAddress = await mockAdapter.getAddress();
+      const depositAmount = 10_000n;
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        depositAmount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+
+      expect(await mockAdapter.deposited(dstAddress)).to.be.equal(depositAmount);
+      expect(await sar.currentBalance(recipient)).to.be.equal(depositAmount);
+      expect(await sar.isImbalanced(recipient)).to.be.false;
+
+      const treasuryBefore = await nativeLbtc.balanceOf(treasury.address);
+      const withdrawAmount = 3000n;
+      await mockAdapter.connect(signer1).withdraw(dstAddress, withdrawAmount, treasury.address);
+      expect(await mockAdapter.deposited(dstAddress)).to.be.equal(depositAmount - withdrawAmount);
+      expect(await sar.currentBalance(recipient)).to.be.equal(depositAmount - withdrawAmount);
+      expect(await sar.isImbalanced(recipient)).to.be.true;
+      expect((await nativeLbtc.balanceOf(treasury.address)) - treasuryBefore).to.be.equal(withdrawAmount);
     });
 
     it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
