@@ -6,7 +6,8 @@ import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
 import {IBascule} from "./interfaces/IBascule.sol";
 
-/// Bascule contract for preventing bridge hacks from hitting the chain.
+/// @notice **Deprecated.** This version must not be deployed for new setups.
+/// @dev Bascule contract for preventing bridge hacks from hitting the chain.
 /// This is the on-chain component of an off-chain/on-chain system.
 /// The off-chain component watches all relevant chains and reports
 /// deposits to a deployment of this contract on *at most* one chain
