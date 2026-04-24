@@ -8,6 +8,7 @@ import "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules
 import "./interfaces/IBascule.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
+/// @notice **WIP** This version must not be deployed for new setups.
 /// @dev Bascule contract for preventing bridge hacks from hitting the chain.
 /// This is the on-chain component of an off-chain/on-chain system.
 /// The off-chain component watches all relevant chains and reports
