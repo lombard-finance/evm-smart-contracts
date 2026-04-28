@@ -36,7 +36,7 @@ contract SarConfig is
     struct SarConfigStorage {
         INotaryConsortium consortium;
         Fee[] feeList;
-        mapping(bytes32 => ArbiterVersionValidity) arbiterVersions;
+        mapping(bytes32 => ArbiterVersion) arbiterVersions;
         /// @notice The address that acts as an approver for adding a new arbiter SW version.
         address approver;
     }
@@ -149,17 +149,17 @@ contract SarConfig is
         return _addNewFee(rawPayload, proof);
     }
 
-    function getArbiterVersionValidity(
+    function getArbiterVersion(
         bytes calldata pcr0_
-    ) external view returns (ArbiterVersionValidity memory validity) {
+    ) external view returns (ArbiterVersion memory version) {
         return _getSarConfigStorage().arbiterVersions[keccak256(pcr0_)];
     }
 
-    function setArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+    function setArbiterVersion(
+        ArbiterVersion calldata version_
     ) external override {
-        _verifyArbiterVersionValidity(validity_);
-        return _setArbiterVersionValidity(_getSarConfigStorage(), validity_);
+        _verifyArbiterVersion(version_);
+        return _setArbiterVersion(_getSarConfigStorage(), version_);
     }
 
     function __SarConfig_init(
@@ -246,40 +246,41 @@ contract SarConfig is
         _addNewFee($, data.timestamp, data.fee, data.nonce);
     }
 
-    function _setArbiterVersionValidity(
+    function _setArbiterVersion(
         SarConfigStorage storage $,
-        ArbiterVersionValidity memory validity_
+        ArbiterVersion memory version_
     ) internal {
-        if (validity_.pcr0.length != 48) {
+        if (version_.pcr0.length != 48) {
             revert SarConfig_ArbiterPcr0Malformed();
         }
-        bytes32 key = keccak256(validity_.pcr0);
-        ArbiterVersionValidity storage oldData = $.arbiterVersions[key];
+        bytes32 key = keccak256(version_.pcr0);
+        ArbiterVersion storage oldData = $.arbiterVersions[key];
         if (
-            oldData.expiration > validity_.expiration ||
+            oldData.expiration > version_.expiration ||
             ((block.timestamp + MAX_TIME_TILL_EXPIRATION) <
-                validity_.expiration)
+                version_.expiration)
         ) {
             revert SarConfig_ArbiterVersionExpirationWrong();
         }
-        $.arbiterVersions[key] = validity_;
+        $.arbiterVersions[key] = version_;
         emit SarConfig_ArbiterVersionSet(
+            version_.semver,
             key,
-            validity_.pcr0,
-            validity_.expiration
+            version_.pcr0,
+            version_.expiration
         );
     }
 
-    function _verifyArbiterVersionValidity(
-        ArbiterVersionValidity calldata validity_
+    function _verifyArbiterVersion(
+        ArbiterVersion calldata version_
     ) internal view {
         SarConfigStorage storage $ = _getSarConfigStorage();
         bytes32 data = keccak256(
-            abi.encodePacked(validity_.expiration, validity_.pcr0)
+            abi.encodePacked(version_.semver, version_.expiration, version_.pcr0)
         );
         (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
             data,
-            validity_.signature
+            version_.signature
         );
         // ignore if bad signature
         if (err != ECDSA.RecoverError.NoError) {

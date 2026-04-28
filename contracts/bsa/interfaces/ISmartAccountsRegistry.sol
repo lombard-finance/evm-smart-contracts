@@ -304,11 +304,11 @@ interface ISmartAccountRegistry {
      * Returns information about validitiof particular Arbiter version.
      *
      * @param pcr0_ the Arbiter version key
-     * @return validity the struct containing information about Arbiter version
+     * @return version the struct containing information about Arbiter version
      */
-    function getArbiterVersionValidity(
+    function getArbiterVersion(
         bytes calldata pcr0_
-    ) external view returns (ISarConfig.ArbiterVersionValidity memory validity);
+    ) external view returns (ISarConfig.ArbiterVersion memory version);
 
     /**
      * Changes default rebalance strategy

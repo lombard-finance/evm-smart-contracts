@@ -238,15 +238,15 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function getArbiterVersionValidity(
+    function getArbiterVersion(
         bytes calldata pcr0_
     )
         external
         view
-        returns (ISarConfig.ArbiterVersionValidity memory validity)
+        returns (ISarConfig.ArbiterVersion memory version)
     {
         return
-            _getSmartAccountsRegistryStorage().config.getArbiterVersionValidity(
+            _getSmartAccountsRegistryStorage().config.getArbiterVersion(
                 pcr0_
             );
     }
