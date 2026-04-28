@@ -94,6 +94,7 @@ describe('StakeAndBakeForNativeToken', function () {
       false
     );
     erc4626Depositor.address = await erc4626Depositor.getAddress();
+    // prettier-ignore
     await expect(stakeAndBakeForNativeToken.connect(owner).setDepositor(erc4626Depositor.address))
       .to.emit(stakeAndBakeForNativeToken, 'DepositorSet')
       .withArgs(erc4626Depositor.address);
@@ -144,6 +145,7 @@ describe('StakeAndBakeForNativeToken', function () {
 
     it('setDepositor: admin can set', async function () {
       const newValue = ethers.Wallet.createRandom().address;
+      // prettier-ignore
       await expect(stakeAndBakeForNativeToken.connect(owner).setDepositor(newValue))
         .to.emit(stakeAndBakeForNativeToken, 'DepositorSet')
         .withArgs(newValue);
@@ -151,19 +153,20 @@ describe('StakeAndBakeForNativeToken', function () {
     });
 
     it('setDepositor: reverts when address is zero', async function () {
-      await expect(
-        stakeAndBakeForNativeToken.connect(owner).setDepositor(ethers.ZeroAddress)
-      ).to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'ZeroAddress');
+      // prettier-ignore
+      await expect(stakeAndBakeForNativeToken.connect(owner).setDepositor(ethers.ZeroAddress))
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'ZeroAddress');
     });
 
     it('setDepositor: reverts when called by not an admin', async function () {
-      await expect(
-        stakeAndBakeForNativeToken.connect(signer1).setDepositor(erc4626Depositor.address)
-      ).to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
+      // prettier-ignore
+      await expect(stakeAndBakeForNativeToken.connect(signer1).setDepositor(erc4626Depositor.address))
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
     });
 
     it('setFee: operator can change fee', async function () {
       const newValue = randomBigInt(3);
+      // prettier-ignore
       await expect(stakeAndBakeForNativeToken.connect(operator).setFee(newValue))
         .to.emit(stakeAndBakeForNativeToken, 'FeeChanged')
         .withArgs(newValue);
@@ -172,31 +175,29 @@ describe('StakeAndBakeForNativeToken', function () {
 
     it('setFee: rejects when fee is greater than max', async function () {
       const newValue = (await stakeAndBakeForNativeToken.MAXIMUM_FEE()) + 1n;
-      await expect(stakeAndBakeForNativeToken.connect(operator).setFee(newValue)).revertedWithCustomError(
-        stakeAndBakeForNativeToken,
-        'FeeGreaterThanMaximum'
-      );
+      // prettier-ignore
+      await expect(stakeAndBakeForNativeToken.connect(operator).setFee(newValue))
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'FeeGreaterThanMaximum');
     });
 
     it('setFee: rejects when called by not an operator', async function () {
-      await expect(stakeAndBakeForNativeToken.connect(signer1).setFee(randomBigInt(3))).revertedWithCustomError(
-        stakeAndBakeForNativeToken,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(stakeAndBakeForNativeToken.connect(signer1).setFee(randomBigInt(3)))
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
     });
 
     it('setGasLimit: admin can change gas limit for batch staking', async function () {
       const newValue = randomBigInt(3);
+      // prettier-ignore
       await expect(stakeAndBakeForNativeToken.connect(owner).setGasLimit(newValue))
         .to.emit(stakeAndBakeForNativeToken, 'GasLimitChanged')
         .withArgs(newValue);
     });
 
     it('setGasLimit: rejects when called by not an admin', async function () {
-      await expect(stakeAndBakeForNativeToken.connect(signer1).setGasLimit(2)).revertedWithCustomError(
-        stakeAndBakeForNativeToken,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(stakeAndBakeForNativeToken.connect(signer1).setGasLimit(2))
+        .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'AccessControlUnauthorizedAccount');
     });
   });
 
@@ -359,6 +360,7 @@ describe('StakeAndBakeForNativeToken', function () {
           amount: stakeAmount
         });
 
+        // prettier-ignore
         await expect(tx)
           .to.emit(vault, 'Transfer')
           .withArgs(ethers.ZeroAddress, signer1.address, expectedMinVaultTokenAmount);
@@ -528,6 +530,7 @@ describe('StakeAndBakeForNativeToken', function () {
         amount: stakeAmount
       });
 
+      // prettier-ignore
       await expect(tx)
         .to.emit(vault, 'Transfer')
         .withArgs(ethers.ZeroAddress, signer1.address, expectedMinVaultTokenAmount);
@@ -625,6 +628,7 @@ describe('StakeAndBakeForNativeToken', function () {
       stakeAndBakeData[0].proof = stakeAndBakeData[1].proof;
       const tx = await stakeAndBakeForNativeToken.connect(owner).batchStakeAndBake(stakeAndBakeData);
 
+      // prettier-ignore
       expect(await tx)
         .to.emit(stakeAndBakeForNativeToken, 'BatchStakeAndBakeReverted')
         .withArgs(0, anyValue, anyValue);

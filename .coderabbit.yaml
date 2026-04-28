@@ -10,9 +10,11 @@ reviews:
     - "!.openzeppelin/**"
     - "!docs/**"
     - "!.cursor/**"
-    - "!.env"
+    - "!**/.env*"
     - "!ignition/**"
     - "!node_modules/**"
+    - "!artifacts/**"
+    - "!cache/**"
 
 knowledge_base:
   web_search:
