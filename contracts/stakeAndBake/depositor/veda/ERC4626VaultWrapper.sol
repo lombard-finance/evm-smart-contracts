@@ -27,7 +27,6 @@ import {FixedPointMathLib} from "../../../libs/FixedPointMathLib.sol";
  */
 contract ERC4626VaultWrapper is
     IDepositor,
-    IDeFiVault,
     ERC4626Upgradeable,
     ERC20PausableUpgradeable,
     ERC20PermitUpgradeable,

@@ -150,6 +150,7 @@ describe('BasculeV3', function () {
 
       it('setMaxDeposits: default admin can', async function () {
         const newValue = randomBigInt(2);
+        // prettier-ignore
         await expect(bascule.connect(owner).setMaxDeposits(newValue))
           .to.emit(bascule, 'MaxDepositsUpdated')
           .withArgs(newValue);
@@ -159,10 +160,9 @@ describe('BasculeV3', function () {
 
       it('setMaxDeposits: reverts when called by unauthorized account', async function () {
         const newValue = randomBigInt(2);
-        await expect(bascule.connect(signer1).setMaxDeposits(newValue)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).setMaxDeposits(newValue))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -173,6 +173,7 @@ describe('BasculeV3', function () {
 
       it('setTrustedSigner: default admin can', async function () {
         const newValue = ethers.Wallet.createRandom().address;
+        // prettier-ignore
         await expect(bascule.connect(owner).setTrustedSigner(newValue))
           .to.emit(bascule, 'TrustedSignerUpdated')
           .withArgs(newValue);
@@ -182,10 +183,9 @@ describe('BasculeV3', function () {
 
       it('setTrustedSigner: reverts when called by unauthorized account', async function () {
         const newValue = ethers.Wallet.createRandom().address;
-        await expect(bascule.connect(signer1).setTrustedSigner(newValue)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).setTrustedSigner(newValue))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -198,6 +198,7 @@ describe('BasculeV3', function () {
       it('updateValidateThreshold: guardian can increase threshold only once', async function () {
         const oldValue = await bascule.validateThreshold();
         const newValue = oldValue + randomBigInt(8);
+        // prettier-ignore
         await expect(bascule.connect(validationGuardian).updateValidateThreshold(newValue))
           .to.emit(bascule, 'UpdateValidateThreshold')
           .withArgs(oldValue, newValue);
@@ -207,14 +208,15 @@ describe('BasculeV3', function () {
 
       it('updateValidateThreshold: guardian lost their authority', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(
-          bascule.connect(validationGuardian).updateValidateThreshold(oldValue + 1n)
-        ).to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
+        // prettier-ignore
+        await expect(bascule.connect(validationGuardian).updateValidateThreshold(oldValue + 1n))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
 
       it('updateValidateThreshold: default admin can decrease', async function () {
         const oldValue = await bascule.validateThreshold();
         const newValue = oldValue - randomBigInt(5);
+        // prettier-ignore
         await expect(bascule.connect(owner).updateValidateThreshold(newValue))
           .to.emit(bascule, 'UpdateValidateThreshold')
           .withArgs(oldValue, newValue);
@@ -224,26 +226,23 @@ describe('BasculeV3', function () {
 
       it('updateValidateThreshold: reverts when default admin increases', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(owner).updateValidateThreshold(oldValue + 1n)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(owner).updateValidateThreshold(oldValue + 1n))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
 
       it('updateValidateThreshold: reverts when called by unauthorized account', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue - 1n)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue - 1n))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
 
       it('updateValidateThreshold: reverts when threshold is the same', async function () {
         const oldValue = await bascule.validateThreshold();
-        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue)).to.revertedWithCustomError(
-          bascule,
-          'SameValidationThreshold'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).updateValidateThreshold(oldValue))
+          .to.revertedWithCustomError(bascule, 'SameValidationThreshold');
       });
     });
   });
@@ -272,18 +271,22 @@ describe('BasculeV3', function () {
     });
 
     it('pause: reverts when called by not a pauser', async function () {
-      await expect(bascule.connect(signer1).pause()).to.revertedWithCustomError(
-        bascule,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(signer1).pause())
+        .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
     });
 
     it('pause: pauser can set on pause', async function () {
-      await expect(bascule.connect(pauser).pause()).to.emit(bascule, 'Paused').withArgs(pauser.address);
+      // prettier-ignore
+      await expect(bascule.connect(pauser).pause())
+        .to.emit(bascule, 'Paused')
+        .withArgs(pauser.address);
     });
 
     it('pause: reverts when already paused', async function () {
-      await expect(bascule.connect(pauser).pause()).to.revertedWithCustomError(bascule, 'EnforcedPause');
+      // prettier-ignore
+      await expect(bascule.connect(pauser).pause())
+        .to.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('reportDeposits: reverts when paused', async function () {
@@ -301,51 +304,53 @@ describe('BasculeV3', function () {
       const depositId = ethers.keccak256('0x' + payload.slice(10));
       const proof = rawSign(trustedSigner, depositId);
 
-      await expect(bascule.connect(signer1).reportDeposits(reportId, [depositId], [proof])).to.revertedWithCustomError(
-        bascule,
-        'EnforcedPause'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(signer1).reportDeposits(reportId, [depositId], [proof]))
+        .to.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('validateWithdrawal: reverts when paused', async function () {
-      await expect(
-        bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount)
-      ).to.be.revertedWithCustomError(bascule, 'EnforcedPause');
+      // prettier-ignore
+      await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
+        .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('setMaxDeposits: reverts when paused', async function () {
-      await expect(bascule.connect(owner).setMaxDeposits(randomBigInt(2))).to.be.revertedWithCustomError(
-        bascule,
-        'EnforcedPause'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(owner).setMaxDeposits(randomBigInt(2)))
+        .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('setTrustedSigner: reverts when paused', async function () {
-      await expect(
-        bascule.connect(owner).setTrustedSigner(ethers.Wallet.createRandom().address)
-      ).to.be.revertedWithCustomError(bascule, 'EnforcedPause');
+      // prettier-ignore
+      await expect(bascule.connect(owner).setTrustedSigner(ethers.Wallet.createRandom().address))
+        .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('updateValidateThreshold: reverts when paused', async function () {
       const oldValue = await bascule.validateThreshold();
-      await expect(
-        bascule.connect(validationGuardian).updateValidateThreshold(oldValue + 1n)
-      ).to.be.revertedWithCustomError(bascule, 'EnforcedPause');
+      // prettier-ignore
+      await expect(bascule.connect(validationGuardian).updateValidateThreshold(oldValue + 1n))
+        .to.be.revertedWithCustomError(bascule, 'EnforcedPause');
     });
 
     it('unpause: reverts when called by not a pauser', async function () {
-      await expect(bascule.connect(signer1).unpause()).to.revertedWithCustomError(
-        bascule,
-        'AccessControlUnauthorizedAccount'
-      );
+      // prettier-ignore
+      await expect(bascule.connect(signer1).unpause())
+        .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
     });
 
     it('unpause: pauser can unpause', async function () {
-      await expect(bascule.connect(pauser).unpause()).to.emit(bascule, 'Unpaused').withArgs(pauser.address);
+      // prettier-ignore
+      await expect(bascule.connect(pauser).unpause())
+        .to.emit(bascule, 'Unpaused')
+        .withArgs(pauser.address);
     });
 
     it('unpause: reverts contract is not paused', async function () {
-      await expect(bascule.connect(pauser).unpause()).to.revertedWithCustomError(bascule, 'ExpectedPause');
+      // prettier-ignore
+      await expect(bascule.connect(pauser).unpause())
+        .to.revertedWithCustomError(bascule, 'ExpectedPause');
     });
   });
 
@@ -376,6 +381,7 @@ describe('BasculeV3', function () {
         expect(await bascule.depositHistory(depositId)).to.be.eq(0);
 
         const reportId = randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(depositReporter).reportDeposits(reportId, [depositId], [proof]))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
@@ -384,6 +390,7 @@ describe('BasculeV3', function () {
       });
 
       it('Validate withdrawal', async function () {
+        // prettier-ignore
         await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
           .to.emit(bascule, 'WithdrawalValidated')
           .withArgs(depositId, amount);
@@ -404,6 +411,7 @@ describe('BasculeV3', function () {
       });
 
       it('Repeat withdrawal validation', async function () {
+        // prettier-ignore
         await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
           .to.be.revertedWithCustomError(bascule, 'AlreadyWithdrawn')
           .withArgs(depositId, amount);
@@ -421,6 +429,7 @@ describe('BasculeV3', function () {
         await bascule.connect(owner).setTrustedSigner('0x4ef59bdec34968e9429ae662e458a595a0f937df');
         const reportId = randomBytes(32);
 
+        // prettier-ignore
         await expect(
           bascule
             .connect(depositReporter)
@@ -428,7 +437,9 @@ describe('BasculeV3', function () {
               reportId,
               [Buffer.from('dafc280d43b1e4d170ae84dd7a5b8499f879cf167acf038af0d399f6bda304db', 'hex')],
               [
-                '0x212f28edebea4b87f484ecfcbf4fffced9a81f8a0b81d99e92befebaeba266cc7f9a439a6e5797276eb58b4406053107c04f354fa01dc8607ccf8d58f099b1701c'
+                '0x' +
+                  '212f28edebea4b87f484ecfcbf4fffced9a81f8a0b81d99e92befebaeba266cc' +
+                  '7f9a439a6e5797276eb58b4406053107c04f354fa01dc8607ccf8d58f099b1701c'
               ]
             )
         )
@@ -459,6 +470,7 @@ describe('BasculeV3', function () {
         }
         const reportId = randomBytes(32);
 
+        // prettier-ignore
         await expect(bascule.connect(depositReporter).reportDeposits(reportId, depositIds, proofs))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, defaultMaxDeposits);
@@ -479,6 +491,7 @@ describe('BasculeV3', function () {
         const depositId = ethers.keccak256('0x' + payload.slice(10));
         const proof = rawSign(signer1, depositId);
 
+        // prettier-ignore
         await expect(bascule.connect(depositReporter).reportDeposits(reportId, [depositId], [proof]))
           .to.revertedWithCustomError(bascule, 'BadProof')
           .withArgs(0, depositId, proof);
@@ -499,6 +512,7 @@ describe('BasculeV3', function () {
         const depositId = ethers.keccak256('0x' + payload.slice(10));
         const proof = '0x';
 
+        // prettier-ignore
         await expect(bascule.connect(depositReporter).reportDeposits(reportId, [depositId], [proof]))
           .to.revertedWithCustomError(bascule, 'BadProof')
           .withArgs(0, depositId, proof);
@@ -520,6 +534,7 @@ describe('BasculeV3', function () {
         const proof = rawSign(signer1, depositId);
         await bascule.connect(owner).setTrustedSigner(ethers.ZeroAddress);
 
+        // prettier-ignore
         await expect(bascule.connect(depositReporter).reportDeposits(reportId, [depositId], [proof]))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
@@ -548,9 +563,9 @@ describe('BasculeV3', function () {
         }
         const reportId = randomBytes(32);
 
-        await expect(
-          bascule.connect(depositReporter).reportDeposits(reportId, depositIds, proofs)
-        ).to.revertedWithCustomError(bascule, 'BadDepositReport');
+        // prettier-ignore
+        await expect(bascule.connect(depositReporter).reportDeposits(reportId, depositIds, proofs))
+          .to.revertedWithCustomError(bascule, 'BadDepositReport');
       });
 
       it('reportDeposits: reverts the numbers of deposits and proofs do not match', async function () {
@@ -577,9 +592,9 @@ describe('BasculeV3', function () {
         proofs.pop();
         const reportId = randomBytes(32);
 
-        await expect(
-          bascule.connect(depositReporter).reportDeposits(reportId, depositIds, proofs)
-        ).to.revertedWithCustomError(bascule, 'BadDepositProofsSize');
+        // prettier-ignore
+        await expect(bascule.connect(depositReporter).reportDeposits(reportId, depositIds, proofs))
+          .to.revertedWithCustomError(bascule, 'BadDepositProofsSize');
       });
 
       it('reportDeposits: reverts when called by unauthorized account', async function () {
@@ -597,9 +612,9 @@ describe('BasculeV3', function () {
         const depositId = ethers.keccak256('0x' + payload.slice(10));
         const proof = rawSign(trustedSigner, depositId);
 
-        await expect(
-          bascule.connect(signer1).reportDeposits(reportId, [depositId], [proof])
-        ).to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
+        // prettier-ignore
+        await expect(bascule.connect(signer1).reportDeposits(reportId, [depositId], [proof]))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
 
@@ -617,6 +632,7 @@ describe('BasculeV3', function () {
         const payload = res.payload;
         const depositId = ethers.keccak256('0x' + payload.slice(10));
 
+        // prettier-ignore
         await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
           .to.be.revertedWithCustomError(bascule, 'WithdrawalFailedValidation')
           .withArgs(depositId, amount);
@@ -638,10 +654,12 @@ describe('BasculeV3', function () {
         const payload = res.payload;
         const depositId = ethers.keccak256('0x' + payload.slice(10));
 
+        // prettier-ignore
         await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
           .to.emit(bascule, 'WithdrawalNotValidated')
           .withArgs(depositId, amount);
 
+        // prettier-ignore
         await expect(bascule.connect(withdrawalValidator).validateWithdrawal(depositId, amount))
           .to.be.revertedWithCustomError(bascule, 'AlreadyWithdrawn')
           .withArgs(depositId, amount);
@@ -664,10 +682,9 @@ describe('BasculeV3', function () {
 
         await bascule.connect(depositReporter).reportDeposits(reportId, [depositId], [proof]);
 
-        await expect(bascule.connect(signer1).validateWithdrawal(depositId, amount)).to.revertedWithCustomError(
-          bascule,
-          'AccessControlUnauthorizedAccount'
-        );
+        // prettier-ignore
+        await expect(bascule.connect(signer1).validateWithdrawal(depositId, amount))
+          .to.revertedWithCustomError(bascule, 'AccessControlUnauthorizedAccount');
       });
     });
   });

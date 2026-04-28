@@ -1,4 +1,5 @@
 export * from './blacklist';
+export * from './bsa-deposit-adapter-mock';
 export * from './bridge';
 export * from './btcb-mock';
 export * from './consortium';
@@ -28,3 +29,4 @@ export * from './bridge-token-adapter';
 export * from './erc4626-mock';
 export * from './defi-vault-token-wrapper';
 export * from './smart-accounts-registry';
+export * from './library';

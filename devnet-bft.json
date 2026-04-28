@@ -21,7 +21,7 @@
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
       "SmartAccountsRegistry": "0x24eCF436FCfc0D5922ff0371D10C7a4fc1cd62d4",
       "SarConfig": "0xd3DF282156998e1AbFe720afA125710e3629dF3a",
-      "BsaAssets": "0x9bdf75D80ea416ab875F30096564997eb61bE03c",
+      "BsaAssets": "0x192785cdc09F97a617dc0b8d97a9Ed1288f8AC2E",
       "FifoRebalanceStrategy": "0x171B6dD34B0Efb156338e1e9205e7456856278a1",
       "HighestValueRebalanceStrategy": "0xfB9973a27e3D1f84C4C6981333CA94Fd42F2b774",
       "LowestValueRebalanceStrategy": "0x7cEeEb514A27E60178F64f9c75d5a62F55Fc3bF9"
@@ -34,7 +34,7 @@
       "LombardTokenPoolV2_nativeLBTC": "0x1c48717D360D97f24076B0422E1b881F7D3B5839"
     },
     "stakeAndBake": {
-      "StakeAndBake": "",
+      "StakeAndBake": "0x6C7abcdB19f935fD2669B1A8E4160a08C0CcDE84",
       "TellerWithMultiAssetSupportDepositor": ""
     },
     "layerZero": {

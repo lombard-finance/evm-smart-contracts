@@ -40,6 +40,7 @@ describe('LombardTimeLock', function () {
 
       tx.setTarget(account1.address);
 
+      // prettier-ignore
       await expect(timelock.connect(account1).schedule(...tx.scheduleArgs))
         .to.be.revertedWithCustomError(timelock, 'AccessControlUnauthorizedAccount')
         .withArgs(account1.address, await timelock.PROPOSER_ROLE());
@@ -49,6 +50,7 @@ describe('LombardTimeLock', function () {
       const { timelock, proposer, executor, account1 } = await loadFixture(deployFixture);
 
       tx.setDelay(MIN_DELAY - 1);
+      // prettier-ignore
       await expect(timelock.connect(proposer).schedule(...tx.scheduleArgs))
         .to.be.revertedWithCustomError(timelock, 'TimelockInsufficientDelay')
         .withArgs(MIN_DELAY - 1, MIN_DELAY);
@@ -72,6 +74,7 @@ describe('LombardTimeLock', function () {
       tx.setDelay(MIN_DELAY + 1);
 
       hash = await timelock.hashOperation(...tx.hashOperationArgs);
+      // prettier-ignore
       await expect(timelock.connect(proposer).schedule(...tx.scheduleArgs))
         .to.emit(timelock, 'CallScheduled')
         .withArgs(hash, '0', ...tx.eventArgs);
@@ -85,12 +88,14 @@ describe('LombardTimeLock', function () {
     });
 
     it('execute instantly :: period not passed', async () => {
+      // prettier-ignore
       await expect(timelock.connect(executor).execute(...tx.hashOperationArgs))
         .to.be.revertedWithCustomError(timelock, 'TimelockUnexpectedOperationState')
         .withArgs(hash, ethers.zeroPadValue('0x04', 32));
     });
 
     it('execute by not an owner instantly :: not owner', async () => {
+      // prettier-ignore
       await expect(timelock.connect(account1).execute(...tx.hashOperationArgs))
         .to.be.revertedWithCustomError(timelock, 'AccessControlUnauthorizedAccount')
         .withArgs(account1.address, await timelock.EXECUTOR_ROLE());
@@ -107,10 +112,9 @@ describe('LombardTimeLock', function () {
 
     it('execute before timelock is funded :: underlying transaction reverted', async () => {
       // fund the contract to execute tx
-      await expect(timelock.connect(executor).execute(...tx.hashOperationArgs)).to.be.revertedWithCustomError(
-        timelock,
-        'FailedCall'
-      );
+      // prettier-ignore
+      await expect(timelock.connect(executor).execute(...tx.hashOperationArgs))
+        .to.be.revertedWithCustomError(timelock, 'FailedCall');
     });
 
     it('execute by not an owner when ready:: not owner', async () => {
@@ -119,6 +123,7 @@ describe('LombardTimeLock', function () {
         to: await timelock.getAddress(),
         value: VALUE
       });
+      // prettier-ignore
       await expect(timelock.connect(account1).execute(...tx.hashOperationArgs))
         .to.be.revertedWithCustomError(timelock, 'AccessControlUnauthorizedAccount')
         .withArgs(account1.address, await timelock.EXECUTOR_ROLE());
@@ -126,6 +131,7 @@ describe('LombardTimeLock', function () {
 
     it('execute when delay passed :: success', async () => {
       // fund the contract to execute tx
+      // prettier-ignore
       expect(await timelock.connect(executor).execute(...tx.hashOperationArgs))
         .to.emit(timelock, 'CallExecuted')
         .withArgs(...tx.scheduleArgs);
@@ -133,6 +139,7 @@ describe('LombardTimeLock', function () {
     });
 
     it('repeat execution :: not ready', async () => {
+      // prettier-ignore
       await expect(timelock.connect(executor).execute(...tx.hashOperationArgs))
         .to.be.revertedWithCustomError(timelock, 'TimelockUnexpectedOperationState')
         .withArgs(hash, ethers.zeroPadValue('0x04', 32));
@@ -152,6 +159,7 @@ describe('LombardTimeLock', function () {
 
       await time.increaseTo(await timelock.getTimestamp(hash));
 
+      // prettier-ignore
       await expect(timelock.connect(executor).execute(...tx.hashOperationArgs))
         .to.emit(timelock, 'RoleGranted')
         .withArgs(await timelock.PROPOSER_ROLE(), owner.address, await timelock.getAddress());

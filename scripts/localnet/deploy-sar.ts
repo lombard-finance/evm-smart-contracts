@@ -32,6 +32,7 @@ interface DeployedAddresses {
   simpleRebalanceStrategy?: string;
   sarConfig?: string;
   smartAccountsRegistry?: string;
+  defiAdapterMock?: string;
 }
 
 // Helper to deploy upgradeable proxy contracts
@@ -135,11 +136,15 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     const simpleRebalanceStrategy = await deploy('FifoRebalanceStrategy', [], hre);
     addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
 
-    // 5. BsaLib
+    // 5. Stake&Bake defi protocol mock
+    const defiAdapterMock = await deploy('BsaDepositAdapterMock', [addresses.nativeLBTC, 'DefiAdapterMock'], hre);
+    addresses.defiAdapterMock = await defiAdapterMock.getAddress();
+
+    // 6. BsaLib
     const bsaAssetsLib = await deploy('BsaAssets', [], hre);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
 
-    // 6. SAR config
+    // 7. SAR config
     const sarConfig = await deployProxyWithExternalLibs<SarConfig>(
       'SarConfig',
       [accounts.owner.address, 0n, addresses.consortium, accounts.operator.address],
@@ -148,7 +153,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     );
     addresses.sarConfig = await sarConfig.getAddress();
 
-    // 7. SAR
+    // 8. SAR
     const smartAccountsRegistry = await deployProxyWithExternalLibs<SmartAccountsRegistry>(
       'SmartAccountsRegistry',
       [
@@ -178,6 +183,12 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     const timestamp = Math.round(Date.now() / 1000) - 86400;
     tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000);
+    await tx.wait();
+
+    const operatorRole = await smartAccountsRegistry.OPERATOR_ROLE();
+    tx = await smartAccountsRegistry.connect(accounts.owner).grantRole(operatorRole, accounts.operator.address);
+    await tx.wait();
+    tx = await smartAccountsRegistry.connect(accounts.operator).addDefiProtocol(addresses.defiAdapterMock);
     await tx.wait();
 
     console.log('  SmartAccountsRegistry configured');

@@ -90,8 +90,19 @@ yarn hardhat compile
 ### 4. Run tests
 
 ```bash
-yarn hardhat test
+yarn test
 ```
+
+By default, tests run on Hardhat’s in-memory chain (no mainnet fork).
+
+**Mainnet fork**  
+Some tests (e.g. `StakeAndBakeWithWrapper`) need a mainnet fork. Run them on the same in-process Hardhat network with forking enabled:
+
+```bash
+HARDHAT_FORK=1 yarn test test/StakeAndBakeWithWrapper.ts
+```
+
+Optional: set `MAINNET_RPC` (e.g. via `npx hardhat vars set MAINNET_RPC <url>`) to use a specific RPC.
 
 ## Deployment
 

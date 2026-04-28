@@ -4,6 +4,7 @@ node_modules
 .env
 .chainlink
 .DS_Store
+.cursor
 
 # Hardhat files
 /cache
