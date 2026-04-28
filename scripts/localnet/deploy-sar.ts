@@ -153,7 +153,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     );
     addresses.sarConfig = await sarConfig.getAddress();
 
-    // 7. SAR
+    // 8. SAR
     const smartAccountsRegistry = await deployProxyWithExternalLibs<SmartAccountsRegistry>(
       'SmartAccountsRegistry',
       [
