@@ -18,6 +18,7 @@ import "./interfaces/ISmartAccountsRegistry.sol";
 import "./interfaces/IRebalanceStrategy.sol";
 import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
+import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
@@ -68,6 +69,7 @@ contract SmartAccountsRegistry is
         mapping(bytes32 => UTXO) utxos;
         IRebalanceStrategy[] rebalanceStrategies;
         ISarConfig config;
+        IBSABascule bascule;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -218,6 +220,22 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function bascule() external view override returns (IBSABascule) {
+        return _getSmartAccountsRegistryStorage().bascule;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function changeBascule(
+        IBSABascule bascule_
+    ) external override onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeBascule(bascule_);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function setDefaultRebalanceStrategy(
         IRebalanceStrategy strategy
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
@@ -314,7 +332,7 @@ contract SmartAccountsRegistry is
         } else if (selector == BsaAssets.LOCK_CONFIRMED_MSG_SELECTOR) {
             BsaAssets.LockConfirmedMsg memory decodedMsg = BsaAssets
                 .decodeLockConfirmedMsg(rawPayload);
-            _verifyAndMint($, decodedMsg);
+            _verifyAndMint($, decodedMsg, payload.msgNonce);
         } else {
             revert UnknownMesageType(selector);
         }
@@ -684,7 +702,8 @@ contract SmartAccountsRegistry is
 
     function _verifyAndMint(
         SmartAccountsRegistryStorage storage $,
-        BsaAssets.LockConfirmedMsg memory lockMsg
+        BsaAssets.LockConfirmedMsg memory lockMsg,
+        uint256 msgNonce
     ) internal {
         bytes32 utxoIdentifier_ = _utxoIdentifier(lockMsg.txId, lockMsg.vout);
         if ($.utxoStatus[utxoIdentifier_] != UTXOStatus.CollateralPending) {
@@ -702,6 +721,21 @@ contract SmartAccountsRegistry is
         ) {
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
             return;
+        }
+
+        // Bascule drawbridge: must match a reported mint (this contract needs MINT_VALIDATOR_ROLE on bascule).
+        IBSABascule b = $.bascule;
+        if (b != IBSABascule(address(0))) {
+            b.validateMint(
+                IBSABascule.Message({
+                    nonce: msgNonce,
+                    recipient: utxo.dstAddress,
+                    toToken: $.token,
+                    amount: utxo.value,
+                    txId: utxo.txId,
+                    vout: utxo.vout
+                })
+            );
         }
 
         AccountInfo storage accountInfo_ = $.accountInfo[utxo.dstAddress];
@@ -889,6 +923,14 @@ contract SmartAccountsRegistry is
         uint32 vout_
     ) internal pure returns (bytes32) {
         return keccak256(abi.encode(txId_, vout_));
+    }
+
+    function _changeBascule(IBSABascule newVal) internal {
+        // NOTE: address(0) is intentionally allowed to disable bascule validation
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit BasculeChanged($.bascule, newVal);
+        $.bascule = newVal;
     }
 
     function _sendLockDiscarded(
