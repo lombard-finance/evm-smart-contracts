@@ -8,6 +8,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
   .addPositionalParam('contractName', 'The name of the contract')
   .addOptionalParam('timelock', 'The address of timelock contract')
   .addOptionalParam('timelockDelay', 'The timelock delay in seconds')
+  .addOptionalParam('timelockSalt', 'The salt to use for the upgrade')
   .addParam('calldata', 'The calldata to execute during upgrade', '0x')
   .addOptionalParam('externalLibs', 'The external libs to be linked to the contract')
   .addFlag('populate', 'Show tx data to execute later')
@@ -19,6 +20,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
       populate,
       timelock: timelockArg,
       timelockDelay: timelockDelayArg,
+      timelockSalt: timelockSaltArg,
       externalLibs
     } = taskArgs;
 
@@ -59,7 +61,14 @@ task('upgrade-proxy', 'Upgrades proxy contract')
       return;
     }
 
-    const timelockTx = await schedule(hre, timelock, upgradeTx, timelockDelayArg);
+    const timelockTx = await schedule(
+      hre,
+      timelock,
+      upgradeTx,
+      hre.ethers.ZeroHash,
+      timelockSaltArg || hre.ethers.ZeroHash,
+      timelockDelayArg
+    );
 
     await timelockTx.wait(1);
 
