@@ -69,7 +69,7 @@ const wbtcSpokes = [
 
 describe('BsaDefiAdapters', () => {
   if (process.env.HARDHAT_FORK !== '1') {
-    console.warn("Forking is required to run the integration tests");
+    console.warn('Forking is required to run the integration tests');
     return;
   }
 

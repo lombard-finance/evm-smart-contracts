@@ -62,7 +62,5 @@ interface ISarConfig {
      *
      * @param version_ the struct containing information about Arbiter version
      */
-    function setArbiterVersion(
-        ArbiterVersion calldata version_
-    ) external;
+    function setArbiterVersion(ArbiterVersion calldata version_) external;
 }

@@ -159,14 +159,7 @@ describe('SmartAccountsRegistry', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [
-        owner.address,
-        0n,
-        mailbox.address,
-        nativeLbtc.address,
-        LEDGER_CHAIN_ID,
-        sarConfig.address
-      ],
+      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -2496,7 +2489,7 @@ describe('SmartAccountsRegistry', function () {
           { txId: txId4, vout: vout4 },
           { txId: txId2, vout: vout2 },
           { txId: txId3, vout: vout3 },
-          { txId: txId1, vout: vout1 },
+          { txId: txId1, vout: vout1 }
         ]);
       });
 
@@ -2836,11 +2829,10 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.currentBalance(recipient)).to.be.eq(0n);
 
       const indexes = [...Array(numberOfUtxos).keys()];
-      await expect(sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
+      await expect(
+        sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)
+      ).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
     });
-
-
-
   });
 
   describe.skip('Estimate gas', function () {
