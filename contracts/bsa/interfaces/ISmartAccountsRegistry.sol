@@ -15,13 +15,11 @@ interface ISmartAccountRegistry {
     error UTXORejected();
     error ZeroAddress();
     error WrongTotalUnlockAmount();
-    error RebalanceStargegyUnknown();
-    error RebalanceStargegyAlreadyKnown();
     error UTXOUnknown(bytes32 txId, uint32 vout);
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
-    event NewAccountBalance(address indexed account, uint256 newBalance);
+    event AccountBalanceUpdated(address indexed account, uint256 newBalance);
     event SpentOnRebalance(
         address indexed account,
         bytes32 indexed txId,
@@ -70,15 +68,6 @@ interface ISmartAccountRegistry {
         bytes32 indexed txId,
         uint32 indexed vout
     );
-
-    event DefaultRebalanceStrategyChanged(
-        IRebalanceStrategy indexed oldVal,
-        IRebalanceStrategy indexed newVal
-    );
-
-    event RebalanceStrategyAdded(IRebalanceStrategy indexed strategy);
-
-    event RebalanceStrategyRemoved(IRebalanceStrategy indexed strategy);
 
     event BasculeChanged(
         IBSABascule indexed prevVal,
@@ -139,7 +128,7 @@ interface ISmartAccountRegistry {
      *
      * @param protocol_ the defi protocol to add
      */
-    function addDefiProtocol(IDeFiProtocolAdapter protocol_) external;
+    function addDefiProtocol(address protocol_) external;
 
     /**
      * Removes a defi protocol from the registry.
@@ -187,13 +176,6 @@ interface ISmartAccountRegistry {
      * @param utxos_ the utxos to reject
      */
     function reject(UTXOshort[] calldata utxos_) external;
-
-    /**
-     * Sets the rebalance strategy for an account.
-     *
-     * @param strategy_ the rebalance strategy to set
-     */
-    function setRebalanceStrategy(IRebalanceStrategy strategy_) external;
 
     /**
      * Returns the balance of an account according to controlled funds in supported defi protocols.
@@ -317,21 +299,11 @@ interface ISmartAccountRegistry {
     ) external view returns (ISarConfig.ArbiterVersion memory version);
 
     /**
-     * Changes default rebalance strategy
+     * Sets UTXO order for rebalance preferred by the UTXO owner
      *
-     * @param strategy the address of rebalance strategy implementation
+     * @param utxos the list of utxos first in the list is the first to be rebalanced
      */
-    function setDefaultRebalanceStrategy(IRebalanceStrategy strategy) external;
-
-    /**
-     * Returns default rebalance strategy currently set
-     *
-     * @return strategy the address of rebalance strategy
-     */
-    function getDefaultRebalanceStrategy()
-        external
-        view
-        returns (IRebalanceStrategy strategy);
+    function setPreferedRebalanceOrder(UTXOshort[] calldata utxos) external;
 
     /**
      * Returns fee history

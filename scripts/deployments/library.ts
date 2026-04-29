@@ -1,6 +1,6 @@
 import { task } from 'hardhat/config';
 import { deploy } from '../helpers/simpleDeployment';
-const path = require('path');
+import path from 'path';
 
 task('deploy-library', 'Deploys the library')
   .addPositionalParam('libraryPath', 'The library path')

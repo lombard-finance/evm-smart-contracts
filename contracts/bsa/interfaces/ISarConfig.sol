@@ -39,7 +39,7 @@ interface ISarConfig {
     function getCurrentFee() external view returns (Fee memory fee);
 
     /**
-     * Returns applicable fee for provided timetsamp
+     * Returns applicable fee for provided timestamp
      *
      * @param timestamp the timestamp in seconds
      * @return fee the current fee
@@ -65,13 +65,4 @@ interface ISarConfig {
     function setArbiterVersion(
         ArbiterVersion calldata version_
     ) external;
-
-    /**
-     * Adds information minter fee applicable from sertain time
-     * (can be used ONLY by account with DATA_VERIFIER_ROLE role granted)
-     *
-     * @param timestamp the timestamp when this fee becomes applicable
-     * @param fee the fee amount
-     */
-    function addNewFee(uint64 timestamp, uint32 fee, uint16 nonce) external;
 }

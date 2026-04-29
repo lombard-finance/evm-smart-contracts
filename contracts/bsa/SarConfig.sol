@@ -99,24 +99,14 @@ contract SarConfig is
      */
     function setInitialFee(
         uint64 timestamp_,
-        uint32 fee_
+        uint32 fee_,
+        uint16 nonce_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         SarConfigStorage storage $ = _getSarConfigStorage();
         if ($.feeList.length != 0) {
             revert SarConfig_NotInitialFee();
         }
-        _addNewFee($, timestamp_, fee_, 0);
-    }
-
-    /**
-     * @inheritdoc ISarConfig
-     */
-    function addNewFee(
-        uint64 timestamp_,
-        uint32 fee_,
-        uint16 nonce_
-    ) external override onlyRole(DATA_VERIFIER_ROLE) {
-        _addNewFee(_getSarConfigStorage(), timestamp_, fee_, nonce_);
+        _addNewFee($, timestamp_, fee_, nonce_);
     }
 
     /**
@@ -181,6 +171,9 @@ contract SarConfig is
     }
 
     function _changeApprover(address newVal) internal {
+        if (newVal == address(0)) {
+            revert SarConfig_ZeroAddress();
+        }
         SarConfigStorage storage $ = _getSarConfigStorage();
         emit SarConfig_ApproverChanged(address($.approver), newVal);
         $.approver = newVal;

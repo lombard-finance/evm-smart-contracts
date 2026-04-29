@@ -16,7 +16,6 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   .addParam('mailbox', 'The address of mailbox')
   .addParam('token', 'The address of asset token')
   .addParam('ledgerChainId', 'The Ledger chain Id')
-  .addParam('defaultStrategy', 'The address of default rebalance strategy contract')
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('sarConfig', 'The address of SAR config contract')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
@@ -30,7 +29,6 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       mailbox,
       token,
       ledgerChainId,
-      defaultStrategy,
       bsaAssetLib,
       sarConfig,
       proxyFactoryAddr
@@ -52,12 +50,13 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
 
     await create3(
       'SmartAccountsRegistry',
-      [owner, ownerDelay, mailbox, token, ledgerChainId, defaultStrategy, sarConfig],
+      [owner, ownerDelay, mailbox, token, ledgerChainId, sarConfig],
       proxyFactoryAddr,
       ledgerNetwork,
       owner,
       hre,
       'SmartAccountsRegistry',
+      0,
       libs
     );
   });

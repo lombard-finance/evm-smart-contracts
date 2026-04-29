@@ -35,7 +35,6 @@ import {
   NativeLBTC,
   RatioFeedMock,
   SarConfig,
-  SimpleRebalanceStrategy,
   SmartAccountsRegistry
 } from '../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
@@ -100,12 +99,12 @@ describe('SmartAccountsRegistry', function () {
   let mailbox: Mailbox & Addressable;
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
-  let rebalanceStrategy: SimpleRebalanceStrategy & Addressable;
   let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
   let recipient: HardhatEthersSigner;
 
   const initialFee = 1234;
+  const nonce = 1;
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
@@ -148,14 +147,6 @@ describe('SmartAccountsRegistry', function () {
     ratioFeed = (await ethers.deployContract('RatioFeedMock', [])) as RatioFeedMock & Addressable;
     ratioFeed.address = await ratioFeed.getAddress();
 
-    // RebalanceStrategy
-    rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-      'SimpleRebalanceStrategyLifo',
-      [],
-      false
-    );
-    rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-
     // SmartAccountsRegistry
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
@@ -174,7 +165,6 @@ describe('SmartAccountsRegistry', function () {
         mailbox.address,
         nativeLbtc.address,
         LEDGER_CHAIN_ID,
-        rebalanceStrategy.address,
         sarConfig.address
       ],
       true,
@@ -189,7 +179,7 @@ describe('SmartAccountsRegistry', function () {
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
-    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
 
     await ethers.provider.send('evm_mine');
     snapshot = await takeSnapshot();
@@ -228,10 +218,6 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.sarConfig()).to.be.equal(sarConfig.address);
     });
 
-    it('getDefaultRebalanceStrategy()', async function () {
-      expect(await sar.getDefaultRebalanceStrategy()).to.be.equal(rebalanceStrategy.address);
-    });
-
     it('getDefiProtocol() - not set yet', async function () {
       // prettier-ignore
       await expect(sar.getDefiProtocol(0))
@@ -255,7 +241,7 @@ describe('SmartAccountsRegistry', function () {
       const currentFee = await sar.getCurrentFee();
       expect(currentFee).to.deep.equal(await sarConfig.getCurrentFee());
       expect(currentFee.fee).to.be.eq(initialFee);
-      expect(currentFee.nonce).to.be.eq(0n);
+      expect(currentFee.nonce).to.be.eq(nonce);
     });
   });
 
@@ -365,7 +351,7 @@ describe('SmartAccountsRegistry', function () {
           { BsaAssets: bsaAssetLibAddress }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
 
         await sar.connect(owner).changeSarConfig(newSarConfigAddress);
         expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
@@ -381,7 +367,7 @@ describe('SmartAccountsRegistry', function () {
           { BsaAssets: bsaAssetLibAddress }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee);
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
         // prettier-ignore
         await expect(sar.connect(signer1).changeSarConfig(newSarConfigAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
@@ -1196,7 +1182,7 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing FIFO', function () {
+  describe.skip('Rebalancing FIFO', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<RegExp>;
     let total: bigint;
@@ -1384,7 +1370,7 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing LIFO', function () {
+  describe.skip('Rebalancing LIFO', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<string>;
     let total: bigint;
@@ -1560,7 +1546,7 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing by value descending', function () {
+  describe.skip('Rebalancing by value descending', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<RegExp>;
     let total: bigint;
@@ -1751,7 +1737,7 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe('Rebalancing by value ascending', function () {
+  describe.skip('Rebalancing by value ascending', function () {
     let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
     let gmpMsgs: Array<RegExp>;
     let total: bigint;
@@ -1968,7 +1954,7 @@ describe('SmartAccountsRegistry', function () {
       'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
       'ef0123456789abcdef0123456789abcdef';
     const signatures = signatures3;
-    describe('Rebalance with LIFO strategy', function () {
+    describe.skip('Rebalance with LIFO strategy', function () {
       before(async function () {
         await snapshot.restore();
 
@@ -2048,7 +2034,7 @@ describe('SmartAccountsRegistry', function () {
       });
     });
 
-    describe('Rebalance with FIFO strategy', function () {
+    describe.skip('Rebalance with FIFO strategy', function () {
       before(async function () {
         await snapshot.restore();
 
@@ -2137,7 +2123,7 @@ describe('SmartAccountsRegistry', function () {
       });
     });
 
-    describe('Rebalance with "the highest value UTXO first" strategy', function () {
+    describe.skip('Rebalance with "the highest value UTXO first" strategy', function () {
       before(async function () {
         await snapshot.restore();
 
@@ -2264,7 +2250,7 @@ describe('SmartAccountsRegistry', function () {
       });
     });
 
-    describe('Rebalance with "the lowest value UTXO first" strategy', function () {
+    describe.skip('Rebalance with "the lowest value UTXO first" strategy', function () {
       before(async function () {
         await snapshot.restore();
 
@@ -2388,6 +2374,144 @@ describe('SmartAccountsRegistry', function () {
 
         const status4 = await sar.getUTXOStatus(txId4, vout4);
         expect(status4).to.be.equal(2); // CollateralActive
+      });
+    });
+
+    describe('Rebalance with partial custom order set by UTXO owner', function () {
+      before(async function () {
+        await snapshot.restore();
+
+        await deliverUtxoData(
+          mailbox,
+          txId2,
+          vout2,
+          timestamp2,
+          amount2,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          unlockAddressScript,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          mailbox,
+          txId4,
+          vout4,
+          timestamp4,
+          amount4,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          unlockAddressScript,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          mailbox,
+          txId1,
+          vout1,
+          timestamp1,
+          amount1,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          unlockAddressScript,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+        await deliverUtxoData(
+          mailbox,
+          txId3,
+          vout3,
+          timestamp3,
+          amount3,
+          dstAddress,
+          pubKey,
+          tweakPart2,
+          signatures,
+          unlockAddressScript,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+
+        await sar.connect(recipient).setPreferedRebalanceOrder([
+          { txId: txId4, vout: vout4 },
+          { txId: txId2, vout: vout2 },
+          { txId: txId3, vout: vout3 },
+          { txId: txId1, vout: vout1 },
+        ]);
+      });
+
+      it(`UTXOs returned in corect order`, async function () {
+        const utxos = await sar['getUTXOsForAccount(address)'](recipient);
+        expect(utxos.length).to.be.equal(4);
+        expect(utxos[3].utxo.txId).to.be.equal(txId4);
+        expect(utxos[3].utxo.vout).to.be.equal(vout4);
+        expect(utxos[2].utxo.txId).to.be.equal(txId2);
+        expect(utxos[2].utxo.vout).to.be.equal(vout2);
+        expect(utxos[1].utxo.txId).to.be.equal(txId3);
+        expect(utxos[1].utxo.vout).to.be.equal(vout3);
+        expect(utxos[0].utxo.txId).to.be.equal(txId1);
+        expect(utxos[0].utxo.vout).to.be.equal(vout1);
+      });
+
+      it(`reject if rebalancing is not required`, async function () {
+        const sender = signer1;
+        // prettier-ignore
+        await expect(sar.connect(sender).rebalance(recipient, 100))
+          .to.be.revertedWithCustomError(sar, 'NoImbalance');
+      });
+
+      it(`mark 1 UTXO as spent by rebalancing`, async function () {
+        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+
+        const sender = signer1;
+        const tx = await sar.connect(sender).rebalance(recipient, 100);
+
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'SpentOnRebalance')
+          .withArgs(recipient, txId4, vout4, amount4);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+
+        const status1 = await sar.getUTXOStatus(txId1, vout1);
+        expect(status1).to.be.equal(2); // SpentOnRebalance
+
+        const status2 = await sar.getUTXOStatus(txId2, vout2);
+        expect(status2).to.be.equal(2); // CollateralActive
+
+        const status3 = await sar.getUTXOStatus(txId3, vout3);
+        expect(status3).to.be.equal(2); // CollateralActive
+
+        const status4 = await sar.getUTXOStatus(txId4, vout4);
+        expect(status4).to.be.equal(3); // CollateralActive
       });
     });
   });

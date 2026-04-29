@@ -44,6 +44,7 @@
     "prettier": "^3.3.3",
     "prettier-plugin-solidity": "^1.4.1",
     "secp256k1": "^5.0.0",
+    "solady": "^0.1.26",
     "solidity-bytes-utils": "^0.8.2",
     "solidity-coverage": "^0.8.0",
     "solmate": "6.8.0",
