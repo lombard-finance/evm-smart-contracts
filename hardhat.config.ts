@@ -389,6 +389,7 @@ const config: HardhatUserConfig = {
         forking: {
           url: vars.get('MAINNET_RPC', 'https://eth-mainnet.public.blastapi.io'),
           blockNumber: 23983296
+          blockNumber: 24977300
         }
       }),
       chainId: 1,

@@ -12,6 +12,7 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
 
     error InsufficientDeposited(uint256 have, uint256 want);
     error InsufficientBalance(uint256 have, uint256 want);
+    error CapacityExceeded(uint256 balanceAfter, uint256 capacity_);
 
     IERC20 public immutable token;
     string public name;
@@ -20,6 +21,9 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     uint256 public lastDepositAmount;
 
     mapping(address => uint256) private _deposited;
+
+    /// @dev 0 means unlimited; if set > 0, balance after deposit must be strictly less than this value.
+    uint256 public capacity;
 
     event Deposited(
         address indexed depositor,
@@ -38,11 +42,24 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
         name = name_;
     }
 
+    /// @notice Sets max token balance for this contract; 0 disables the limit (test mock, permissionless).
+    function setCapacity(uint256 newCapacity) external {
+        capacity = newCapacity;
+    }
+
     function deposit(
         address owner_,
         uint256 amount,
         bytes calldata
     ) external override returns (bytes memory) {
+        uint256 cap = capacity;
+        if (cap > 0) {
+            uint256 bal = token.balanceOf(address(this));
+            uint256 nextBal = bal + amount;
+            if (nextBal >= cap) {
+                revert CapacityExceeded(nextBal, cap);
+            }
+        }
         lastDepositOwner = owner_;
         lastDepositAmount = amount;
         token.safeTransferFrom(msg.sender, address(this), amount);

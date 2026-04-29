@@ -567,7 +567,7 @@ describe('SmartAccountsRegistry', function () {
       expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
     });
 
-    it('deliverAndHandle() LockConfirmed to unsupported defi address', async function () {
+    it('deliverAndHandle() defi protocol is not supported', async function () {
       await snapshot.restore();
       const adapterAddress = ethers.Wallet.createRandom().address;
       const {
@@ -594,6 +594,52 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(sar, 'LockActivatedDepositSkipped')
         .withArgs(recipient.address, adapterAddress, amount, '0x01');
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+    });
+
+    it('deliverAndHandle() defi protocol rejects deposit', async function () {
+      await snapshot.restore();
+      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
+      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      const adapterAddress = await mockAdapter.getAddress();
+      const amount = randomBigInt(6);
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+
+      //Defi adapter address is stored
+      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
+      expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
+
+      //Set the adapter's capacity below the amount
+      await mockAdapter.setCapacity(amount - 1n);
+
+      const err = mockAdapter.interface.encodeErrorResult('CapacityExceeded', [amount, amount - 1n]);
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockActivatedDepositSkipped')
+        .withArgs(recipient.address, adapterAddress, amount, err);
+
+      await expect(tx).to.changeTokenBalance(nativeLbtc, mockAdapter, 0n);
+      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
     });
 
     it('deliverAndHandle() LockConfirmed with defiProtocol adapter mints to SAR and deposits via adapter', async function () {
