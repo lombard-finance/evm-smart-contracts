@@ -381,6 +381,7 @@ const config: HardhatUserConfig = {
         forking: {
           url: vars.get('MAINNET_RPC', 'https://ethereum-rpc.publicnode.com'),
           blockNumber: 23983296
+          blockNumber: 24977300
         }
       }),
       chainId: 1,
