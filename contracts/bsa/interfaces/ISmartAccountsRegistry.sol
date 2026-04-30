@@ -147,7 +147,7 @@ interface ISmartAccountRegistry {
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
-     * based on the rebalance strategy.
+     * based on the rebalance strategy. Can be called by onyone.
      *
      * @param account_ the account to rebalance
      * @param utxoLimit_ the max number of UTXO to be the target for rebalance
@@ -158,7 +158,7 @@ interface ISmartAccountRegistry {
      * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
-     * `@param` amount_ the total amount of BTC caller is willing to unlock
+     * @param amount_ the total amount of BTC caller is willing to unlock
      */
     function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
 
@@ -240,7 +240,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
-     * `@return` unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
+     * @return unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,
@@ -269,8 +269,8 @@ interface ISmartAccountRegistry {
      * to deal with limitations on how much can `eth_call` do.
      *
      * @param account the account owning UTXO
-     * `@param` start the start index in UTXO list (included in response)
-     * `@param` end the end index in UTXO list (NOT included in response)
+     * @param start the start index in UTXO list (included in response)
+     * @param end the end index in UTXO list (NOT included in response)
      * @return utxos the list of utxo
      */
     function getUTXOsForAccount(
@@ -304,7 +304,7 @@ interface ISmartAccountRegistry {
      *
      * @param utxos the list of utxos first in the list is the first to be rebalanced
      */
-    function setPreferedRebalanceOrder(UTXOshort[] calldata utxos) external;
+    function setPreferredRebalanceOrder(UTXOshort[] calldata utxos) external;
 
     /**
      * Returns fee history

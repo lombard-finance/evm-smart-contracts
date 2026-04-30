@@ -170,7 +170,7 @@ contract SmartAccountsRegistry is
     /**
      * Change the ledger chain ID.
      * Setting to zero is not allowed.
-     * `@param` newVal the new chain ID.
+     * @param newVal the new chain ID.
      *
      * Emits a {LedgerChainIdChanged} event.
      */
@@ -283,6 +283,10 @@ contract SmartAccountsRegistry is
             revert NoImbalance();
         }
 
+        if (accountInfo_.utxoIds.length == 0) {
+            revert EmptyArray();
+        }
+
         uint256 newExpectedBalance_ = 0;
         uint256 amount_ = expectedBalance_ - currentBalance_;
         uint256 actualLength = 0;
@@ -339,7 +343,7 @@ contract SmartAccountsRegistry is
     function unlock(
         uint256[] calldata utxoIndexes_,
         uint256 amount_
-    ) external override {
+    ) external override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         _unlock($, msg.sender, utxoIndexes_, amount_);
@@ -348,17 +352,19 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function unlock(UTXOshort[] calldata utxos_) external override {
+    function unlock(
+        UTXOshort[] calldata utxos_
+    ) external override nonReentrant {
         _unlock(msg.sender, utxos_);
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function setPreferedRebalanceOrder(
+    function setPreferredRebalanceOrder(
         UTXOshort[] calldata utxos_
     ) external override {
-        _setPreferedRebalanceOrder(msg.sender, utxos_);
+        _setPreferredRebalanceOrder(msg.sender, utxos_);
     }
 
     /* getters */
@@ -446,16 +452,16 @@ contract SmartAccountsRegistry is
     {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        UTXO storage utxo = $.utxos[utxoIndentifier];
+        bytes32 utxoIdentifier = _utxoIdentifier(txId_, vout_);
+        UTXO storage utxo = $.utxos[utxoIdentifier];
         return (
             UTXOExtended(
                 utxo,
                 $.config.getFee(utxo.timestamp).fee,
-                $.utxoStatus[utxoIndentifier]
+                $.utxoStatus[utxoIdentifier]
             ),
-            $.tweakData[$.utxos[utxoIndentifier].tweakKey].tweak,
-            $.tweakData[$.utxos[utxoIndentifier].tweakKey].unlockAddressScript
+            $.tweakData[$.utxos[utxoIdentifier].tweakKey].tweak,
+            $.tweakData[$.utxos[utxoIdentifier].tweakKey].unlockAddressScript
         );
     }
 
@@ -815,7 +821,7 @@ contract SmartAccountsRegistry is
         _unlock($, account_, utxoIndexes, uint256(0));
     }
 
-    function _setPreferedRebalanceOrder(
+    function _setPreferredRebalanceOrder(
         address account_,
         UTXOshort[] calldata utxos_
     ) internal {

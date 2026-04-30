@@ -2485,7 +2485,7 @@ describe('SmartAccountsRegistry', function () {
           signer1
         );
 
-        await sar.connect(recipient).setPreferedRebalanceOrder([
+        await sar.connect(recipient).setPreferredRebalanceOrder([
           { txId: txId4, vout: vout4 },
           { txId: txId2, vout: vout2 },
           { txId: txId3, vout: vout3 },
