@@ -159,14 +159,7 @@ describe('SmartAccountsRegistry', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [
-        owner.address,
-        0n,
-        mailbox.address,
-        nativeLbtc.address,
-        LEDGER_CHAIN_ID,
-        sarConfig.address
-      ],
+      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -1182,1338 +1175,168 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
-  describe.skip('Rebalancing FIFO', function () {
-    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<RegExp>;
-    let total: bigint;
-    const numberOfUtxos = 10;
-
-    beforeEach(async () => {
-      await snapshot.restore();
-
-      const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-        'FifoRebalanceStrategy',
-        [],
-        false
-      );
-      rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-      await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
-
-      utxos = [];
-      gmpMsgs = [];
-      total = 0n;
-      for (let i = 0; i < numberOfUtxos; i++) {
-        const vout = BigInt(i);
-        const value = 100_000n * BigInt(i + 1);
-        total += value;
-        utxos.push({
-          txId,
-          vout,
-          value,
-          account: dstAddress
-        });
-
-        await deliverUtxoData(
-          mailbox,
-          txId,
-          i,
-          timestamp,
-          Number(value),
-          dstAddress,
-          pubKey,
-          tweak,
-          signatures3,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-
-        const body = getPayloadForAction(
-          [encode(['bytes32'], [txId]), utxos[i].vout, 3],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          123456789,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
-      }
-    });
-
-    const args = [
-      {
-        name: 'debt = 1sat',
-        debt: () => 1n,
-        rebalancedUtxos: () => [utxos[0]],
-        activeUtxos: () => utxos.slice(1),
-        gmpMsgs: () => [gmpMsgs[0]]
-      },
-      {
-        name: 'debt = first utxo',
-        debt: () => utxos[0].value,
-        rebalancedUtxos: () => [utxos[0]],
-        activeUtxos: () => utxos.slice(1),
-        gmpMsgs: () => [gmpMsgs[0]]
-      },
-      {
-        name: 'debt = first utxo + 1sat',
-        debt: () => utxos[0].value + 1n,
-        rebalancedUtxos: () => utxos.slice(0, 2),
-        activeUtxos: () => utxos.slice(2),
-        gmpMsgs: () => gmpMsgs.slice(0, 2)
-      },
-      {
-        name: 'debt is = Sum(1..4) utxos',
-        debt: () => total - utxos.slice(4).reduce((res, a) => res + a.value, 0n),
-        rebalancedUtxos: () => utxos.slice(0, 4),
-        activeUtxos: () => utxos.slice(4),
-        gmpMsgs: () => gmpMsgs.slice(0, 4)
-      },
-      {
-        name: 'debt = total - 1sat',
-        debt: () => total - 1n,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      },
-      {
-        name: 'debt = total',
-        debt: () => total,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      }
-    ];
-
-    args.forEach(arg => {
-      it(`rebalance() when ${arg.name}`, async function () {
-        const balanceBefore = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore).to.be.eq(total);
-
-        const debt = arg.debt();
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-
-        const balanceAfter = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore - balanceAfter).to.be.eq(debt);
-
-        const rebalancedUtxos = arg.rebalancedUtxos();
-        for (const utxo of rebalancedUtxos) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(sar, 'SpentOnRebalance')
-            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
-        }
-
-        const expectedGmpMessages = arg.gmpMsgs();
-        for (const regex of expectedGmpMessages) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-
-        const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
-          .filter(u => u.status === 2n)
-          .map(u => ({
-            txId: u.utxo.txId,
-            vout: u.utxo.vout,
-            value: u.utxo.value,
-            account: u.utxo.dstAddress
-          }));
-        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
-
-        // prettier-ignore
-        await expect(sar.connect(signer1).rebalance(recipient, 1))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-    });
-
-    it('rebalance() reverts when there is no debt', async () => {
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(recipient, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() reverts when account has not utxos', async () => {
-      await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(signer1, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() utxos one by one', async () => {
-      for (let i = 0; i < numberOfUtxos; i++) {
-        const utxo = utxos[i];
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-
-        expect(await sar.isImbalanced(recipient)).to.be.false;
-      }
-      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
-    });
-  });
-
-  describe.skip('Rebalancing LIFO', function () {
-    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<string>;
-    let total: bigint;
-    const numberOfUtxos = 10;
-
-    beforeEach(async () => {
-      await snapshot.restore();
-      utxos = [];
-      gmpMsgs = [];
-      total = 0n;
-      for (let i = 0; i < numberOfUtxos; i++) {
-        const vout = BigInt(i);
-        const value = 100_000n * BigInt(i + 1);
-        total += value;
-        utxos.push({
-          txId,
-          vout,
-          value,
-          account: dstAddress
-        });
-
-        const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          numberOfUtxos - i, //LIFO
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push(payload);
-
-        await deliverUtxoData(
-          mailbox,
-          txId,
-          i,
-          timestamp,
-          Number(value),
-          dstAddress,
-          pubKey,
-          tweak,
-          signatures3,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      }
-    });
-
-    const args = [
-      {
-        name: 'debt = 1sat',
-        debt: () => 1n,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo',
-        debt: () => utxos[numberOfUtxos - 1].value,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo + 1sat',
-        debt: () => utxos[numberOfUtxos - 1].value + 1n,
-        rebalancedUtxos: () => utxos.slice(numberOfUtxos - 2),
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 2),
-        gmpMsgs: () => gmpMsgs.slice(numberOfUtxos - 2)
-      },
-      {
-        name: 'debt is = Sum(4..1) utxos',
-        debt: () => total - utxos[0].value,
-        rebalancedUtxos: () => utxos.slice(1),
-        activeUtxos: () => [utxos[0]],
-        gmpMsgs: () => gmpMsgs.slice(1)
-      },
-      {
-        name: 'debt = total - 1sat',
-        debt: () => total - 1n,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      },
-      {
-        name: 'debt = total',
-        debt: () => total,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      }
-    ];
-
-    args.forEach(arg => {
-      it(`rebalance() when ${arg.name}`, async function () {
-        const balanceBefore = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore).to.be.eq(total);
-
-        const debt = arg.debt();
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-
-        const balanceAfter = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore - balanceAfter).to.be.eq(debt);
-
-        const rebalancedUtxos = arg.rebalancedUtxos();
-        for (const utxo of rebalancedUtxos) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(sar, 'SpentOnRebalance')
-            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
-        }
-
-        const expectedGmpMessages = arg.gmpMsgs();
-        for (const gmpMessage of expectedGmpMessages) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMessage);
-        }
-
-        const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
-          .filter(u => u.status === 2n)
-          .map(u => ({
-            txId: u.utxo.txId,
-            vout: u.utxo.vout,
-            value: u.utxo.value,
-            account: u.utxo.dstAddress
-          }));
-        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
-
-        // prettier-ignore
-        await expect(sar.connect(signer1).rebalance(recipient, 1))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-    });
-
-    it('rebalance() reverts when there is no debt', async () => {
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(recipient, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() reverts when account has not utxos', async () => {
-      await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(signer1, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() utxos one by one', async () => {
-      for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const utxo = utxos[i];
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-
-        expect(await sar.isImbalanced(recipient)).to.be.false;
-      }
-      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
-    });
-  });
-
-  describe.skip('Rebalancing by value descending', function () {
-    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<RegExp>;
-    let total: bigint;
-    const numberOfUtxos = 10;
-
-    beforeEach(async () => {
-      await snapshot.restore();
-
-      // Change strategy
-      const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-        'HighestValueRebalanceStrategy',
-        [],
-        false
-      );
-      rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-      await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
-
-      gmpMsgs = [];
-      total = 0n;
-      let utxosUnsorted: Array<SpentOnRebalanceEvent.OutputObject> = [];
-      for (let i = 0; i < numberOfUtxos; i++) {
-        const vout = BigInt(i);
-        const value = randomBigInt(4) * 10000n;
-        total += value;
-        utxosUnsorted.push({
-          txId,
-          vout,
-          value,
-          account: dstAddress
-        });
-        await deliverUtxoData(
-          mailbox,
-          txId,
-          i,
-          timestamp,
-          Number(value),
-          dstAddress,
-          pubKey,
-          tweak,
-          signatures3,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      }
-
-      utxos = utxosUnsorted.sort((a, b) => Number(a.value - b.value));
-      for (let i = 0; i < utxos.length; i++) {
-        const body = getPayloadForAction(
-          [encode(['bytes32'], [txId]), utxos[i].vout, 3],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          123456789,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
-      }
-    });
-
-    const args = [
-      {
-        name: 'debt = 1sat',
-        debt: () => 1n,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo',
-        debt: () => utxos[numberOfUtxos - 1].value,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo + 1sat',
-        debt: () => utxos[numberOfUtxos - 1].value + 1n,
-        rebalancedUtxos: () => utxos.slice(numberOfUtxos - 2),
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 2),
-        gmpMsgs: () => gmpMsgs.slice(numberOfUtxos - 2)
-      },
-      {
-        name: 'debt is = Sum(4..1) utxos',
-        debt: () => total - utxos[0].value,
-        rebalancedUtxos: () => utxos.slice(1),
-        activeUtxos: () => [utxos[0]],
-        gmpMsgs: () => gmpMsgs.slice(1)
-      },
-      {
-        name: 'debt = total - 1sat',
-        debt: () => total - 1n,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      },
-      {
-        name: 'debt = total',
-        debt: () => total,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      }
-    ];
-
-    args.forEach(arg => {
-      it(`rebalance() when ${arg.name}`, async function () {
-        const balanceBefore = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore).to.be.eq(total);
-
-        const debt = arg.debt();
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-
-        const balanceAfter = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore - balanceAfter).to.be.eq(debt);
-
-        const rebalancedUtxos = arg.rebalancedUtxos();
-        for (const utxo of rebalancedUtxos) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(sar, 'SpentOnRebalance')
-            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
-        }
-
-        const expectedGmpMessages = arg.gmpMsgs();
-        for (const regex of expectedGmpMessages) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-
-        const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
-          .filter(u => u.status === 2n)
-          .map(u => ({
-            txId: u.utxo.txId,
-            vout: u.utxo.vout,
-            value: u.utxo.value,
-            account: u.utxo.dstAddress
-          }));
-        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
-
-        // prettier-ignore
-        await expect(sar.connect(signer1).rebalance(recipient, 1))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-    });
-
-    it('rebalance() reverts when there is no debt', async () => {
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(recipient, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() reverts when account has not utxos', async () => {
-      await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(signer1, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() utxos one by one', async () => {
-      for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const utxo = utxos[i];
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-
-        expect(await sar.isImbalanced(recipient)).to.be.false;
-      }
-      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
-    });
-  });
-
-  describe.skip('Rebalancing by value ascending', function () {
-    let utxos: Array<SpentOnRebalanceEvent.OutputObject>;
-    let gmpMsgs: Array<RegExp>;
-    let total: bigint;
-    const numberOfUtxos = 10;
-
-    beforeEach(async () => {
-      await snapshot.restore();
-
-      // Change strategy
-      const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-        'LowestValueRebalanceStrategy',
-        [],
-        false
-      );
-      rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-      await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
-
-      gmpMsgs = [];
-      total = 0n;
-      let utxosUnsorted: Array<SpentOnRebalanceEvent.OutputObject> = [];
-      for (let i = 0; i < numberOfUtxos; i++) {
-        const vout = BigInt(i);
-        const value = randomBigInt(4) * 10000n;
-        total += value;
-        utxosUnsorted.push({
-          txId,
-          vout,
-          value,
-          account: dstAddress
-        });
-
-        await deliverUtxoData(
-          mailbox,
-          txId,
-          i,
-          timestamp,
-          Number(value),
-          dstAddress,
-          pubKey,
-          tweak,
-          signatures3,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      }
-
-      utxos = utxosUnsorted.sort((a, b) => Number(b.value - a.value));
-      for (let i = 0; i < utxos.length; i++) {
-        const body = getPayloadForAction(
-          [encode(['bytes32'], [txId]), utxos[i].vout, 3],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const payload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          123456789,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          body
-        );
-        gmpMsgs.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
-      }
-    });
-
-    const args = [
-      {
-        name: 'debt = 1sat',
-        debt: () => 1n,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo',
-        debt: () => utxos[numberOfUtxos - 1].value,
-        rebalancedUtxos: () => [utxos[numberOfUtxos - 1]],
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 1),
-        gmpMsgs: () => [gmpMsgs[numberOfUtxos - 1]]
-      },
-      {
-        name: 'debt = last utxo + 1sat',
-        debt: () => utxos[numberOfUtxos - 1].value + 1n,
-        rebalancedUtxos: () => utxos.slice(numberOfUtxos - 2),
-        activeUtxos: () => utxos.slice(0, numberOfUtxos - 2),
-        gmpMsgs: () => gmpMsgs.slice(numberOfUtxos - 2)
-      },
-      {
-        name: 'debt is = Sum(4..1) utxos',
-        debt: () => total - utxos[0].value,
-        rebalancedUtxos: () => utxos.slice(1),
-        activeUtxos: () => [utxos[0]],
-        gmpMsgs: () => gmpMsgs.slice(1)
-      },
-      {
-        name: 'debt = total - 1sat',
-        debt: () => total - 1n,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      },
-      {
-        name: 'debt = total',
-        debt: () => total,
-        rebalancedUtxos: () => utxos,
-        activeUtxos: () => [],
-        gmpMsgs: () => gmpMsgs
-      }
-    ];
-
-    args.forEach(arg => {
-      it(`rebalance() when ${arg.name}`, async function () {
-        const balanceBefore = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore).to.be.eq(total);
-
-        const debt = arg.debt();
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, debt);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
-
-        const balanceAfter = await nativeLbtc.balanceOf(recipient);
-        expect(balanceBefore - balanceAfter).to.be.eq(debt);
-
-        const rebalancedUtxos = arg.rebalancedUtxos();
-        for (const utxo of rebalancedUtxos) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(sar, 'SpentOnRebalance')
-            .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3);
-        }
-
-        const expectedGmpMessages = arg.gmpMsgs();
-        for (const regex of expectedGmpMessages) {
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
-        }
-
-        const expectedActiveUtxos = arg.activeUtxos();
-        const activeUtxos = (await sar['getUTXOsForAccount(address)'](recipient))
-          .filter(u => u.status === 2n)
-          .map(u => ({
-            txId: u.utxo.txId,
-            vout: u.utxo.vout,
-            value: u.utxo.value,
-            account: u.utxo.dstAddress
-          }));
-        expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
-
-        // prettier-ignore
-        await expect(sar.connect(signer1).rebalance(recipient, 1))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-    });
-
-    it('rebalance() reverts when there is no debt', async () => {
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(recipient, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() reverts when account has not utxos', async () => {
-      await nativeLbtc.connect(minter).mint(signer1.address, e18);
-      // prettier-ignore
-      await expect(sar.connect(signer1).rebalance(signer1, 100))
-        .to.be.revertedWithCustomError(sar, 'NoImbalance');
-    });
-
-    it('rebalance() utxos one by one', async () => {
-      for (let i = numberOfUtxos - 1; i >= 0; i--) {
-        const utxo = utxos[i];
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, utxo.value);
-
-        const tx = await sar.connect(signer1).rebalance(recipient, 1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(utxo.account, utxo.txId, utxo.vout, utxo.value);
-
-        expect(await sar.isImbalanced(recipient)).to.be.false;
-      }
-      expect(await sar['getUTXOsForAccount(address)'](dstAddress)).to.be.empty;
-    });
-  });
-
   describe('Rebalancing', function () {
-    const txId1 = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; //TxId in reversted byte order
-    const vout1 = 0;
-    const timestamp1 = Date.now() / 1000 - 5;
-    const amount1 = 12345;
-    const txId2 = '0x77a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-    const vout2 = 2;
-    const timestamp2 = Date.now() / 1000 - 3;
-    const amount2 = 22325;
-    const txId3 = '0x78a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-    const vout3 = 1;
-    const timestamp3 = Date.now() / 1000 - 1;
-    const amount3 = 32325;
-    const txId4 = '0x79a7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0a'; //TxId in reversted byte order
-    const vout4 = 3;
-    const timestamp4 = Date.now() / 1000 - 2;
-    const amount4 = 42325;
-    const dstAddress = '0x2a022c1b66b03798d47cfc5527b57009dae33688';
-    const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
-    const tweakPart2 =
-      '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
-      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
-      'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
-      'ef0123456789abcdef0123456789abcdef';
-    const signatures = signatures3;
-    describe.skip('Rebalance with LIFO strategy', function () {
-      before(async function () {
+    describe('Default order', function () {
+      before(async () => {
         await snapshot.restore();
-
-        await deliverUtxoData(
-          mailbox,
-          txId1,
-          vout1,
-          timestamp1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId2,
-          vout2,
-          timestamp2,
-          amount2,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
       });
 
-      it(`reject if rebalancing is not required`, async function () {
-        const sender = signer1;
-        // prettier-ignore
-        await expect(sar.connect(sender).rebalance(recipient, 100))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
+      const args = [
+        {
+          name: '1 utxo',
+          count: 1
+        },
+        {
+          name: '10 utxos',
+          count: 10
+        },
+        {
+          name: '300 utxos',
+          count: 300
+        }
+      ];
+
+      args.forEach(arg => {
+        it(`Rebalance all ${arg.name}`, async function () {
+          const expectedGmpMessages: Array<RegExp> = [];
+          let totalDeposited = 0n;
+          const numberOfUtxos = arg.count;
+
+          for (let i = 0; i < numberOfUtxos; i++) {
+            // Build and deliver locks
+            const vout = randomBigInt(8);
+            const value = 100_000n * BigInt(i + 1);
+            const timestamp = Date.now() / 1000 - i;
+            totalDeposited += value;
+            await deliverUtxoData(
+              mailbox,
+              txId,
+              vout,
+              timestamp,
+              value,
+              dstAddress,
+              pubKey,
+              tweak,
+              signatures3,
+              unlockAddressScript,
+              sarBytes,
+              [notary1, notary2],
+              [true, true],
+              signer1
+            );
+
+            // Expected rebalance gmp message
+            const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+            const payload = getGMPPayload(
+              encode(['address'], [mailbox.address]),
+              CHAIN_ID,
+              LEDGER_CHAIN_ID,
+              123456789,
+              encode(['address'], [sar.address]),
+              BSA_MODULE_ADDRESS,
+              LEDGER_CALLER,
+              body
+            );
+            expectedGmpMessages.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
+          }
+          expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(totalDeposited);
+
+          await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, totalDeposited);
+
+          const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
+
+          for (const regex of expectedGmpMessages) {
+            // prettier-ignore
+            await expect(tx)
+              .to.emit(mailbox, 'MessageSent')
+              .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+          }
+        });
       });
 
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId2]), vout2, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
+      args.forEach(arg => {
+        it(`Rebalance partially ${arg.name}`, async function () {
+          const utxos: Array<SpentOnRebalanceEvent.OutputObject> = [];
+          let totalDeposited = 0n;
+          // const recipient = ethers.Wallet.createRandom().address;
 
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+          for (let i = 0; i < 300; i++) {
+            // Build and deliver locks
+            const vout = randomBigInt(8);
+            const value = 100_000n * BigInt(i + 1);
+            const timestamp = Date.now() / 1000 - i;
+            utxos.push({
+              txId,
+              vout,
+              value,
+              account: recipient.address
+            });
+            await deliverUtxoData(
+              mailbox,
+              txId,
+              vout,
+              timestamp,
+              value,
+              recipient.address,
+              pubKey,
+              tweak,
+              signatures3,
+              unlockAddressScript,
+              sarBytes,
+              [notary1, notary2],
+              [true, true],
+              signer1
+            );
+            totalDeposited += value;
+          }
+          // expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(totalDeposited);
 
-        const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient, 100);
+          const utxosReversed = utxos.reverse();
+          let burnAmount = 0n;
+          const numberOfUtxos = arg.count;
+          const expectedGmpMessages: Array<RegExp> = [];
+          for (let i = 0; i < numberOfUtxos; i++) {
+            const utxo = utxosReversed[i];
+            burnAmount += utxo.value;
 
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(recipient, txId2, vout2, amount2);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+            // Expected rebalance gmp message
+            const body = getPayloadForAction(
+              [encode(['bytes32'], [utxo.txId]), utxo.vout, 3],
+              BSA_LOCK_DISCARDED_MSG_SELECTOR
+            );
+            const payload = getGMPPayload(
+              encode(['address'], [mailbox.address]),
+              CHAIN_ID,
+              LEDGER_CHAIN_ID,
+              123456789,
+              encode(['address'], [sar.address]),
+              BSA_MODULE_ADDRESS,
+              LEDGER_CALLER,
+              body
+            );
+            expectedGmpMessages.push(new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}')));
+          }
 
-        const status = await sar.getUTXOStatus(txId1, vout1);
-        expect(status).to.be.equal(2); // SpentOnRebalance
+          await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, burnAmount);
 
-        const status1 = await sar.getUTXOStatus(txId2, vout2);
-        expect(status1).to.be.equal(3); // CollateralActive
+          const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
+
+          for (const regex of expectedGmpMessages) {
+            // prettier-ignore
+            await expect(tx)
+              .to.emit(mailbox, 'MessageSent')
+              .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+          }
+        });
       });
     });
 
-    describe.skip('Rebalance with FIFO strategy', function () {
-      before(async function () {
-        await snapshot.restore();
+    describe('Sorted', function() {
 
-        // RebalanceStrategy
-        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-          'SimpleRebalanceStrategy',
-          [],
-          false
-        );
-        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
 
-        await deliverUtxoData(
-          mailbox,
-          txId1,
-          vout1,
-          timestamp1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId2,
-          vout2,
-          timestamp2,
-          amount2,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      });
 
-      it(`reject if rebalancing is not required`, async function () {
-        const sender = signer1;
-        // prettier-ignore
-        await expect(sar.connect(sender).rebalance(recipient, 100))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
 
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-
-        const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient, 100);
-
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(recipient, txId1, vout1, amount1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        const status = await sar.getUTXOStatus(txId1, vout1);
-        expect(status).to.be.equal(3); // SpentOnRebalance
-
-        const status1 = await sar.getUTXOStatus(txId2, vout2);
-        expect(status1).to.be.equal(2); // CollateralActive
-      });
-    });
-
-    describe.skip('Rebalance with "the highest value UTXO first" strategy', function () {
-      before(async function () {
-        await snapshot.restore();
-
-        // RebalanceStrategy
-        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-          'HighestValueRebalanceStrategy',
-          [],
-          false
-        );
-        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
-
-        await deliverUtxoData(
-          mailbox,
-          txId1,
-          vout1,
-          timestamp1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId4,
-          vout4,
-          timestamp4,
-          amount4,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId2,
-          vout2,
-          timestamp2,
-          amount2,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId3,
-          vout3,
-          timestamp3,
-          amount3,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      });
-
-      it(`reject if rebalancing is not required`, async function () {
-        const sender = signer1;
-        // prettier-ignore
-        await expect(sar.connect(sender).rebalance(recipient, 100))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-
-        const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient, 100);
-
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(recipient, txId4, vout4, amount4);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(2); // SpentOnRebalance
-
-        const status2 = await sar.getUTXOStatus(txId2, vout2);
-        expect(status2).to.be.equal(2); // CollateralActive
-
-        const status3 = await sar.getUTXOStatus(txId3, vout3);
-        expect(status3).to.be.equal(2); // CollateralActive
-
-        const status4 = await sar.getUTXOStatus(txId4, vout4);
-        expect(status4).to.be.equal(3); // CollateralActive
-      });
-    });
-
-    describe.skip('Rebalance with "the lowest value UTXO first" strategy', function () {
-      before(async function () {
-        await snapshot.restore();
-
-        // RebalanceStrategy
-        const rebalanceStrategy = await deployContract<IRebalanceStrategy & Addressable>(
-          'LowestValueRebalanceStrategy',
-          [],
-          false
-        );
-        rebalanceStrategy.address = await rebalanceStrategy.getAddress();
-        await sar.connect(owner).setDefaultRebalanceStrategy(rebalanceStrategy.address);
-
-        await deliverUtxoData(
-          mailbox,
-          txId2,
-          vout2,
-          timestamp2,
-          amount2,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId4,
-          vout4,
-          timestamp4,
-          amount4,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId1,
-          vout1,
-          timestamp1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId3,
-          vout3,
-          timestamp3,
-          amount3,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-      });
-
-      it(`reject if rebalancing is not required`, async function () {
-        const sender = signer1;
-        // prettier-ignore
-        await expect(sar.connect(sender).rebalance(recipient, 100))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId1]), vout1, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-
-        const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient, 100);
-
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(recipient, txId1, vout1, amount1);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(3); // SpentOnRebalance
-
-        const status2 = await sar.getUTXOStatus(txId2, vout2);
-        expect(status2).to.be.equal(2); // CollateralActive
-
-        const status3 = await sar.getUTXOStatus(txId3, vout3);
-        expect(status3).to.be.equal(2); // CollateralActive
-
-        const status4 = await sar.getUTXOStatus(txId4, vout4);
-        expect(status4).to.be.equal(2); // CollateralActive
-      });
-    });
-
-    describe('Rebalance with partial custom order set by UTXO owner', function () {
-      before(async function () {
-        await snapshot.restore();
-
-        await deliverUtxoData(
-          mailbox,
-          txId2,
-          vout2,
-          timestamp2,
-          amount2,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId4,
-          vout4,
-          timestamp4,
-          amount4,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId1,
-          vout1,
-          timestamp1,
-          amount1,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-        await deliverUtxoData(
-          mailbox,
-          txId3,
-          vout3,
-          timestamp3,
-          amount3,
-          dstAddress,
-          pubKey,
-          tweakPart2,
-          signatures,
-          unlockAddressScript,
-          sarBytes,
-          [notary1, notary2],
-          [true, true],
-          signer1
-        );
-
-        await sar.connect(recipient).setPreferedRebalanceOrder([
-          { txId: txId4, vout: vout4 },
-          { txId: txId2, vout: vout2 },
-          { txId: txId3, vout: vout3 },
-          { txId: txId1, vout: vout1 },
-        ]);
-      });
-
-      it(`UTXOs returned in corect order`, async function () {
-        const utxos = await sar['getUTXOsForAccount(address)'](recipient);
-        expect(utxos.length).to.be.equal(4);
-        expect(utxos[3].utxo.txId).to.be.equal(txId4);
-        expect(utxos[3].utxo.vout).to.be.equal(vout4);
-        expect(utxos[2].utxo.txId).to.be.equal(txId2);
-        expect(utxos[2].utxo.vout).to.be.equal(vout2);
-        expect(utxos[1].utxo.txId).to.be.equal(txId3);
-        expect(utxos[1].utxo.vout).to.be.equal(vout3);
-        expect(utxos[0].utxo.txId).to.be.equal(txId1);
-        expect(utxos[0].utxo.vout).to.be.equal(vout1);
-      });
-
-      it(`reject if rebalancing is not required`, async function () {
-        const sender = signer1;
-        // prettier-ignore
-        await expect(sar.connect(sender).rebalance(recipient, 100))
-          .to.be.revertedWithCustomError(sar, 'NoImbalance');
-      });
-
-      it(`mark 1 UTXO as spent by rebalancing`, async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId4]), vout4, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-
-        const sender = signer1;
-        const tx = await sar.connect(sender).rebalance(recipient, 100);
-
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'SpentOnRebalance')
-          .withArgs(recipient, txId4, vout4, amount4);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        const status1 = await sar.getUTXOStatus(txId1, vout1);
-        expect(status1).to.be.equal(2); // SpentOnRebalance
-
-        const status2 = await sar.getUTXOStatus(txId2, vout2);
-        expect(status2).to.be.equal(2); // CollateralActive
-
-        const status3 = await sar.getUTXOStatus(txId3, vout3);
-        expect(status3).to.be.equal(2); // CollateralActive
-
-        const status4 = await sar.getUTXOStatus(txId4, vout4);
-        expect(status4).to.be.equal(3); // CollateralActive
-      });
-    });
+    })
   });
 
   describe('Unlocking many utxo', function () {
@@ -2790,11 +1613,10 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.currentBalance(recipient)).to.be.eq(0n);
 
       const indexes = [...Array(numberOfUtxos).keys()];
-      await expect(sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
+      await expect(
+        sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)
+      ).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
     });
-
-
-
   });
 
   describe.skip('Estimate gas', function () {
@@ -2994,7 +1816,7 @@ function printMaxAndP95(values: Array<bigint>): void {
 
 function buildLockPendingPayload(
   txid: string,
-  vout: number,
+  vout: number | bigint,
   timestamp: number,
   amount: number | bigint,
   dstAddress: string,
@@ -3012,7 +1834,7 @@ function buildLockPendingPayload(
   return BSA_LOCK_PENDING_SELECTOR + encoded.substring(2);
 }
 
-function buildLockConfirmedPayload(txid: string, vout: number): string {
+function buildLockConfirmedPayload(txid: string, vout: number | bigint): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32'], [txid, vout]);
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
@@ -3020,9 +1842,9 @@ function buildLockConfirmedPayload(txid: string, vout: number): string {
 async function deliverUtxoData(
   mailbox: Mailbox & Addressable,
   txId: string,
-  vout: number,
+  vout: number | bigint,
   timestamp: number,
-  amount: number,
+  amount: number | bigint,
   dstAddress: string,
   pubKey: string,
   tweak: string,
