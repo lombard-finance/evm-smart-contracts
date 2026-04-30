@@ -98,12 +98,7 @@ contract SmartAccountsRegistry is
         );
         __ReentrancyGuard_init();
 
-        __SmartAccountsRegistry_init(
-            ledgerChainId_,
-            mailbox_,
-            token_,
-            config_
-        );
+        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_, config_);
     }
 
     function supportsInterface(
@@ -128,8 +123,7 @@ contract SmartAccountsRegistry is
         if (protocol_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (!$.defiProtocols.add(protocol_))
-            revert DefiProtocolAlreadyAdded();
+        if (!$.defiProtocols.add(protocol_)) revert DefiProtocolAlreadyAdded();
         IERC20($.token).forceApprove(protocol_, type(uint256).max);
         emit AddedDefiProtocol(protocol_);
     }
@@ -234,15 +228,9 @@ contract SmartAccountsRegistry is
      */
     function getArbiterVersion(
         bytes calldata pcr0_
-    )
-        external
-        view
-        returns (ISarConfig.ArbiterVersion memory version)
-    {
+    ) external view returns (ISarConfig.ArbiterVersion memory version) {
         return
-            _getSmartAccountsRegistryStorage().config.getArbiterVersion(
-                pcr0_
-            );
+            _getSmartAccountsRegistryStorage().config.getArbiterVersion(pcr0_);
     }
 
     function handlePayload(
@@ -299,7 +287,11 @@ contract SmartAccountsRegistry is
         uint256 newExpectedBalance_ = 0;
         uint256 amount_ = expectedBalance_ - currentBalance_;
         uint256 actualLength = 0;
-        for (uint256 i = accountInfo_.utxoIds.length - 1; i < type(uint256).max; ) {
+        for (
+            uint256 i = accountInfo_.utxoIds.length - 1;
+            i < type(uint256).max;
+
+        ) {
             bytes32 utxoId = accountInfo_.utxoIds[i];
             UTXO storage utxo = $.utxos[utxoId];
             if (amount_ > 0 && utxoLimit_ > 0) {
@@ -364,7 +356,9 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function setPreferedRebalanceOrder(UTXOshort[] calldata utxos_) external override {
+    function setPreferedRebalanceOrder(
+        UTXOshort[] calldata utxos_
+    ) external override {
         _setPreferedRebalanceOrder(msg.sender, utxos_);
     }
 
@@ -822,7 +816,10 @@ contract SmartAccountsRegistry is
         _unlock($, account_, utxoIndexes, uint256(0));
     }
 
-    function _setPreferedRebalanceOrder(address account_, UTXOshort[] calldata utxos_) internal {
+    function _setPreferedRebalanceOrder(
+        address account_,
+        UTXOshort[] calldata utxos_
+    ) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bool found;
@@ -834,7 +831,7 @@ contract SmartAccountsRegistry is
             found = false;
             bytes32 utxoId = _utxoIdentifier(utxos_[i].txId, utxos_[i].vout);
             uint256 targetPosition = utxoIds_.length - 1 - i;
-            for (uint256 j = targetPosition; j < type(uint256).max;) {
+            for (uint256 j = targetPosition; j < type(uint256).max; ) {
                 if (utxoIds_[j] == utxoId) {
                     if (j < targetPosition) {
                         utxoIds_[j] = utxoIds_[targetPosition];

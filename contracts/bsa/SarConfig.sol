@@ -250,8 +250,7 @@ contract SarConfig is
         ArbiterVersion storage oldData = $.arbiterVersions[key];
         if (
             oldData.expiration > version_.expiration ||
-            ((block.timestamp + MAX_TIME_TILL_EXPIRATION) <
-                version_.expiration)
+            ((block.timestamp + MAX_TIME_TILL_EXPIRATION) < version_.expiration)
         ) {
             revert SarConfig_ArbiterVersionExpirationWrong();
         }
@@ -269,7 +268,11 @@ contract SarConfig is
     ) internal view {
         SarConfigStorage storage $ = _getSarConfigStorage();
         bytes32 data = keccak256(
-            abi.encodePacked(version_.semver, version_.expiration, version_.pcr0)
+            abi.encodePacked(
+                version_.semver,
+                version_.expiration,
+                version_.pcr0
+            )
         );
         (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
             data,

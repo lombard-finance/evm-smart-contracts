@@ -7,7 +7,10 @@
       "Deployer": ["0x62F10cE5b727edf787ea45776bD050308A611508"]
     },
     "deprecated": {
-      "Bridge": "0x845f8e3c214d8d0e4d83Fc094f302AA26a12a0Bc"
+      "Bridge": "0x845f8e3c214d8d0e4d83Fc094f302AA26a12a0Bc",
+      "FifoRebalanceStrategy": "0x171B6dD34B0Efb156338e1e9205e7456856278a1",
+      "HighestValueRebalanceStrategy": "0xfB9973a27e3D1f84C4C6981333CA94Fd42F2b774",
+      "LowestValueRebalanceStrategy": "0x7cEeEb514A27E60178F64f9c75d5a62F55Fc3bF9"
     },
     "lombard": {
       "ProxyFactory": "0xF3518F0582fA818Fb1a5F07dDE4C8707558C250a",
@@ -21,10 +24,7 @@
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
       "SmartAccountsRegistry": "0x24eCF436FCfc0D5922ff0371D10C7a4fc1cd62d4",
       "SarConfig": "0xd3DF282156998e1AbFe720afA125710e3629dF3a",
-      "BsaAssets": "0x192785cdc09F97a617dc0b8d97a9Ed1288f8AC2E",
-      "FifoRebalanceStrategy": "0x171B6dD34B0Efb156338e1e9205e7456856278a1",
-      "HighestValueRebalanceStrategy": "0xfB9973a27e3D1f84C4C6981333CA94Fd42F2b774",
-      "LowestValueRebalanceStrategy": "0x7cEeEb514A27E60178F64f9c75d5a62F55Fc3bF9"
+      "BsaAssets": "0x192785cdc09F97a617dc0b8d97a9Ed1288f8AC2E"
     },
     "chainlink": {
       "ChainSelector": "16015286601757825753",

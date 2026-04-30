@@ -19,7 +19,10 @@ export async function create3(
   const factory = await getProxyFactoryAt(ethers, factoryAddr);
   const saltHash = getProxySalt(ethers, ledgerNetwork, contractName, nonce);
 
-  let impl: Contract = libs != undefined ? await ethers.deployContract(contract, { libraries: libs }) : await ethers.deployContract(contract);
+  let impl: Contract =
+    libs != undefined
+      ? await ethers.deployContract(contract, { libraries: libs })
+      : await ethers.deployContract(contract);
 
   await impl.waitForDeployment();
 

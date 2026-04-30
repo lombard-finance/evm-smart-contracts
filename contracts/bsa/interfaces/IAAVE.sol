@@ -166,4 +166,54 @@ interface ISpoke {
         uint256 amount,
         address onBehalfOf
     ) external returns (uint256, uint256);
+
+    /// @notice Allows an approved caller (admin) to toggle the active status of position manager.
+    /// @param positionManager The address of the position manager.
+    /// @param active True if positionManager is to be set as active.
+    function updatePositionManager(
+        address positionManager,
+        bool active
+    ) external;
+
+    /// @notice Enables a user to grant or revoke approval for a position manager.
+    /// @dev Allows approving inactive position managers.
+    /// @param positionManager The address of the position manager.
+    /// @param approve True to approve the position manager, false to revoke approval.
+    function setUserPositionManager(
+        address positionManager,
+        bool approve
+    ) external;
+
+    /// @notice Returns whether positionManager is active and approved by user.
+    /// @param user The address of the user.
+    /// @param positionManager The address of the position manager.
+    /// @return True if positionManager is active and approved by user.
+    function isPositionManager(
+        address user,
+        address positionManager
+    ) external view returns (bool);
+
+    function getReserveCount() external view returns (uint256);
+}
+
+interface ISpokeConfig {
+    /// @notice Updates the active flag of a spoke's position manager.
+    /// @param spoke The address of the Spoke.
+    /// @param positionManager The address of the position manager.
+    /// @param active The new active flag.
+    function updatePositionManager(
+        address spoke,
+        address positionManager,
+        bool active
+    ) external;
+
+    /**
+     * @dev Returns the current authority.
+     */
+    function authority() external view returns (address);
+
+    /**
+     * @dev Transfers control to a new authority. The caller must be the current authority.
+     */
+    function setAuthority(address) external;
 }
