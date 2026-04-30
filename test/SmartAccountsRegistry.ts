@@ -895,7 +895,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP))
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDPhash, signer1.address, '', sar.interface.encodeErrorResult('WrongSender'));
-    })
+    });
 
     it('handlePayload() rejects selector is unknown', async function () {
       await snapshot.restore();
@@ -933,7 +933,12 @@ describe('SmartAccountsRegistry', function () {
 
       await expect(mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP))
         .to.emit(mailbox, 'MessageHandleError')
-        .withArgs(payloadDPhash, signer1.address, '', sar.interface.encodeErrorResult('UnknownMessageType', [invalidSelector]));
+        .withArgs(
+          payloadDPhash,
+          signer1.address,
+          '',
+          sar.interface.encodeErrorResult('UnknownMessageType', [invalidSelector])
+        );
     });
 
     it('deliverAndHandle() when not repoted to bascule', async function () {
@@ -1407,7 +1412,6 @@ describe('SmartAccountsRegistry', function () {
 
       args.forEach(arg => {
         it(`Rebalance all ${arg.name}`, async function () {
-
           const numberOfUtxos = arg.count;
           const utxos: Array<ISmartAccountRegistry.UTXOshortStruct> = [];
           let totalDeposited = 0n;
@@ -1468,7 +1472,7 @@ describe('SmartAccountsRegistry', function () {
           for (const utxo of utxos) {
             expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3n);
           }
-          const actualUtxos = await sar["getUTXOsForAccount(address)"](recipient);
+          const actualUtxos = await sar['getUTXOsForAccount(address)'](recipient);
           expect(actualUtxos).to.be.empty;
         });
       });
@@ -1643,7 +1647,7 @@ describe('SmartAccountsRegistry', function () {
         expect(await sar.isImbalanced(recipient)).to.be.true;
 
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
-      })
+      });
 
       it('rebalance() rejects when account has not imbalance', async function () {
         await snapshot.restore();
@@ -2171,8 +2175,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(sar.connect(recipient)['unlock((bytes32,uint32)[])']([]))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
-    })
-
+    });
   });
 
   describe.skip('Estimate gas', function () {
