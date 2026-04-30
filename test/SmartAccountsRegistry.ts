@@ -30,6 +30,7 @@ import {
 import {
   BsaAssets,
   Consortium,
+  GMPBasculeV2,
   ISmartAccountRegistry,
   Mailbox,
   NativeLBTC,
@@ -395,6 +396,28 @@ describe('SmartAccountsRegistry', function () {
           .to.be.revertedWithCustomError(sar, 'ZeroValue');
       });
     });
+
+    describe('Bascule', function () {
+      it('changeBascule() owner can', async function () {
+        const newBascule = ethers.Wallet.createRandom().address;
+        await sar.connect(owner).changeBascule(newBascule);
+        expect(await sar.bascule()).to.be.equal(newBascule);
+      });
+
+      it('changeBascule() rejects when called by not an owner', async function () {
+        const newBascule = ethers.Wallet.createRandom().address;
+        // prettier-ignore
+        await expect(sar.connect(signer1).changeBascule(newBascule))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
+
+      it('changeBascule() can set to 0 to disable', async function () {
+        const newBascule = ethers.ZeroAddress;
+        await sar.connect(owner).changeBascule(newBascule);
+        expect(await sar.bascule()).to.be.equal(newBascule);
+      });
+    });
   });
 
   describe('Mint', function () {
@@ -515,6 +538,44 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(anyValue, signer1.address, '', BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR);
+    });
+
+    it('deliverAndHandle() when not repoted to bascule', async function () {
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+      );
+
+      let bascule = await deployContract<GMPBasculeV2 & Addressable>(
+        'GMPBasculeV2',
+        [
+          owner.address,
+          pauser.address,
+          owner.address,
+          owner.address,
+          10n,
+          owner.address
+        ],
+        false
+      );
+      bascule.address = await bascule.getAddress();
+      await sar.connect(owner).changeBascule(bascule.address);
+
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      await expect(tx).to.emit(mailbox, 'MessageHandleError');
     });
 
     it('deliverAndHandle() rejects repeated LockPending', async function () {
