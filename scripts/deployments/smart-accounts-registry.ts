@@ -42,7 +42,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       const { contractAddress: bsaAssetLibAddr } = await deploy(
         'BsaAssets',
         [],
-        `contracts/bsa/BsaAssets.sol:BsaAssets`,
+        `contracts/bsa/libraries/BsaAssets.sol:BsaAssets`,
         hre
       );
       libs = { BsaAssets: bsaAssetLibAddr };
