@@ -51,7 +51,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       libs = { BsaAssets: bsaAssetLib };
     }
 
-    const {owner: ownerAddr, upgradeAdmin: upgradeOwner} = await getOwnersOrDefault(hre, owner, upgradeAdmin);
+    const { owner: ownerAddr, upgradeAdmin: upgradeOwner } = await getOwnersOrDefault(hre, owner, upgradeAdmin);
 
     await create3(
       'SmartAccountsRegistry',
@@ -109,7 +109,8 @@ task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, owner, ownerDelay, upgradeAdmin, consortium, approver, bsaAssetLib, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, owner, ownerDelay, upgradeAdmin, consortium, approver, bsaAssetLib, proxyFactoryAddr } =
+      taskArgs;
 
     let libs = {};
     if (bsaAssetLib == ethers.ZeroAddress) {
@@ -125,7 +126,7 @@ task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
       libs = { BsaAssets: bsaAssetLib };
     }
 
-    const {owner: ownerAddr, upgradeAdmin: upgradeOwner} = await getOwnersOrDefault(hre, owner, upgradeAdmin);
+    const { owner: ownerAddr, upgradeAdmin: upgradeOwner } = await getOwnersOrDefault(hre, owner, upgradeAdmin);
 
     await create3(
       'SarConfig',
