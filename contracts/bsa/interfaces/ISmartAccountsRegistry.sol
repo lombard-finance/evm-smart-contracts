@@ -158,7 +158,7 @@ interface ISmartAccountRegistry {
      * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
-     * @param amount_ the total amount of BTC caler is willing to unlock
+     * `@param` amount_ the total amount of BTC caller is willing to unlock
      */
     function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
 
@@ -240,7 +240,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
-     * @return unlockAddressScript the bitcoin scriot pubkey that will receive unlocked BTC
+     * `@return` unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,
@@ -269,8 +269,8 @@ interface ISmartAccountRegistry {
      * to deal with limitations on how much can `eth_call` do.
      *
      * @param account the account owning UTXO
-     * @param start the start index in UTXO list (inlucded in response)
-     * @param end the end index in UTXO list (NOT inlucded in response)
+     * `@param` start the start index in UTXO list (included in response)
+     * `@param` end the end index in UTXO list (NOT included in response)
      * @return utxos the list of utxo
      */
     function getUTXOsForAccount(
@@ -290,7 +290,7 @@ interface ISmartAccountRegistry {
     ) external view returns (bytes memory tweak);
 
     /**
-     * Returns information about validitiof particular Arbiter version.
+     * Returns information about validity of particular Arbiter version.
      *
      * @param pcr0_ the Arbiter version key
      * @return version the struct containing information about Arbiter version

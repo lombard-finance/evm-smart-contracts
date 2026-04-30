@@ -82,8 +82,7 @@ contract SmartAccountsRegistry is
         _disableInitializers();
     }
 
-    /// INTIALIZERS ///
-
+    /// INITIALIZERS ///
     function initialize(
         address initialOwner_,
         uint48 initialOwnerDelay_,
@@ -169,11 +168,11 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Change the address of the Mailbox contract.
-     * Setting the address to 0 is not allowed.
-     * @param newVal the new address.
+     * Change the ledger chain ID.
+     * Setting to zero is not allowed.
+     * `@param` newVal the new chain ID.
      *
-     * Emits a {MailboxChanged} event.
+     * Emits a {LedgerChainIdChanged} event.
      */
     function changeLedgerChainId(
         bytes32 newVal
