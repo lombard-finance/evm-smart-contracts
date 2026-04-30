@@ -265,7 +265,8 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOExtended[] memory utxos);
 
     /**
-     * Returns the list of all user's utxo.
+     * Returns the list of all user's utxo. Should be used in case of huge number of UTXOs
+     * to deal with limitations on how much can `eth_call` do.
      *
      * @param account the account owning UTXO
      * @param start the start index in UTXO list (inlucded in response)
