@@ -540,44 +540,6 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(anyValue, signer1.address, '', BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR);
     });
 
-    it('deliverAndHandle() when not repoted to bascule', async function () {
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
-        txId,
-        vout,
-        timestamp,
-        amount,
-        dstAddress,
-        pubKey,
-        tweak,
-        signatures3,
-        unlockAddressScript,
-      );
-
-      let bascule = await deployContract<GMPBasculeV2 & Addressable>(
-        'GMPBasculeV2',
-        [
-          owner.address,
-          pauser.address,
-          owner.address,
-          owner.address,
-          10n,
-          owner.address
-        ],
-        false
-      );
-      bascule.address = await bascule.getAddress();
-      await sar.connect(owner).changeBascule(bascule.address);
-
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
-      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
-      await expect(tx).to.emit(mailbox, 'MessageHandleError');
-    });
-
     it('deliverAndHandle() rejects repeated LockPending', async function () {
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
       // prettier-ignore
@@ -972,6 +934,38 @@ describe('SmartAccountsRegistry', function () {
       await expect(mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP))
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDPhash, signer1.address, '', sar.interface.encodeErrorResult('UnknownMessageType', [invalidSelector]));
+    });
+
+    it('deliverAndHandle() when not repoted to bascule', async function () {
+      await snapshot.restore();
+      const {
+        payloadDP: payloadDPAdapter,
+        proofDP: proofDPAdapter,
+        payloadDC: payloadDCAdapter,
+        proofDC: proofDCAdapter
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript
+      );
+
+      let bascule = await deployContract<GMPBasculeV2 & Addressable>(
+        'GMPBasculeV2',
+        [owner.address, pauser.address, owner.address, owner.address, 10n, owner.address],
+        false
+      );
+      bascule.address = await bascule.getAddress();
+      await sar.connect(owner).changeBascule(bascule.address);
+
+      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      await expect(tx).to.emit(mailbox, 'MessageHandleError');
     });
   });
 
@@ -1767,7 +1761,7 @@ describe('SmartAccountsRegistry', function () {
           const unsortedEnding = utxos.slice(arg.sortedFrom + arg.sorted, arg.length);
           const sortList = [...unsortedBeginning, ...sorted, ...unsortedEnding];
 
-          await sar.connect(recipient).setPreferedRebalanceOrder(sortList);
+          await sar.connect(recipient).setPreferredRebalanceOrder(sortList);
 
           const actual = await sar['getUTXOsForAccount(address)'](recipient.address);
           const sortedUtxos: ISmartAccountRegistry.UTXOshortStruct[] = actual
@@ -1874,16 +1868,16 @@ describe('SmartAccountsRegistry', function () {
           expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(totalDeposited);
 
           // prettier-ignore
-          await expect(sar.connect(recipient).setPreferedRebalanceOrder(arg.list)).to.be
+          await expect(sar.connect(recipient).setPreferredRebalanceOrder(arg.list)).to.be
             .revertedWithCustomError(sar, arg.error)
             .withArgs(arg.list[0].txId, arg.list[0].vout);
         });
       });
 
-      it('setPreferedRebalanceOrder: rejects when there is no lock', async () => {
+      it('setPreferredRebalanceOrder: rejects when there is no lock', async () => {
         await snapshot.restore();
         await expect(
-          sar.connect(recipient).setPreferedRebalanceOrder([
+          sar.connect(recipient).setPreferredRebalanceOrder([
             {
               txId,
               vout: 0
