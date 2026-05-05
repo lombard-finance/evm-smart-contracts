@@ -68,6 +68,9 @@ contract SmartAccountsRegistry is
         mapping(bytes32 => UTXO) utxos;
         ISarConfig config;
         IBSABascule bascule;
+        uint256 cooperativeUnlockConstantFee;
+        uint256 cooperativeUnlockPerDepositFee;
+        address payable treasury;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -75,6 +78,7 @@ contract SmartAccountsRegistry is
         0x07d96eb36877928c5d8c5acc3dacb65d83cc3eafe87f24247b9f5d23f0955e00;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
+    bytes32 public constant FEE_MANAGER_ROLE = keccak256("FEE_MANAGER_ROLE");
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -225,6 +229,30 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function changeTreasury(
+        address newTreasury
+    ) external override onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeTreasury(newTreasury);
+    }
+
+    /// @inheritdoc ISmartAccountRegistry
+    function treasury() external view override returns (address) {
+        return _getSmartAccountsRegistryStorage().treasury;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function changeCooperativeUnlockFee(
+        uint256 newConstantFee,
+        uint256 newPerDepositFee
+    ) external override onlyRole(FEE_MANAGER_ROLE) {
+        _changeCooperativeUnlockFee(newConstantFee, newPerDepositFee);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function getArbiterVersion(
         bytes calldata pcr0_
     ) external view returns (ISarConfig.ArbiterVersion memory version) {
@@ -310,7 +338,7 @@ contract SmartAccountsRegistry is
                     $,
                     utxo.txId,
                     utxo.vout,
-                    UTXOStatus.SpentOnRebalance
+                    LockDiscardedAction.SpentOnRebalance
                 );
 
                 accountInfo_.utxoIds.pop(); // ToDO: Change logic to delete this UTXO later
@@ -340,22 +368,47 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function unlock(
+    function cooperativeUnlock(
         uint256[] calldata utxoIndexes_,
         uint256 amount_
-    ) external override nonReentrant {
+    ) external override nonReentrant payable {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        _unlock($, msg.sender, utxoIndexes_, amount_);
+        _cooperativeUnlockPreHook($, utxoIndexes_.length);
+        _unlock($, msg.sender, utxoIndexes_, amount_, true);
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function unlock(
+    function cooperativeUnlock(
+        UTXOshort[] calldata utxos_
+    ) external override nonReentrant payable {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        _cooperativeUnlockPreHook($, utxos_.length);
+        _unlock(msg.sender, utxos_, true);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function unilateralUnlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
+    ) external override nonReentrant {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        _unlock($, msg.sender, utxoIndexes_, amount_, false);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function unilateralUnlock(
         UTXOshort[] calldata utxos_
     ) external override nonReentrant {
-        _unlock(msg.sender, utxos_);
+        _unlock(msg.sender, utxos_, false);
     }
 
     /**
@@ -509,6 +562,19 @@ contract SmartAccountsRegistry is
             _getSmartAccountsRegistryStorage().config.getFee(
                 uint64(block.timestamp)
             );
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getCooperativeUnlockFee(uint256 utxoCount_) external view returns (uint256) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        return _getCooperativeUnlockFee(
+            $.cooperativeUnlockConstantFee,
+            $.cooperativeUnlockPerDepositFee,
+            utxoCount_
+        );
     }
 
     /* internal functions */
@@ -736,7 +802,8 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage storage $,
         address account_,
         uint256[] memory utxoIndexes_,
-        uint256 amount_
+        uint256 amount_,
+        bool isCooperative_
     ) internal {
         if (utxoIndexes_.length == 0) {
             revert EmptyArray();
@@ -763,6 +830,7 @@ contract SmartAccountsRegistry is
             revert InvalidIndex();
         }
 
+        LockDiscardedAction action_ = isCooperative_ ? LockDiscardedAction.UnlockedCooperative : LockDiscardedAction.UnlockedUnilateral;
         uint256 withdrawnAmount_ = 0;
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             bytes32 utxoIdentifier_ = utxoIds_[utxoIndexes_[i]];
@@ -778,7 +846,7 @@ contract SmartAccountsRegistry is
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
-            _sendLockDiscarded($, utxo_.txId, utxo_.vout, UTXOStatus.Unlocked);
+            _sendLockDiscarded($, utxo_.txId, utxo_.vout, action_);
 
             emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
@@ -797,7 +865,7 @@ contract SmartAccountsRegistry is
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
     }
 
-    function _unlock(address account_, UTXOshort[] calldata utxos_) internal {
+    function _unlock(address account_, UTXOshort[] calldata utxos_, bool isCooperative_) internal {
         uint256[] memory utxoIndexes = new uint256[](utxos_.length);
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -818,7 +886,23 @@ contract SmartAccountsRegistry is
             }
         }
         Arrays.sort(utxoIndexes, Comparators.lt);
-        _unlock($, account_, utxoIndexes, uint256(0));
+        _unlock($, account_, utxoIndexes, uint256(0), isCooperative_);
+    }
+
+    function _cooperativeUnlockPreHook(SmartAccountsRegistryStorage storage $, uint256 utxoCount_) internal {
+        uint256 requiredFee = _getCooperativeUnlockFee(
+            $.cooperativeUnlockConstantFee,
+            $.cooperativeUnlockPerDepositFee,
+            utxoCount_
+        );
+        if (msg.value != requiredFee) revert IncorrectFee();
+        if (requiredFee > 0) {
+            if ($.treasury == address(0)) revert ZeroAddress();
+            (bool success, ) = $.treasury.call{value: requiredFee}("");
+            if (!success) revert FailedToSendFee();
+            // here we do not put in-place any try-catch as users could always call the unilateral unlock
+            // while it is a contract admin duty to ensure the treasury can receive the fee to enable the cooperative unlock
+        }
     }
 
     function _setPreferredRebalanceOrder(
@@ -872,7 +956,7 @@ contract SmartAccountsRegistry is
     ) internal returns (bool) {
         if (_isRejected(dstAddress_, utxoIdentifier_, $)) {
             // revert UTXORejected();
-            _sendLockDiscarded($, txId_, vout_, UTXOStatus.Rejected);
+            _sendLockDiscarded($, txId_, vout_, LockDiscardedAction.Rejected);
             $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
             return true;
         }
@@ -894,16 +978,24 @@ contract SmartAccountsRegistry is
         $.bascule = newVal;
     }
 
+    function _changeTreasury(address newVal) internal {
+        if (address(newVal) == address(0)) revert ZeroAddress();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit TreasuryChanged($.treasury, newVal);
+        $.treasury = payable(newVal);
+    }
+
     function _sendLockDiscarded(
         SmartAccountsRegistryStorage storage $,
         bytes32 txId_,
         uint32 vout_,
-        UTXOStatus status_
+        LockDiscardedAction action_
     ) internal {
         bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
             txId_,
             vout_,
-            uint8(status_)
+            uint8(action_)
         );
         $.mailbox.send(
             $.ledgerChainId,
@@ -937,6 +1029,14 @@ contract SmartAccountsRegistry is
         $.ledgerChainId = newVal;
     }
 
+    function _changeCooperativeUnlockFee(uint256 newConstantFee, uint256 newPerDepositFee) internal {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit CooperativeUnlockFeeChanged(newConstantFee, newPerDepositFee);
+        $.cooperativeUnlockConstantFee = newConstantFee;
+        $.cooperativeUnlockPerDepositFee = newPerDepositFee;
+    }
+
     function _getUTXOsForAccount(
         address account_,
         uint256 start,
@@ -961,6 +1061,10 @@ contract SmartAccountsRegistry is
                 i++;
             }
         }
+    }
+
+    function _getCooperativeUnlockFee(uint256 constantFee_, uint256 perDepositFee_, uint256 utxoCount_) internal pure returns (uint256) {
+        return constantFee_ + perDepositFee_ * utxoCount_;
     }
 
     function _getSmartAccountsRegistryStorage()
