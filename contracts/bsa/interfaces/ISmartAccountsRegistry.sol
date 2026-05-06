@@ -17,7 +17,6 @@ interface ISmartAccountRegistry {
     error WrongTotalUnlockAmount();
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
-    error FailedToSendFee();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
