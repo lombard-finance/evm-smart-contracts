@@ -135,7 +135,7 @@ interface ISmartAccountRegistry {
     }
 
     /**
-     * The status of a utxo in the registry.
+     * The action that caused the lock to be discarded.
      */
     enum LockDiscardedAction {
         // the utxo has been spent to rebalance the account
