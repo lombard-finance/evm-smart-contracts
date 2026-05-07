@@ -137,14 +137,18 @@ interface ISmartAccountRegistry {
      * The action that caused the lock to be discarded.
      */
     enum LockDiscardedAction {
+        Unknown,
+        // Placehoders for backward compatibility
+        Void_01,
+        Void_02,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
-        // the utxo has been unlocked from the account to be pulled from Bitcoin vault by depositor
-        UnlockedUnilateral,
         // the utxo has been unlocked from the account for the Token Operator to execute the unlock on the Bitcoin side
         UnlockedCooperative,
         // the token mint was rejected for this utxo
-        Rejected
+        Rejected,
+        // the utxo has been unlocked from the account to be pulled from Bitcoin vault by depositor
+        UnlockedUnilateral
     }
 
     /**
@@ -190,31 +194,20 @@ interface ISmartAccountRegistry {
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function cooperativeUnlock(uint256[] calldata utxoIndexes_, uint256 amount_) external payable;
+    function unlock(uint256[] calldata utxoIndexes_, uint256 amount_, bool cooperative_) external payable;
 
     /**
      * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
      * unlock on the Bitcoin side.
      *
      * @param utxos_ the the utxos to withdraw
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function cooperativeUnlock(UTXOshort[] calldata utxos_) external payable;
-
-    /**
-     * Unlocks the specified utxos from the account in order to remove from the BTC vault on Bitcoin.
-     *
-     * @param utxoIndexes_ the indexes of the utxos to withdraw
-     * @param amount_ the total amount of BTC caller is willing to unlock
-     */
-    function unilateralUnlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
-
-    /**
-     * Unlocks the specified utxos from the account in order to remove from the BTC vault on Bitcoin.
-     *
-     * @param utxos_ the the utxos to withdraw
-     */
-    function unilateralUnlock(UTXOshort[] calldata utxos_) external;
+    function unlock(UTXOshort[] calldata utxos_, bool cooperative_) external payable;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on

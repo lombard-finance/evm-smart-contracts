@@ -370,47 +370,27 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function cooperativeUnlock(
+    function unlock(
         uint256[] calldata utxoIndexes_,
-        uint256 amount_
+        uint256 amount_,
+        bool cooperative_
     ) external override nonReentrant payable {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        _cooperativeUnlockPreHook($, utxoIndexes_.length);
-        _unlock($, msg.sender, utxoIndexes_, amount_, true);
+        LockDiscardedAction action = _unlockPreHook($, utxoIndexes_.length, cooperative_);
+        _unlock($, msg.sender, utxoIndexes_, amount_, action);
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function cooperativeUnlock(
-        UTXOshort[] calldata utxos_
+    function unlock(
+        UTXOshort[] calldata utxos_, bool cooperative_
     ) external override nonReentrant payable {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        _cooperativeUnlockPreHook($, utxos_.length);
-        _unlock(msg.sender, utxos_, true);
-    }
-
-    /**
-     * @inheritdoc ISmartAccountRegistry
-     */
-    function unilateralUnlock(
-        uint256[] calldata utxoIndexes_,
-        uint256 amount_
-    ) external override nonReentrant {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        _unlock($, msg.sender, utxoIndexes_, amount_, false);
-    }
-
-    /**
-     * @inheritdoc ISmartAccountRegistry
-     */
-    function unilateralUnlock(
-        UTXOshort[] calldata utxos_
-    ) external override nonReentrant {
-        _unlock(msg.sender, utxos_, false);
+        LockDiscardedAction action = _unlockPreHook($, utxos_.length, cooperative_);
+        _unlock(msg.sender, utxos_, action);
     }
 
     /**
@@ -807,7 +787,7 @@ contract SmartAccountsRegistry is
         address account_,
         uint256[] memory utxoIndexes_,
         uint256 amount_,
-        bool isCooperative_
+        LockDiscardedAction action_
     ) internal {
         if (utxoIndexes_.length == 0) {
             revert EmptyArray();
@@ -834,7 +814,6 @@ contract SmartAccountsRegistry is
             revert InvalidIndex();
         }
 
-        LockDiscardedAction action_ = isCooperative_ ? LockDiscardedAction.UnlockedCooperative : LockDiscardedAction.UnlockedUnilateral;
         uint256 withdrawnAmount_ = 0;
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             bytes32 utxoIdentifier_ = utxoIds_[utxoIndexes_[i]];
@@ -869,7 +848,7 @@ contract SmartAccountsRegistry is
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
     }
 
-    function _unlock(address account_, UTXOshort[] calldata utxos_, bool isCooperative_) internal {
+    function _unlock(address account_, UTXOshort[] calldata utxos_, LockDiscardedAction action_) internal {
         uint256[] memory utxoIndexes = new uint256[](utxos_.length);
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -890,10 +869,14 @@ contract SmartAccountsRegistry is
             }
         }
         Arrays.sort(utxoIndexes, Comparators.lt);
-        _unlock($, account_, utxoIndexes, uint256(0), isCooperative_);
+        _unlock($, account_, utxoIndexes, uint256(0), action_);
     }
 
-    function _cooperativeUnlockPreHook(SmartAccountsRegistryStorage storage $, uint256 utxoCount_) internal {
+    function _unlockPreHook(SmartAccountsRegistryStorage storage $, uint256 utxoCount_, bool cooperative_) internal returns (LockDiscardedAction) {
+        if (!cooperative_) {
+            if (msg.value > 0) revert IncorrectFee();
+            return LockDiscardedAction.UnlockedUnilateral;
+        }
         uint256 requiredFee = _getCooperativeUnlockFee(
             $.cooperativeUnlockConstantFee,
             $.cooperativeUnlockPerDepositFee,
@@ -906,6 +889,7 @@ contract SmartAccountsRegistry is
             // and it is the admin's responsibility to ensure the treasury can receive ETH
             SafeTransferLib.safeTransferETH($.treasury, requiredFee);
         }
+        return LockDiscardedAction.UnlockedCooperative;
     }
 
     function _setPreferredRebalanceOrder(
