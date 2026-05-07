@@ -76,10 +76,7 @@ interface ISmartAccountRegistry {
         IBSABascule indexed newVal
     );
 
-    event TreasuryChanged(
-        address indexed prevVal,
-        address indexed newVal
-    );
+    event TreasuryChanged(address indexed prevVal, address indexed newVal);
 
     struct UTXO {
         uint256 value;
@@ -119,7 +116,6 @@ interface ISmartAccountRegistry {
         bytes32[] utxoIds;
         IRebalanceStrategy rebalanceStrategy;
     }
-
 
     /**
      * The status of a utxo in the registry.
@@ -203,7 +199,11 @@ interface ISmartAccountRegistry {
      * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
      *                     uniateral unlock otherwise
      */
-    function unlock(uint256[] calldata utxoIndexes_, uint256 amount_, bool cooperative_) external payable;
+    function unlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_,
+        bool cooperative_
+    ) external payable;
 
     /**
      * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
@@ -213,7 +213,10 @@ interface ISmartAccountRegistry {
      * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
      *                     uniateral unlock otherwise
      */
-    function unlock(UTXOshort[] calldata utxos_, bool cooperative_) external payable;
+    function unlock(
+        UTXOshort[] calldata utxos_,
+        bool cooperative_
+    ) external payable;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
@@ -384,5 +387,4 @@ interface ISmartAccountRegistry {
      * @param newTreasury New treasury.
      */
     function changeTreasury(address newTreasury) external;
-
 }

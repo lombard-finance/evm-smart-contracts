@@ -166,7 +166,10 @@ contract SarConfig is
         SarConfigStorage storage $ = _getSarConfigStorage();
         $.cooperativeUnlockConstantFee = newConstantFee;
         $.cooperativeUnlockPerDepositFee = newPerDepositFee;
-        emit SarConfig_CooperativeUnlockFeeChanged(newConstantFee, newPerDepositFee);
+        emit SarConfig_CooperativeUnlockFeeChanged(
+            newConstantFee,
+            newPerDepositFee
+        );
     }
 
     /// @inheritdoc ISarConfig
@@ -174,7 +177,10 @@ contract SarConfig is
         uint256 utxoCount_
     ) external view override returns (uint256) {
         SarConfigStorage storage $ = _getSarConfigStorage();
-        return $.cooperativeUnlockConstantFee + $.cooperativeUnlockPerDepositFee * utxoCount_;
+        return
+            $.cooperativeUnlockConstantFee +
+            $.cooperativeUnlockPerDepositFee *
+            utxoCount_;
     }
 
     function __SarConfig_init(

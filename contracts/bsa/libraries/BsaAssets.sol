@@ -363,7 +363,10 @@ library BsaAssets {
         if (td.unlockAddressScript.length == 0) {
             td.unlockAddressScript = lockMsg.unlockAddressScript;
         } else if (
-            !BytesArrays.Same(td.unlockAddressScript, lockMsg.unlockAddressScript)
+            !BytesArrays.Same(
+                td.unlockAddressScript,
+                lockMsg.unlockAddressScript
+            )
         ) {
             $.rejectedUtxos[lockMsg.defiAddress][utxoId] = true;
             rejected = true;
@@ -402,7 +405,9 @@ library BsaAssets {
             lockMsg.operatorUnlockSig,
             lockMsg.defiAdapterAddress
         );
-        $.utxoStatus[utxoId] = ISmartAccountRegistry.UTXOStatus.CollateralPending;
+        $.utxoStatus[utxoId] = ISmartAccountRegistry
+            .UTXOStatus
+            .CollateralPending;
 
         emit ISmartAccountRegistry.LockPending(
             lockMsg.defiAddress,
@@ -424,7 +429,10 @@ library BsaAssets {
         uint256 msgNonce
     ) external {
         bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
-        if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.CollateralPending) {
+        if (
+            $.utxoStatus[utxoId] !=
+            ISmartAccountRegistry.UTXOStatus.CollateralPending
+        ) {
             revert ISmartAccountRegistry.WrongUtxoStatus();
         }
         ISmartAccountRegistry.UTXO storage utxo = $.utxos[utxoId];
@@ -467,9 +475,13 @@ library BsaAssets {
             );
         }
 
-        ISmartAccountRegistry.AccountInfo storage acct = $.accountInfo[dstAddress];
+        ISmartAccountRegistry.AccountInfo storage acct = $.accountInfo[
+            dstAddress
+        ];
         acct.utxoIds.push(utxoId);
-        $.utxoStatus[utxoId] = ISmartAccountRegistry.UTXOStatus.CollateralActive;
+        $.utxoStatus[utxoId] = ISmartAccountRegistry
+            .UTXOStatus
+            .CollateralActive;
         acct.expectedBalance += amount;
 
         // Mint LBTC; if a whitelisted defi adapter is set, mint to the registry and forward
@@ -478,9 +490,9 @@ library BsaAssets {
         address token = $.token;
         if (adapter != address(0) && $.defiProtocols.contains(adapter)) {
             IBaseLBTC(token).mint(address(this), amount);
-            try IDeFiProtocolAdapter(adapter).deposit(dstAddress, amount, "") returns (
-                bytes memory depositResult
-            ) {
+            try
+                IDeFiProtocolAdapter(adapter).deposit(dstAddress, amount, "")
+            returns (bytes memory depositResult) {
                 emit ISmartAccountRegistry.LockActivatedDeposited(
                     dstAddress,
                     adapter,
@@ -508,6 +520,11 @@ library BsaAssets {
             }
         }
 
-        emit ISmartAccountRegistry.LockActivated(dstAddress, lockMsg.txId, lockMsg.vout, amount);
+        emit ISmartAccountRegistry.LockActivated(
+            dstAddress,
+            lockMsg.txId,
+            lockMsg.vout,
+            amount
+        );
     }
 }

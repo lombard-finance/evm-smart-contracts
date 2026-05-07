@@ -73,7 +73,13 @@ contract SmartAccountsRegistry is
         );
         __ReentrancyGuard_init();
 
-        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_, config_, treasury_);
+        __SmartAccountsRegistry_init(
+            ledgerChainId_,
+            mailbox_,
+            token_,
+            config_,
+            treasury_
+        );
     }
 
     function supportsInterface(
@@ -334,10 +340,14 @@ contract SmartAccountsRegistry is
         uint256[] calldata utxoIndexes_,
         uint256 amount_,
         bool cooperative_
-    ) external override nonReentrant payable {
+    ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _unlockPreHook($, utxoIndexes_.length, cooperative_);
+        LockDiscardedAction action = _unlockPreHook(
+            $,
+            utxoIndexes_.length,
+            cooperative_
+        );
         _unlock($, msg.sender, utxoIndexes_, amount_, action);
     }
 
@@ -345,11 +355,16 @@ contract SmartAccountsRegistry is
      * @inheritdoc ISmartAccountRegistry
      */
     function unlock(
-        UTXOshort[] calldata utxos_, bool cooperative_
-    ) external override nonReentrant payable {
+        UTXOshort[] calldata utxos_,
+        bool cooperative_
+    ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _unlockPreHook($, utxos_.length, cooperative_);
+        LockDiscardedAction action = _unlockPreHook(
+            $,
+            utxos_.length,
+            cooperative_
+        );
         _unlock(msg.sender, utxos_, action);
     }
 
@@ -642,7 +657,11 @@ contract SmartAccountsRegistry is
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
     }
 
-    function _unlock(address account_, UTXOshort[] calldata utxos_, LockDiscardedAction action_) internal {
+    function _unlock(
+        address account_,
+        UTXOshort[] calldata utxos_,
+        LockDiscardedAction action_
+    ) internal {
         uint256[] memory utxoIndexes = new uint256[](utxos_.length);
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -669,14 +688,20 @@ contract SmartAccountsRegistry is
             uint256 j = i;
             while (j > 0 && utxoIndexes[j - 1] > v) {
                 utxoIndexes[j] = utxoIndexes[j - 1];
-                unchecked { j--; }
+                unchecked {
+                    j--;
+                }
             }
             utxoIndexes[j] = v;
         }
         _unlock($, account_, utxoIndexes, uint256(0), action_);
     }
 
-    function _unlockPreHook(SmartAccountsRegistryStorage storage $, uint256 utxoCount_, bool cooperative_) internal returns (LockDiscardedAction) {
+    function _unlockPreHook(
+        SmartAccountsRegistryStorage storage $,
+        uint256 utxoCount_,
+        bool cooperative_
+    ) internal returns (LockDiscardedAction) {
         if (!cooperative_) {
             if (msg.value > 0) revert IncorrectFee();
             return LockDiscardedAction.UnlockedUnilateral;
