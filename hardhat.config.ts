@@ -393,7 +393,8 @@ const config: HardhatUserConfig = {
       }),
       chainId: 1,
       initialBaseFeePerGas: 0,
-      blockGasLimit: 60_000_000
+      blockGasLimit: 60_000_000,
+      allowUnlimitedContractSize: true
     }
   },
   etherscan: {

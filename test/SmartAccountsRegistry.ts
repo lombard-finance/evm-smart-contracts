@@ -159,7 +159,7 @@ describe('SmartAccountsRegistry', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address],
+      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -237,8 +237,8 @@ describe('SmartAccountsRegistry', function () {
       expect(currentFee.nonce).to.be.eq(nonce);
     });
 
-    it('treasury() - initially zero address', async function () {
-      expect(await sar.treasury()).to.be.equal(ethers.ZeroAddress);
+    it('treasury() - set at initialization', async function () {
+      expect(await sar.treasury()).to.be.equal(treasury.address);
     });
 
     it('getCooperativeUnlockFee() - initially zero', async function () {
@@ -429,8 +429,9 @@ describe('SmartAccountsRegistry', function () {
 
     describe('Treasury', function () {
       it('changeTreasury() owner can', async function () {
-        await sar.connect(owner).changeTreasury(treasury.address);
-        expect(await sar.treasury()).to.be.equal(treasury.address);
+        const newTreasury = signer1.address;
+        await sar.connect(owner).changeTreasury(newTreasury);
+        expect(await sar.treasury()).to.be.equal(newTreasury);
       });
 
       it('changeTreasury() rejects when called by not an owner', async function () {
@@ -447,10 +448,11 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('changeTreasury() emits TreasuryChanged', async function () {
+        const newTreasury = signer1.address;
         // prettier-ignore
-        await expect(sar.connect(owner).changeTreasury(treasury.address))
+        await expect(sar.connect(owner).changeTreasury(newTreasury))
           .to.emit(sar, 'TreasuryChanged')
-          .withArgs(ethers.ZeroAddress, treasury.address);
+          .withArgs(treasury.address, newTreasury);
       });
     });
 
@@ -2249,7 +2251,7 @@ describe('SmartAccountsRegistry', function () {
 
       beforeEach(async () => {
         // Runs after parent beforeEach (snapshot restored + UTXOs delivered)
-        await sar.connect(owner).changeTreasury(treasury.address);
+        // Treasury is already set at initialization; only fee setup is needed here
         await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
         await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
       });
@@ -2440,8 +2442,7 @@ describe('SmartAccountsRegistry', function () {
     beforeEach(async () => {
       await snapshot.restore();
 
-      // Set treasury and fee (requires restoring snapshot first)
-      await sar.connect(owner).changeTreasury(treasury.address);
+      // Set fee (treasury is already set at initialization)
       await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
       await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
 
@@ -2572,36 +2573,6 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n })
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
-    });
-
-    it('cooperativeUnlock reverts with ZeroAddress when treasury is not set and fee > 0', async function () {
-      await snapshot.restore();
-      // Grant role and set fee, but do NOT set treasury
-      await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-      await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
-
-      await deliverUtxoData(
-        mailbox,
-        txId,
-        0,
-        timestamp,
-        100_000,
-        dstAddress,
-        pubKey,
-        tweak,
-        signatures3,
-        unlockAddressScript,
-        sarBytes,
-        [notary1, notary2],
-        [true, true],
-        signer1
-      );
-
-      const fee = await sar.getCooperativeUnlockFee(1);
-      // prettier-ignore
-      await expect(
-        sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], 100_000n, { value: fee })
-      ).to.be.revertedWithCustomError(sar, 'ZeroAddress');
     });
 
     it('cooperativeUnlock with zero fee succeeds without ETH', async function () {

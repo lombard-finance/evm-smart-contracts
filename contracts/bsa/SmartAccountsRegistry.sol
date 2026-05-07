@@ -19,6 +19,7 @@ import "./interfaces/IRebalanceStrategy.sol";
 import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
@@ -93,7 +94,8 @@ contract SmartAccountsRegistry is
         address mailbox_,
         address token_,
         bytes32 ledgerChainId_,
-        address config_
+        address config_,
+        address treasury_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
@@ -101,7 +103,7 @@ contract SmartAccountsRegistry is
         );
         __ReentrancyGuard_init();
 
-        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_, config_);
+        __SmartAccountsRegistry_init(ledgerChainId_, mailbox_, token_, config_, treasury_);
     }
 
     function supportsInterface(
@@ -583,7 +585,8 @@ contract SmartAccountsRegistry is
         bytes32 ledgerChainId_,
         address mailbox_,
         address token_,
-        address config_
+        address config_,
+        address treasury_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -593,6 +596,7 @@ contract SmartAccountsRegistry is
         _changeMailbox(mailbox_);
         _changeSarConfig(config_);
         _changeLedgerChainID(ledgerChainId_);
+        _changeTreasury(treasury_);
     }
 
     /**
@@ -895,13 +899,12 @@ contract SmartAccountsRegistry is
             $.cooperativeUnlockPerDepositFee,
             utxoCount_
         );
-        if (msg.value != requiredFee) revert IncorrectFee();
         if (requiredFee > 0) {
+            if (msg.value != requiredFee) revert IncorrectFee();
             if ($.treasury == address(0)) revert ZeroAddress();
-            (bool success, ) = $.treasury.call{value: requiredFee}("");
-            if (!success) revert FailedToSendFee();
-            // here we do not put in-place any try-catch as users could always call the unilateral unlock
-            // while it is a contract admin duty to ensure the treasury can receive the fee to enable the cooperative unlock
+            // safeTransferETH reverts on failure; the unilateral unlock path is always available as a fallback,
+            // and it is the admin's responsibility to ensure the treasury can receive ETH
+            SafeTransferLib.safeTransferETH($.treasury, requiredFee);
         }
     }
 
