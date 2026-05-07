@@ -39,6 +39,10 @@ contract SarConfig is
         mapping(bytes32 => ArbiterVersion) arbiterVersions;
         /// @notice The address that acts as an approver for adding a new arbiter SW version.
         address approver;
+        // Cooperative unlock fee parameters: total = constant + perDeposit * utxoCount.
+        // Charged in wei by the SmartAccountsRegistry on cooperative unlock paths.
+        uint256 cooperativeUnlockConstantFee;
+        uint256 cooperativeUnlockPerDepositFee;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SarConfig")) - 1)) & ~bytes32(uint256(0xff))
@@ -47,6 +51,8 @@ contract SarConfig is
 
     bytes32 public constant DATA_VERIFIER_ROLE =
         keccak256("DATA_VERIFIER_ROLE");
+
+    bytes32 public constant FEE_MANAGER_ROLE = keccak256("FEE_MANAGER_ROLE");
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
 
@@ -150,6 +156,25 @@ contract SarConfig is
     ) external override {
         _verifyArbiterVersion(version_);
         return _setArbiterVersion(_getSarConfigStorage(), version_);
+    }
+
+    /// @inheritdoc ISarConfig
+    function changeCooperativeUnlockFee(
+        uint256 newConstantFee,
+        uint256 newPerDepositFee
+    ) external override onlyRole(FEE_MANAGER_ROLE) {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        $.cooperativeUnlockConstantFee = newConstantFee;
+        $.cooperativeUnlockPerDepositFee = newPerDepositFee;
+        emit SarConfig_CooperativeUnlockFeeChanged(newConstantFee, newPerDepositFee);
+    }
+
+    /// @inheritdoc ISarConfig
+    function getCooperativeUnlockFee(
+        uint256 utxoCount_
+    ) external view override returns (uint256) {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        return $.cooperativeUnlockConstantFee + $.cooperativeUnlockPerDepositFee * utxoCount_;
     }
 
     function __SarConfig_init(

@@ -242,7 +242,7 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('getCooperativeUnlockFee() - initially zero', async function () {
-      expect(await sar.getCooperativeUnlockFee(5)).to.be.equal(0n);
+      expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(0n);
     });
   });
 
@@ -458,32 +458,32 @@ describe('SmartAccountsRegistry', function () {
 
     describe('CooperativeUnlockFee', function () {
       it('changeCooperativeUnlockFee() fee manager can', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sar.getCooperativeUnlockFee(5)).to.be.equal(150n);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
+        expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(150n);
       });
 
       it('changeCooperativeUnlockFee() rejects when called by not a fee manager', async function () {
         // prettier-ignore
-        await expect(sar.connect(signer1).changeCooperativeUnlockFee(100n, 10n))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.FEE_MANAGER_ROLE());
+        await expect(sarConfig.connect(signer1).changeCooperativeUnlockFee(100n, 10n))
+          .to.be.revertedWithCustomError(sarConfig, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sarConfig.FEE_MANAGER_ROLE());
       });
 
-      it('changeCooperativeUnlockFee() emits CooperativeUnlockFeeChanged', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
+      it('changeCooperativeUnlockFee() emits SarConfig_CooperativeUnlockFeeChanged', async function () {
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
         // prettier-ignore
-        await expect(sar.connect(operator).changeCooperativeUnlockFee(100n, 10n))
-          .to.emit(sar, 'CooperativeUnlockFeeChanged')
+        await expect(sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n))
+          .to.emit(sarConfig, 'SarConfig_CooperativeUnlockFeeChanged')
           .withArgs(100n, 10n);
       });
 
       it('getCooperativeUnlockFee() calculates constantFee + perDepositFee * count', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sar.getCooperativeUnlockFee(0)).to.be.equal(100n);
-        expect(await sar.getCooperativeUnlockFee(1)).to.be.equal(110n);
-        expect(await sar.getCooperativeUnlockFee(10)).to.be.equal(200n);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
+        expect(await sarConfig.getCooperativeUnlockFee(0)).to.be.equal(100n);
+        expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(110n);
+        expect(await sarConfig.getCooperativeUnlockFee(10)).to.be.equal(200n);
       });
     });
   });
@@ -2252,13 +2252,13 @@ describe('SmartAccountsRegistry', function () {
       beforeEach(async () => {
         // Runs after parent beforeEach (snapshot restored + UTXOs delivered)
         // Treasury is already set at initialization; only fee setup is needed here
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
       });
 
       it('single UTXO: fee = constantFee + perDepositFee', async function () {
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * 1n;
-        expect(await sar.getCooperativeUnlockFee(1)).to.equal(expectedFee);
+        expect(await sarConfig.getCooperativeUnlockFee(1)).to.equal(expectedFee);
 
         const utxo = utxos[0];
         const tx = await sar
@@ -2273,7 +2273,7 @@ describe('SmartAccountsRegistry', function () {
       it('multiple UTXOs: fee = constantFee + perDepositFee * count', async function () {
         const unlockCount = 3n;
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * unlockCount;
-        expect(await sar.getCooperativeUnlockFee(unlockCount)).to.equal(expectedFee);
+        expect(await sarConfig.getCooperativeUnlockFee(unlockCount)).to.equal(expectedFee);
 
         const indexes = [0, 1, 2];
         const totalValue = utxos[0].value + utxos[1].value + utxos[2].value;
@@ -2287,13 +2287,13 @@ describe('SmartAccountsRegistry', function () {
 
       it('perDepositFee scales linearly with UTXO count', async function () {
         for (const count of [1n, 3n, 5n, 10n]) {
-          const fee = await sar.getCooperativeUnlockFee(count);
+          const fee = await sarConfig.getCooperativeUnlockFee(count);
           expect(fee).to.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * count);
         }
       });
 
       it('reverts with IncorrectFee when underpaying (constant + per-deposit)', async function () {
-        const correctFee = await sar.getCooperativeUnlockFee(1);
+        const correctFee = await sarConfig.getCooperativeUnlockFee(1);
         // prettier-ignore
         await expect(
           sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxos[0].value, true, { value: correctFee - 1n })
@@ -2443,8 +2443,8 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
 
       // Set fee (treasury is already set at initialization)
-      await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-      await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
+      await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+      await sarConfig.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
 
       // Deposit UTXOs
       coopUtxos = [];
@@ -2476,7 +2476,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock by id sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
       const utxo = coopUtxos[0];
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
         [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
@@ -2512,7 +2512,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock by txid:vout sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
       const utxo = coopUtxos[0];
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
         [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
@@ -2547,7 +2547,7 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('cooperativeUnlock multiple UTXOs charges constantFee + perDepositFee * count', async function () {
-      const fee = await sar.getCooperativeUnlockFee(coopUtxoCount);
+      const fee = await sarConfig.getCooperativeUnlockFee(coopUtxoCount);
       expect(fee).to.be.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * BigInt(coopUtxoCount));
 
       const indexes = [...Array(coopUtxoCount).keys()];
@@ -2560,7 +2560,7 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('cooperativeUnlock reverts with IncorrectFee when underpaying', async function () {
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
         sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee - 1n })
@@ -2568,7 +2568,7 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('cooperativeUnlock reverts with IncorrectFee when overpaying', async function () {
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
         sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee + 1n })
@@ -2577,8 +2577,8 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock with zero fee succeeds without ETH', async function () {
       // Reset fees to zero
-      await sar.connect(operator).changeCooperativeUnlockFee(0n, 0n);
-      expect(await sar.getCooperativeUnlockFee(1)).to.be.equal(0n);
+      await sarConfig.connect(operator).changeCooperativeUnlockFee(0n, 0n);
+      expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(0n);
 
       const utxo = coopUtxos[0];
       const tx = await sar
@@ -2594,7 +2594,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock rejects when the list is empty', async function () {
       // Fee for 0 UTXOs is just the constant fee; must pass fee gate to reach EmptyArray check
-      const fee = await sar.getCooperativeUnlockFee(0);
+      const fee = await sarConfig.getCooperativeUnlockFee(0);
       // prettier-ignore
       await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([], true, { value: fee }))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');

@@ -11,6 +11,7 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
+    error WrongUtxoStatus();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
@@ -80,11 +81,6 @@ interface ISmartAccountRegistry {
         address indexed newVal
     );
 
-    event CooperativeUnlockFeeChanged(
-        uint256 constantFee,
-        uint256 perDepositFee
-    );
-
     struct UTXO {
         uint256 value;
         bytes32 txId;
@@ -114,6 +110,16 @@ interface ISmartAccountRegistry {
         bytes tweak;
         bytes unlockAddressScript;
     }
+
+    /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
+    /// namespaced storage. Hoisted to the interface so external libraries linked into the
+    /// registry can declare storage-ref parameters typed against this struct.
+    struct AccountInfo {
+        uint256 expectedBalance;
+        bytes32[] utxoIds;
+        IRebalanceStrategy rebalanceStrategy;
+    }
+
 
     /**
      * The status of a utxo in the registry.
@@ -379,15 +385,4 @@ interface ISmartAccountRegistry {
      */
     function changeTreasury(address newTreasury) external;
 
-    /**
-     * @param newConstantFee New constant fee.
-     * @param newPerDepositFee New per deposit fee.
-     */
-    function changeCooperativeUnlockFee(uint256 newConstantFee, uint256 newPerDepositFee) external;
-
-    /**
-     * @param utxoCount_ The number of utxos to unlock.
-     * @return cooperativeUnlockFee The cooperative unlock fee.
-     */
-    function getCooperativeUnlockFee(uint256 utxoCount_) external view returns (uint256);
 }
