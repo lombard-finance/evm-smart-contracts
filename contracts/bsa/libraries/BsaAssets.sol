@@ -2,8 +2,20 @@
 pragma solidity 0.8.24;
 
 import {GMPUtils} from "../../gmp/libs/GMPUtils.sol";
+import {IMailbox} from "../../gmp/IMailbox.sol";
+import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {SmartAccountsRegistryStorage} from "../SmartAccountsRegistryStorage.sol";
+import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {IBaseLBTC} from "../../LBTC/interfaces/IBaseLBTC.sol";
+import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
+import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {BytesArrays} from "./Arrays.sol";
 
 library BsaAssets {
+    using SafeERC20 for IERC20;
+    using EnumerableSet for EnumerableSet.AddressSet;
     /// @dev Error thrown when payload length is too big
     error BsaAssets_InvalidPayloadSize(uint256 expected, uint256 actual);
 
@@ -182,31 +194,37 @@ library BsaAssets {
         );
     }
 
-    /// @dev Memory copy: full 32-byte words via mload/mstore, tail byte-by-byte (cheaper than Solidity loop).
+    /// @dev Memory copy: full 32-byte words via mload/mstore, tail merged with a single
+    /// masked mstore (cheaper than per-byte mstore8 for non-word-aligned tails).
     function _sliceBytes(
         bytes memory b,
         uint256 start,
         uint256 length
     ) internal pure returns (bytes memory out) {
-        if (start + length > b.length) {
-            revert BsaAssets_SliceOutOfBounds(b.length, start + length);
+        // Reformulated to avoid Solidity's checked-add for `start + length`: under the
+        // first guard `length <= b.length`, computing `b.length - length` cannot underflow.
+        uint256 bLen = b.length;
+        if (length > bLen || start > bLen - length) {
+            revert BsaAssets_SliceOutOfBounds(bLen, start + length);
         }
         out = new bytes(length);
         assembly {
             let src := add(add(b, 0x20), start)
             let dst := add(out, 0x20)
-            let chunkEnd := add(dst, and(length, not(0x1f)))
+            let wholeWords := and(length, not(0x1f))
+            let chunkEnd := add(dst, wholeWords)
             for {} lt(dst, chunkEnd) {} {
                 mstore(dst, mload(src))
                 dst := add(dst, 0x20)
                 src := add(src, 0x20)
             }
-            let tailEnd := add(add(out, 0x20), length)
-            for {} lt(dst, tailEnd) {} {
-                // first byte at `src` is MSB of the loaded word
-                mstore8(dst, shr(0xf8, mload(src)))
-                dst := add(dst, 1)
-                src := add(src, 1)
+            // Tail: write the remaining `length & 0x1f` high bytes of mload(src) in one mstore.
+            // Low (32 - tailLen) bytes are masked to zero; that region of `out` was already
+            // zeroed by `new bytes(length)`, so no neighbour data is disturbed.
+            let tailLen := and(length, 0x1f)
+            if tailLen {
+                let highMask := not(sub(shl(mul(8, sub(32, tailLen)), 1), 1))
+                mstore(dst, and(mload(src), highMask))
             }
         }
     }
@@ -317,5 +335,196 @@ library BsaAssets {
                 vout,
                 status
             );
+    }
+
+    /// @notice Body of SmartAccountsRegistry._verifyAndStoreLockData, lifted to a linked
+    /// external library function so the entire ~60-line body lives outside the registry's
+    /// 24,576-byte contract code. One DELEGATECALL stub replaces the full inline body.
+    /// @dev Takes the registry's namespaced storage as a single ref `$`; field accesses like
+    /// `$.utxoStatus[id]` are slot-offset arithmetic. The rejection-check and lock-discarded
+    /// send paths are inlined here to avoid a second DELEGATECALL hop through a separate helper.
+    function verifyAndStoreLockData(
+        SmartAccountsRegistryStorage storage $,
+        LockPendingMsg memory lockMsg
+    ) external {
+        bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
+        if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
+            revert ISmartAccountRegistry.UTXOAlreadyUsed();
+        }
+
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockMsg.defiAddress, lockMsg.tweak)
+        );
+        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
+        // skip re-hashing the mapping slot.
+        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
+        // Cache rejection state in a local; if we mark it true below, we skip the second SLOAD.
+        bool rejected = $.rejectedUtxos[lockMsg.defiAddress][utxoId];
+        if (td.unlockAddressScript.length == 0) {
+            td.unlockAddressScript = lockMsg.unlockAddressScript;
+        } else if (
+            !BytesArrays.Same(
+                td.unlockAddressScript,
+                lockMsg.unlockAddressScript
+            )
+        ) {
+            $.rejectedUtxos[lockMsg.defiAddress][utxoId] = true;
+            rejected = true;
+        }
+
+        if (rejected) {
+            bytes memory rejPayload = abi.encodeWithSelector(
+                LOCK_DISCARDED_MSG_SELECTOR,
+                lockMsg.txId,
+                lockMsg.vout,
+                uint8(ISmartAccountRegistry.LockDiscardedAction.Rejected)
+            );
+            $.mailbox.send(
+                $.ledgerChainId,
+                BSA_MODULE_ADDRESS,
+                LEDGER_CALLER,
+                rejPayload
+            );
+            $.utxoStatus[utxoId] = ISmartAccountRegistry.UTXOStatus.Rejected;
+            return;
+        }
+
+        if (td.tweak.length == 0) {
+            td.tweak = lockMsg.tweak;
+        }
+
+        $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
+            lockMsg.value,
+            lockMsg.txId,
+            lockMsg.vout,
+            lockMsg.timestamp,
+            tweakKey,
+            lockMsg.defiAddress,
+            lockMsg.unlockingChallengeResolutionSig,
+            lockMsg.rebalanceChallengeResolutionSig,
+            lockMsg.operatorUnlockSig,
+            lockMsg.defiAdapterAddress
+        );
+        $.utxoStatus[utxoId] = ISmartAccountRegistry
+            .UTXOStatus
+            .CollateralPending;
+
+        emit ISmartAccountRegistry.LockPending(
+            lockMsg.defiAddress,
+            lockMsg.txId,
+            lockMsg.vout,
+            lockMsg.value,
+            lockMsg.defiAdapterAddress
+        );
+    }
+
+    /// @notice Body of SmartAccountsRegistry._verifyAndMint, lifted to a linked external
+    /// library function for the same reason as verifyAndStoreLockData. The rejection-check
+    /// path is inlined to avoid a second DELEGATECALL hop. Emits ISmartAccountRegistry events
+    /// via qualified syntax — DELEGATECALL preserves the calling contract's address, so logs
+    /// look identical to off-chain consumers.
+    function verifyAndMint(
+        SmartAccountsRegistryStorage storage $,
+        LockConfirmedMsg memory lockMsg,
+        uint256 msgNonce
+    ) external {
+        bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
+        if (
+            $.utxoStatus[utxoId] !=
+            ISmartAccountRegistry.UTXOStatus.CollateralPending
+        ) {
+            revert ISmartAccountRegistry.WrongUtxoStatus();
+        }
+        ISmartAccountRegistry.UTXO storage utxo = $.utxos[utxoId];
+        // Cache repeated storage fields. dstAddress is read 3× on the happy path
+        // (rejected check, bascule call, accountInfo lookup).
+        address dstAddress = utxo.dstAddress;
+
+        if ($.rejectedUtxos[dstAddress][utxoId]) {
+            bytes memory rejPayload = abi.encodeWithSelector(
+                LOCK_DISCARDED_MSG_SELECTOR,
+                lockMsg.txId,
+                lockMsg.vout,
+                uint8(ISmartAccountRegistry.LockDiscardedAction.Rejected)
+            );
+            $.mailbox.send(
+                $.ledgerChainId,
+                BSA_MODULE_ADDRESS,
+                LEDGER_CALLER,
+                rejPayload
+            );
+            $.utxoStatus[utxoId] = ISmartAccountRegistry.UTXOStatus.Rejected;
+            return;
+        }
+
+        uint256 amount = utxo.value;
+
+        // Bascule drawbridge: must match a reported mint (registry needs MINT_VALIDATOR_ROLE).
+        // utxo.txId/vout match lockMsg.txId/vout by construction (the utxoId is keccak of
+        // those values), so use the cheaper memory reads.
+        if ($.bascule != IBSABascule(address(0))) {
+            $.bascule.validateMint(
+                IBSABascule.Message({
+                    nonce: msgNonce,
+                    recipient: dstAddress,
+                    toToken: $.token,
+                    amount: amount,
+                    txId: lockMsg.txId,
+                    vout: lockMsg.vout
+                })
+            );
+        }
+
+        ISmartAccountRegistry.AccountInfo storage acct = $.accountInfo[
+            dstAddress
+        ];
+        acct.utxoIds.push(utxoId);
+        $.utxoStatus[utxoId] = ISmartAccountRegistry
+            .UTXOStatus
+            .CollateralActive;
+        acct.expectedBalance += amount;
+
+        // Mint LBTC; if a whitelisted defi adapter is set, mint to the registry and forward
+        // via the adapter, falling back to a direct transfer on adapter revert.
+        address adapter = utxo.defiAdapterAddress;
+        address token = $.token;
+        if (adapter != address(0) && $.defiProtocols.contains(adapter)) {
+            IBaseLBTC(token).mint(address(this), amount);
+            try
+                IDeFiProtocolAdapter(adapter).deposit(dstAddress, amount, "")
+            returns (bytes memory depositResult) {
+                emit ISmartAccountRegistry.LockActivatedDeposited(
+                    dstAddress,
+                    adapter,
+                    amount,
+                    depositResult
+                );
+            } catch (bytes memory revertData) {
+                IERC20(token).safeTransfer(dstAddress, amount);
+                emit ISmartAccountRegistry.LockActivatedDepositSkipped(
+                    dstAddress,
+                    adapter,
+                    amount,
+                    revertData
+                );
+            }
+        } else {
+            IBaseLBTC(token).mint(dstAddress, amount);
+            if (adapter != address(0)) {
+                emit ISmartAccountRegistry.LockActivatedDepositSkipped(
+                    dstAddress,
+                    adapter,
+                    amount,
+                    hex"01"
+                );
+            }
+        }
+
+        emit ISmartAccountRegistry.LockActivated(
+            dstAddress,
+            lockMsg.txId,
+            lockMsg.vout,
+            amount
+        );
     }
 }

@@ -47,6 +47,12 @@ import { GMPUtils } from '../typechain-types/contracts/bsa/SmartAccountsRegistry
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
 const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
+
+// ISmartAccountRegistry.LockDiscardedAction enum values
+const LOCK_DISCARDED_SPENT_ON_REBALANCE = 1;
+const LOCK_DISCARDED_UNLOCKED_COOPERATIVE = 2;
+const LOCK_DISCARDED_UNLOCKED_UNILATERAL = 3;
+const LOCK_DISCARDED_REJECTED = 4;
 const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
   .keccak256(ethers.toUtf8Bytes('BsaAssets_UnexpectedSigArrayLength()'))
   .substring(0, 10);
@@ -242,7 +248,7 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('getCooperativeUnlockFee() - initially zero', async function () {
-      expect(await sar.getCooperativeUnlockFee(5)).to.be.equal(0n);
+      expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(0n);
     });
   });
 
@@ -458,32 +464,32 @@ describe('SmartAccountsRegistry', function () {
 
     describe('CooperativeUnlockFee', function () {
       it('changeCooperativeUnlockFee() fee manager can', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sar.getCooperativeUnlockFee(5)).to.be.equal(150n);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
+        expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(150n);
       });
 
       it('changeCooperativeUnlockFee() rejects when called by not a fee manager', async function () {
         // prettier-ignore
-        await expect(sar.connect(signer1).changeCooperativeUnlockFee(100n, 10n))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.FEE_MANAGER_ROLE());
+        await expect(sarConfig.connect(signer1).changeCooperativeUnlockFee(100n, 10n))
+          .to.be.revertedWithCustomError(sarConfig, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await sarConfig.FEE_MANAGER_ROLE());
       });
 
-      it('changeCooperativeUnlockFee() emits CooperativeUnlockFeeChanged', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
+      it('changeCooperativeUnlockFee() emits SarConfig_CooperativeUnlockFeeChanged', async function () {
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
         // prettier-ignore
-        await expect(sar.connect(operator).changeCooperativeUnlockFee(100n, 10n))
-          .to.emit(sar, 'CooperativeUnlockFeeChanged')
+        await expect(sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n))
+          .to.emit(sarConfig, 'SarConfig_CooperativeUnlockFeeChanged')
           .withArgs(100n, 10n);
       });
 
       it('getCooperativeUnlockFee() calculates constantFee + perDepositFee * count', async function () {
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sar.getCooperativeUnlockFee(0)).to.be.equal(100n);
-        expect(await sar.getCooperativeUnlockFee(1)).to.be.equal(110n);
-        expect(await sar.getCooperativeUnlockFee(10)).to.be.equal(200n);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
+        expect(await sarConfig.getCooperativeUnlockFee(0)).to.be.equal(100n);
+        expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(110n);
+        expect(await sarConfig.getCooperativeUnlockFee(10)).to.be.equal(200n);
       });
     });
   });
@@ -1077,7 +1083,10 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1174,7 +1183,10 @@ describe('SmartAccountsRegistry', function () {
       it('deliverAndHandle() LockConfirmed sends back GMP LockDiscarded', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1211,7 +1223,10 @@ describe('SmartAccountsRegistry', function () {
           signatures3,
           unlockAddressScript1
         );
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout + 10, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload1 = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1305,7 +1320,10 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           );
 
-          const body = getPayloadForAction([encode(['bytes32'], [txId]), i, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+          const body = getPayloadForAction(
+            [encode(['bytes32'], [txId]), i, LOCK_DISCARDED_REJECTED],
+            BSA_LOCK_DISCARDED_MSG_SELECTOR
+          );
           const gmpMsg = getGMPPayload(
             encode(['address'], [mailbox.address]),
             CHAIN_ID,
@@ -1399,7 +1417,10 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
         await sar.connect(recipient).reject([{ txId, vout: 0 }]);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1510,7 +1531,10 @@ describe('SmartAccountsRegistry', function () {
             utxos.push({ txId, vout });
 
             // Expected rebalance gmp message
-            const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 0], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+            const body = getPayloadForAction(
+              [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+              BSA_LOCK_DISCARDED_MSG_SELECTOR
+            );
             const payload = getGMPPayload(
               encode(['address'], [mailbox.address]),
               CHAIN_ID,
@@ -1592,7 +1616,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.txId]), utxo.vout, 0],
+              [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -1665,7 +1689,7 @@ describe('SmartAccountsRegistry', function () {
 
           // Expected rebalance gmp message
           const body = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 0],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const payload = getGMPPayload(
@@ -1858,7 +1882,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.utxo.txId]), utxo.utxo.vout, 0],
+              [encode(['bytes32'], [utxo.utxo.txId]), utxo.utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -2014,7 +2038,7 @@ describe('SmartAccountsRegistry', function () {
         const utxo = utxosBefore[0].utxo;
 
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2028,7 +2052,7 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        const tx = await sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([index], utxo.value);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([index], utxo.value, true);
         const receipt = await tx.wait();
         // @ts-ignore
         gas.push(receipt?.gasUsed);
@@ -2054,7 +2078,7 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < numberOfUtxos; i++) {
         const utxo = utxos[i];
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2068,7 +2092,9 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        const tx = await sar.connect(recipient)['cooperativeUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: i }]);
+        const tx = await sar
+          .connect(recipient)
+          ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: i }], true);
         const receipt = await tx.wait();
         // @ts-ignore
         gas.push(receipt?.gasUsed);
@@ -2121,7 +2147,7 @@ describe('SmartAccountsRegistry', function () {
           totalAmount += utxo.value;
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2140,7 +2166,7 @@ describe('SmartAccountsRegistry', function () {
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)'](arg.unlockedUtxos, totalAmount);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)'](arg.unlockedUtxos, totalAmount, true);
         const receipt = await tx.wait();
         console.log('Tx Gas', receipt?.gasUsed);
 
@@ -2181,7 +2207,7 @@ describe('SmartAccountsRegistry', function () {
           });
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2200,7 +2226,7 @@ describe('SmartAccountsRegistry', function () {
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient)['cooperativeUnlock((bytes32,uint32)[])'](utxosToUnlock);
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[],bool)'](utxosToUnlock, true);
         const receipt = await tx.wait();
         console.log('Tx Gas', receipt?.gasUsed);
 
@@ -2235,13 +2261,13 @@ describe('SmartAccountsRegistry', function () {
 
       const indexes = [...Array(numberOfUtxos).keys()];
       await expect(
-        sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)'](indexes, balanceBefore)
+        sar.connect(recipient)['unlock(uint256[],uint256,bool)'](indexes, balanceBefore, true)
       ).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
     });
 
     it('unlock rejects when the list is empty', async function () {
       // prettier-ignore
-      await expect(sar.connect(recipient)['cooperativeUnlock((bytes32,uint32)[])']([]))
+      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([],true))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
 
@@ -2252,18 +2278,18 @@ describe('SmartAccountsRegistry', function () {
       beforeEach(async () => {
         // Runs after parent beforeEach (snapshot restored + UTXOs delivered)
         // Treasury is already set at initialization; only fee setup is needed here
-        await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-        await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
+        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+        await sarConfig.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
       });
 
       it('single UTXO: fee = constantFee + perDepositFee', async function () {
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * 1n;
-        expect(await sar.getCooperativeUnlockFee(1)).to.equal(expectedFee);
+        expect(await sarConfig.getCooperativeUnlockFee(1)).to.equal(expectedFee);
 
         const utxo = utxos[0];
         const tx = await sar
           .connect(recipient)
-          ['cooperativeUnlock(uint256[],uint256)']([0], utxo.value, { value: expectedFee });
+          ['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
@@ -2273,13 +2299,13 @@ describe('SmartAccountsRegistry', function () {
       it('multiple UTXOs: fee = constantFee + perDepositFee * count', async function () {
         const unlockCount = 3n;
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * unlockCount;
-        expect(await sar.getCooperativeUnlockFee(unlockCount)).to.equal(expectedFee);
+        expect(await sarConfig.getCooperativeUnlockFee(unlockCount)).to.equal(expectedFee);
 
         const indexes = [0, 1, 2];
         const totalValue = utxos[0].value + utxos[1].value + utxos[2].value;
         const tx = await sar
           .connect(recipient)
-          ['cooperativeUnlock(uint256[],uint256)'](indexes, totalValue, { value: expectedFee });
+          ['unlock(uint256[],uint256,bool)'](indexes, totalValue, true, { value: expectedFee });
 
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -totalValue);
         await expect(tx).to.changeEtherBalance(treasury, expectedFee);
@@ -2287,16 +2313,16 @@ describe('SmartAccountsRegistry', function () {
 
       it('perDepositFee scales linearly with UTXO count', async function () {
         for (const count of [1n, 3n, 5n, 10n]) {
-          const fee = await sar.getCooperativeUnlockFee(count);
+          const fee = await sarConfig.getCooperativeUnlockFee(count);
           expect(fee).to.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * count);
         }
       });
 
       it('reverts with IncorrectFee when underpaying (constant + per-deposit)', async function () {
-        const correctFee = await sar.getCooperativeUnlockFee(1);
+        const correctFee = await sarConfig.getCooperativeUnlockFee(1);
         // prettier-ignore
         await expect(
-          sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], utxos[0].value, { value: correctFee - 1n })
+          sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxos[0].value, true, { value: correctFee - 1n })
         ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
       });
 
@@ -2304,7 +2330,7 @@ describe('SmartAccountsRegistry', function () {
         // Sending just the constant part is not enough for 1 UTXO
         // prettier-ignore
         await expect(
-          sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], utxos[0].value, { value: CONSTANT_FEE })
+          sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxos[0].value, true, { value: CONSTANT_FEE })
         ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
       });
 
@@ -2313,7 +2339,7 @@ describe('SmartAccountsRegistry', function () {
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE;
         const tx = await sar
           .connect(recipient)
-          ['cooperativeUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: expectedFee });
+          ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], true, { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx).to.changeEtherBalance(treasury, expectedFee);
@@ -2357,7 +2383,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 1],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2372,7 +2398,7 @@ describe('SmartAccountsRegistry', function () {
       );
       const regex = new RegExp(rPayload.replace('75bcd15', '[0-9a-f]{7}'));
 
-      const tx = await sar.connect(recipient)['unilateralUnlock(uint256[],uint256)']([0], utxo.value);
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, false);
       // prettier-ignore
       await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
       // prettier-ignore
@@ -2386,7 +2412,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 1],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2403,7 +2429,7 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar
         .connect(recipient)
-        ['unilateralUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }]);
+        ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], false);
       // prettier-ignore
       await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
       // prettier-ignore
@@ -2419,7 +2445,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         recipient.sendTransaction({
           to: await sar.getAddress(),
-          data: sar.interface.encodeFunctionData('unilateralUnlock(uint256[],uint256)', [[0n], utxo.value]),
+          data: sar.interface.encodeFunctionData('unlock(uint256[],uint256,bool)', [[0n], utxo.value, false]),
           value: 1n
         })
       ).to.be.reverted;
@@ -2427,7 +2453,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('unilateralUnlock rejects when the list is empty', async function () {
       // prettier-ignore
-      await expect(sar.connect(recipient)['unilateralUnlock((bytes32,uint32)[])']([]))
+      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([],false))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
   });
@@ -2443,8 +2469,8 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
 
       // Set fee (treasury is already set at initialization)
-      await sar.connect(owner).grantRole(await sar.FEE_MANAGER_ROLE(), operator.address);
-      await sar.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
+      await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+      await sarConfig.connect(operator).changeCooperativeUnlockFee(CONSTANT_FEE, PER_DEPOSIT_FEE);
 
       // Deposit UTXOs
       coopUtxos = [];
@@ -2476,10 +2502,10 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock by id sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
       const utxo = coopUtxos[0];
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2494,9 +2520,7 @@ describe('SmartAccountsRegistry', function () {
       );
       const regex = new RegExp(rPayload.replace('75bcd15', '[0-9a-f]{7}'));
 
-      const tx = await sar
-        .connect(recipient)
-        ['cooperativeUnlock(uint256[],uint256)']([0], utxo.value, { value: fee });
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: fee });
 
       // prettier-ignore
       await expect(tx)
@@ -2512,10 +2536,10 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock by txid:vout sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
       const utxo = coopUtxos[0];
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 2],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2532,7 +2556,7 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar
         .connect(recipient)
-        ['cooperativeUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: fee });
+        ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], true, { value: fee });
 
       // prettier-ignore
       await expect(tx)
@@ -2547,43 +2571,41 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('cooperativeUnlock multiple UTXOs charges constantFee + perDepositFee * count', async function () {
-      const fee = await sar.getCooperativeUnlockFee(coopUtxoCount);
+      const fee = await sarConfig.getCooperativeUnlockFee(coopUtxoCount);
       expect(fee).to.be.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * BigInt(coopUtxoCount));
 
       const indexes = [...Array(coopUtxoCount).keys()];
       const tx = await sar
         .connect(recipient)
-        ['cooperativeUnlock(uint256[],uint256)'](indexes, coopTotalDeposited, { value: fee });
+        ['unlock(uint256[],uint256,bool)'](indexes, coopTotalDeposited, true, { value: fee });
 
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -coopTotalDeposited);
       await expect(tx).to.changeEtherBalance(treasury, fee);
     });
 
     it('cooperativeUnlock reverts with IncorrectFee when underpaying', async function () {
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
-        sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee - 1n })
+        sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee - 1n })
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
     });
 
     it('cooperativeUnlock reverts with IncorrectFee when overpaying', async function () {
-      const fee = await sar.getCooperativeUnlockFee(1);
+      const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
-        sar.connect(recipient)['cooperativeUnlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n })
+        sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee + 1n })
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
     });
 
     it('cooperativeUnlock with zero fee succeeds without ETH', async function () {
       // Reset fees to zero
-      await sar.connect(operator).changeCooperativeUnlockFee(0n, 0n);
-      expect(await sar.getCooperativeUnlockFee(1)).to.be.equal(0n);
+      await sarConfig.connect(operator).changeCooperativeUnlockFee(0n, 0n);
+      expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(0n);
 
       const utxo = coopUtxos[0];
-      const tx = await sar
-        .connect(recipient)
-        ['cooperativeUnlock(uint256[],uint256)']([0], utxo.value, { value: 0n });
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: 0n });
 
       // prettier-ignore
       await expect(tx)
@@ -2594,9 +2616,9 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock rejects when the list is empty', async function () {
       // Fee for 0 UTXOs is just the constant fee; must pass fee gate to reach EmptyArray check
-      const fee = await sar.getCooperativeUnlockFee(0);
+      const fee = await sarConfig.getCooperativeUnlockFee(0);
       // prettier-ignore
-      await expect(sar.connect(recipient)['cooperativeUnlock((bytes32,uint32)[])']([], { value: fee }))
+      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([], true, { value: fee }))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
   });
