@@ -140,17 +140,14 @@ interface ISmartAccountRegistry {
      */
     enum LockDiscardedAction {
         Unknown,
-        // Placehoders for backward compatibility
-        Void_01,
-        Void_02,
         // the utxo has been spent to rebalance the account
         SpentOnRebalance,
         // the utxo has been unlocked from the account for the Token Operator to execute the unlock on the Bitcoin side
         UnlockedCooperative,
-        // the token mint was rejected for this utxo
-        Rejected,
         // the utxo has been unlocked from the account to be pulled from Bitcoin vault by depositor
-        UnlockedUnilateral
+        UnlockedUnilateral,
+        // the token mint was rejected for this utxo
+        Rejected
     }
 
     /**

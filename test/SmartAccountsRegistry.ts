@@ -47,6 +47,12 @@ import { GMPUtils } from '../typechain-types/contracts/bsa/SmartAccountsRegistry
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
 const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
+
+// ISmartAccountRegistry.LockDiscardedAction enum values
+const LOCK_DISCARDED_SPENT_ON_REBALANCE = 1;
+const LOCK_DISCARDED_UNLOCKED_COOPERATIVE = 2;
+const LOCK_DISCARDED_UNLOCKED_UNILATERAL = 3;
+const LOCK_DISCARDED_REJECTED = 4;
 const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
   .keccak256(ethers.toUtf8Bytes('BsaAssets_UnexpectedSigArrayLength()'))
   .substring(0, 10);
@@ -1077,7 +1083,10 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1174,7 +1183,10 @@ describe('SmartAccountsRegistry', function () {
       it('deliverAndHandle() LockConfirmed sends back GMP LockDiscarded', async function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1211,7 +1223,10 @@ describe('SmartAccountsRegistry', function () {
           signatures3,
           unlockAddressScript1
         );
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout + 10, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout + 10, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload1 = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1305,7 +1320,10 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           );
 
-          const body = getPayloadForAction([encode(['bytes32'], [txId]), i, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+          const body = getPayloadForAction(
+            [encode(['bytes32'], [txId]), i, LOCK_DISCARDED_REJECTED],
+            BSA_LOCK_DISCARDED_MSG_SELECTOR
+          );
           const gmpMsg = getGMPPayload(
             encode(['address'], [mailbox.address]),
             CHAIN_ID,
@@ -1399,7 +1417,10 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
         await sar.connect(recipient).reject([{ txId, vout: 0 }]);
 
-        const rBody = getPayloadForAction([encode(['bytes32'], [txId]), vout, 5], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
         const rPayload = getGMPPayload(
           encode(['address'], [mailbox.address]),
           CHAIN_ID,
@@ -1510,7 +1531,10 @@ describe('SmartAccountsRegistry', function () {
             utxos.push({ txId, vout });
 
             // Expected rebalance gmp message
-            const body = getPayloadForAction([encode(['bytes32'], [txId]), vout, 3], BSA_LOCK_DISCARDED_MSG_SELECTOR);
+            const body = getPayloadForAction(
+              [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+              BSA_LOCK_DISCARDED_MSG_SELECTOR
+            );
             const payload = getGMPPayload(
               encode(['address'], [mailbox.address]),
               CHAIN_ID,
@@ -1592,7 +1616,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.txId]), utxo.vout, 3],
+              [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -1665,7 +1689,7 @@ describe('SmartAccountsRegistry', function () {
 
           // Expected rebalance gmp message
           const body = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 3],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const payload = getGMPPayload(
@@ -1858,7 +1882,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.utxo.txId]), utxo.utxo.vout, 3],
+              [encode(['bytes32'], [utxo.utxo.txId]), utxo.utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -2014,7 +2038,7 @@ describe('SmartAccountsRegistry', function () {
         const utxo = utxosBefore[0].utxo;
 
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2054,7 +2078,7 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < numberOfUtxos; i++) {
         const utxo = utxos[i];
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2123,7 +2147,7 @@ describe('SmartAccountsRegistry', function () {
           totalAmount += utxo.value;
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2183,7 +2207,7 @@ describe('SmartAccountsRegistry', function () {
           });
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2359,7 +2383,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 6],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2388,7 +2412,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 6],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2481,7 +2505,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2515,7 +2539,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, 4],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
