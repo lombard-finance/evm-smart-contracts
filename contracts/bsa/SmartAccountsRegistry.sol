@@ -20,6 +20,10 @@ import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
+interface ITokenizedDeFiProtocolAdapter {
+    function token() external view returns (address);
+}
+
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
     ISmartAccountRegistry,
@@ -39,6 +43,7 @@ contract SmartAccountsRegistry is
     error WrongArrayStartIndex();
     error DefiProtocolAlreadyAdded();
     error DefiProtocolNotFound();
+    error UnexpectedDefiProtocolToken();
     error EmptyArray();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
@@ -104,6 +109,9 @@ contract SmartAccountsRegistry is
         if (protocol_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
+        if (ITokenizedDeFiProtocolAdapter(protocol_).token() != $.token) {
+            revert UnexpectedDefiProtocolToken();
+        }
         if (!$.defiProtocols.add(protocol_)) revert DefiProtocolAlreadyAdded();
         IERC20($.token).forceApprove(protocol_, type(uint256).max);
         emit AddedDefiProtocol(protocol_);
