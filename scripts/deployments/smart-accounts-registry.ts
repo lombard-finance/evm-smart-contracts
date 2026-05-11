@@ -35,6 +35,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       ledgerChainId,
       bsaAssetLib,
       sarConfig,
+      treasury,
       proxyFactoryAddr
     } = taskArgs;
 
@@ -56,7 +57,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
 
     await create3(
       'SmartAccountsRegistry',
-      [ownerAddr, ownerDelay, mailbox, token, ledgerChainId, sarConfig],
+      [ownerAddr, ownerDelay, mailbox, token, ledgerChainId, sarConfig, treasury],
       proxyFactoryAddr,
       ledgerNetwork,
       upgradeOwner,
