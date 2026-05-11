@@ -24,6 +24,11 @@ interface ISarConfig {
 
     event SarConfig_NewFeeAdded(uint64 timestamp, uint32 fee, uint16 nonce);
 
+    event SarConfig_CooperativeUnlockFeeChanged(
+        uint256 constantFee,
+        uint256 perDepositFee
+    );
+
     /**
      * Returns fee history
      *
@@ -63,4 +68,24 @@ interface ISarConfig {
      * @param version_ the struct containing information about Arbiter version
      */
     function setArbiterVersion(ArbiterVersion calldata version_) external;
+
+    /**
+     * Sets the cooperative unlock fee parameters.
+     * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
+     *
+     * @param newConstantFee The constant fee component (in wei).
+     * @param newPerDepositFee The per-utxo fee component (in wei).
+     */
+    function changeCooperativeUnlockFee(
+        uint256 newConstantFee,
+        uint256 newPerDepositFee
+    ) external;
+
+    /**
+     * @param utxoCount_ The number of utxos to unlock.
+     * @return cooperativeUnlockFee The cooperative unlock fee.
+     */
+    function getCooperativeUnlockFee(
+        uint256 utxoCount_
+    ) external view returns (uint256);
 }
