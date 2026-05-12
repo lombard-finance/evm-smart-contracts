@@ -14,7 +14,7 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     error InsufficientBalance(uint256 have, uint256 want);
     error CapacityExceeded(uint256 balanceAfter, uint256 capacity_);
 
-    IERC20 public immutable token;
+    address public immutable token;
     string public name;
 
     address public lastDepositOwner;
@@ -38,7 +38,7 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     );
 
     constructor(IERC20 token_, string memory name_) {
-        token = token_;
+        token = address(token_);
         name = name_;
     }
 
@@ -54,7 +54,7 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     ) external override returns (bytes memory) {
         uint256 cap = capacity;
         if (cap > 0) {
-            uint256 bal = token.balanceOf(address(this));
+            uint256 bal = IERC20(token).balanceOf(address(this));
             uint256 nextBal = bal + amount;
             if (nextBal >= cap) {
                 revert CapacityExceeded(nextBal, cap);
@@ -62,7 +62,7 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
         }
         lastDepositOwner = owner_;
         lastDepositAmount = amount;
-        token.safeTransferFrom(msg.sender, address(this), amount);
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         _deposited[owner_] += amount;
         emit Deposited(owner_, amount, _deposited[owner_]);
         return "";
@@ -80,12 +80,12 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
         if (amount > recorded) {
             revert InsufficientDeposited(recorded, amount);
         }
-        uint256 bal = token.balanceOf(address(this));
+        uint256 bal = IERC20(token).balanceOf(address(this));
         if (amount > bal) {
             revert InsufficientBalance(bal, amount);
         }
         _deposited[depositor] = recorded - amount;
-        token.safeTransfer(to, amount);
+        IERC20(token).safeTransfer(to, amount);
         emit Withdrawn(depositor, amount, to, _deposited[depositor]);
     }
 }
