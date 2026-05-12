@@ -29,6 +29,7 @@ import {
 } from './helpers';
 import {
   BsaAssets,
+  BsaDepositAdapterMock,
   Consortium,
   GMPBasculeV2,
   ISmartAccountRegistry,
@@ -259,13 +260,23 @@ describe('SmartAccountsRegistry', function () {
 
     describe('Defi protocol', function () {
       it('addDefiProtocol() operator can', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         await sar.connect(operator).addDefiProtocol(adapterAddress);
         expect(await sar.getDefiProtocol(0)).to.be.equal(adapterAddress);
       });
 
       it('addDefiProtocol() rejects when called by not an operator', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         // prettier-ignore
         await expect(sar.connect(signer1).addDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
@@ -273,7 +284,12 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('addDefiProtocol() rejects when already added', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         await sar.connect(operator).addDefiProtocol(adapterAddress);
         // prettier-ignore
         await expect(sar.connect(operator).addDefiProtocol(adapterAddress))
@@ -288,7 +304,12 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('removeDefiProtocol() owner can', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         await sar.connect(operator).addDefiProtocol(adapterAddress);
 
         await sar.connect(owner).removeDefiProtocol(adapterAddress);
@@ -298,7 +319,12 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('removeDefiProtocol() rejects when called by not an owner', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         await sar.connect(operator).addDefiProtocol(adapterAddress);
         // prettier-ignore
         await expect(sar.connect(signer1).removeDefiProtocol(adapterAddress))
@@ -307,7 +333,12 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('removeDefiProtocol() rejects when does not exist', async function () {
-        const adapterAddress = ethers.Wallet.createRandom().address;
+        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
+          'BsaDepositAdapterMock',
+          [await nativeLbtc.getAddress(), 'test'],
+          false
+        );
+        const adapterAddress = await mockAdapter.getAddress();
         // prettier-ignore
         await expect(sar.connect(owner).removeDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'DefiProtocolNotFound');

@@ -63,7 +63,7 @@ interface ISarConfig {
 
     /**
      * Sets information about a particular Arbiter version
-     * (can be used ONLY by account with DATA_VERIFIER_ROLE role granted)
+     * (can be called by anyone, relies on verification of signature found in ArbiterVersion)
      *
      * @param version_ the struct containing information about Arbiter version
      */

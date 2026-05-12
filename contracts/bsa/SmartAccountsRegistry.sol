@@ -39,6 +39,7 @@ contract SmartAccountsRegistry is
     error WrongArrayStartIndex();
     error DefiProtocolAlreadyAdded();
     error DefiProtocolNotFound();
+    error UnexpectedDefiProtocolToken();
     error EmptyArray();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
@@ -104,6 +105,9 @@ contract SmartAccountsRegistry is
         if (protocol_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
+        if (IDeFiProtocolAdapter(protocol_).token() != $.token) {
+            revert UnexpectedDefiProtocolToken();
+        }
         if (!$.defiProtocols.add(protocol_)) revert DefiProtocolAlreadyAdded();
         IERC20($.token).forceApprove(protocol_, type(uint256).max);
         emit AddedDefiProtocol(protocol_);

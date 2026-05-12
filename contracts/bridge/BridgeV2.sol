@@ -491,6 +491,11 @@ contract BridgeV2 is
         if (!GMPUtils.validateAddressLength(destinationChain, recipient)) {
             revert BridgeV2_InvalidRecipient();
         }
+        if (
+            !GMPUtils.validateAddressLength(destinationChain, destinationCaller)
+        ) {
+            revert BridgeV2_InvalidDestinationCaller();
+        }
 
         BridgeV2Storage storage $ = _getStorage();
 

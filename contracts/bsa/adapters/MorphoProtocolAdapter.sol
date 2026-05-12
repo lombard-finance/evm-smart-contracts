@@ -62,4 +62,9 @@ contract MorphoProtocolAdapter is IDeFiProtocolAdapter {
         assetErc20.forceApprove(address(morpho), 0);
         return "";
     }
+
+    /// @inheritdoc IDeFiProtocolAdapter
+    function token() external view override returns (address) {
+        return market.collateralToken;
+    }
 }
