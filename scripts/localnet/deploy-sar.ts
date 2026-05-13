@@ -29,7 +29,6 @@ interface DeployedAddresses {
   consortium?: string;
   nativeLBTC?: string;
   mailbox?: string;
-  simpleRebalanceStrategy?: string;
   sarConfig?: string;
   smartAccountsRegistry?: string;
   defiAdapterMock?: string;
@@ -132,10 +131,6 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     await tx.wait();
     console.log('  Mailbox roles configured');
 
-    // 4. SimpleRebalanceStrategy (non-proxy)
-    const simpleRebalanceStrategy = await deploy('FifoRebalanceStrategy', [], hre);
-    addresses.simpleRebalanceStrategy = await simpleRebalanceStrategy.getAddress();
-
     // 5. Stake&Bake defi protocol mock
     const defiAdapterMock = await deploy('BsaDepositAdapterMock', [addresses.nativeLBTC, 'DefiAdapterMock'], hre);
     addresses.defiAdapterMock = await defiAdapterMock.getAddress();
@@ -162,8 +157,8 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         addresses.mailbox,
         addresses.nativeLBTC,
         LEDGER_CHAIN_ID,
-        addresses.simpleRebalanceStrategy,
-        addresses.sarConfig
+        addresses.sarConfig,
+        accounts.treasury.address
       ],
       hre,
       { BsaAssets: bsaAssetLibAddress }
@@ -182,7 +177,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     await tx.wait();
 
     const timestamp = Math.round(Date.now() / 1000) - 86400;
-    tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000);
+    tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000, 0);
     await tx.wait();
 
     const operatorRole = await smartAccountsRegistry.OPERATOR_ROLE();
