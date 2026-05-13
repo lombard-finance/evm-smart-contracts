@@ -11,11 +11,13 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
+    error WrongUtxoStatus();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
     error WrongTotalUnlockAmount();
     error UTXOUnknown(bytes32 txId, uint32 vout);
+    error IncorrectFee();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -74,6 +76,8 @@ interface ISmartAccountRegistry {
         IBSABascule indexed newVal
     );
 
+    event TreasuryChanged(address indexed prevVal, address indexed newVal);
+
     struct UTXO {
         uint256 value;
         bytes32 txId;
@@ -104,6 +108,15 @@ interface ISmartAccountRegistry {
         bytes unlockAddressScript;
     }
 
+    /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
+    /// namespaced storage. Hoisted to the interface so external libraries linked into the
+    /// registry can declare storage-ref parameters typed against this struct.
+    struct AccountInfo {
+        uint256 expectedBalance;
+        bytes32[] utxoIds;
+        IRebalanceStrategy rebalanceStrategy;
+    }
+
     /**
      * The status of a utxo in the registry.
      */
@@ -118,6 +131,21 @@ interface ISmartAccountRegistry {
         SpentOnRebalance,
         // the utxo has been unlocked from the account
         Unlocked,
+        // the token mint was rejected for this utxo
+        Rejected
+    }
+
+    /**
+     * The action that caused the lock to be discarded.
+     */
+    enum LockDiscardedAction {
+        Unknown,
+        // the utxo has been spent to rebalance the account
+        SpentOnRebalance,
+        // the utxo has been unlocked from the account for the Token Operator to execute the unlock on the Bitcoin side
+        UnlockedCooperative,
+        // the utxo has been unlocked from the account to be pulled from Bitcoin vault by depositor
+        UnlockedUnilateral,
         // the token mint was rejected for this utxo
         Rejected
     }
@@ -146,6 +174,11 @@ interface ISmartAccountRegistry {
     function token() external view returns (address);
 
     /**
+     * @return treasury The treasury address.
+     */
+    function treasury() external view returns (address);
+
+    /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
      * based on the rebalance strategy. Can be called by onyone.
      *
@@ -155,19 +188,32 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
+     * unlock on the Bitcoin side.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
+    function unlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_,
+        bool cooperative_
+    ) external payable;
 
     /**
-     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
+     * unlock on the Bitcoin side.
      *
      * @param utxos_ the the utxos to withdraw
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function unlock(UTXOshort[] calldata utxos_) external;
+    function unlock(
+        UTXOshort[] calldata utxos_,
+        bool cooperative_
+    ) external payable;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
@@ -333,4 +379,9 @@ interface ISmartAccountRegistry {
      * @param bascule_ New bascule, or `address(0)` to disable on-chain validation.
      */
     function changeBascule(IBSABascule bascule_) external;
+
+    /**
+     * @param newTreasury New treasury.
+     */
+    function changeTreasury(address newTreasury) external;
 }

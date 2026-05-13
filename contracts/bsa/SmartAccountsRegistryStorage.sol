@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.24;
+
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {IMailbox} from "../gmp/IMailbox.sol";
+import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
+import {ISarConfig} from "./interfaces/ISarConfig.sol";
+import {ISmartAccountRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
+
+/// @notice ERC-7201 namespaced storage for `SmartAccountsRegistry`, hoisted to a free
+/// struct so externally-linked libraries (e.g. `BsaAssets`) can take a single
+/// `SmartAccountsRegistryStorage storage $` parameter and access fields via slot offsets.
+/// @dev The struct is defined as a free file-level type rather than inside the interface
+/// because the OpenZeppelin upgrades plugin synthesizes a state variable for layout
+/// verification, which Solidity disallows in interfaces. Field order is part of the
+/// on-chain storage layout and MUST NOT change without bumping the namespace string.
+/// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
+struct SmartAccountsRegistryStorage {
+    IMailbox mailbox;
+    address token;
+    mapping(address => ISmartAccountRegistry.AccountInfo) accountInfo;
+    mapping(bytes32 => ISmartAccountRegistry.UTXOStatus) utxoStatus;
+    mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
+    EnumerableSet.AddressSet defiProtocols;
+    bytes32 ledgerChainId;
+    mapping(bytes32 => ISmartAccountRegistry.TweakData) tweakData;
+    mapping(bytes32 => ISmartAccountRegistry.UTXO) utxos;
+    ISarConfig config;
+    IBSABascule bascule;
+    address payable treasury;
+}
