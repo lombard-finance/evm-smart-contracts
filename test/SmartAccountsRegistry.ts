@@ -523,6 +523,43 @@ describe('SmartAccountsRegistry', function () {
         expect(await sarConfig.getCooperativeUnlockFee(10)).to.be.equal(200n);
       });
     });
+
+    describe('Miner fees', function () {
+      it('setInitialFee() owner can', async function () {
+        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+
+        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+          'SarConfig',
+          [owner.address, 0n, consortium.address, operator.address],
+          true,
+          { BsaAssets: bsaAssetLibAddress }
+        );
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
+      });
+
+      it('setInitialFee() can not set twice', async function () {
+        const from = Math.round(Date.now() / 1000 - 10000);
+        await expect(sarConfig.connect(owner).setInitialFee(from + 1, initialFee, 0)).to.be.revertedWithCustomError(
+          sarConfig,
+          'SarConfig_NotInitialFee'
+        );
+      });
+
+      //TODO: looks strange. Is that ok?
+      it('setInitialFee() nonce can start from any height', async function () {
+        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+
+        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+          'SarConfig',
+          [owner.address, 0n, consortium.address, operator.address],
+          true,
+          { BsaAssets: bsaAssetLibAddress }
+        );
+        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
+      });
+    });
   });
 
   describe('Mint', function () {

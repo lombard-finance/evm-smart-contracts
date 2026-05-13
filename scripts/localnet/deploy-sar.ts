@@ -177,7 +177,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     await tx.wait();
 
     const timestamp = Math.round(Date.now() / 1000) - 86400;
-    tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000, 1);
+    tx = await sarConfig.connect(accounts.owner).setInitialFee(timestamp, 1000, 0);
     await tx.wait();
 
     const operatorRole = await smartAccountsRegistry.OPERATOR_ROLE();
