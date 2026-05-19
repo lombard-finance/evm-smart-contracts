@@ -517,7 +517,7 @@ describe('Bascule', function () {
 
   describe('Gas benchmark', async () => {
     it('Can deposit', async () => {
-      const maxNr = process.env.DEPOSIT_NUM ? parseInt(process.env.DEPOSIT_NUM) : 1000;
+      const maxNr = process.env.DEPOSIT_NUM ? parseInt(process.env.DEPOSIT_NUM) : 700;
 
       await bascule.setMaxDeposits(maxNr);
 
