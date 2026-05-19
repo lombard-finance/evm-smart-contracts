@@ -499,7 +499,7 @@ describe('Bridge', function () {
           false
         );
 
-        aTokenPool = await ethers.getContractAt('LombardTokenPool', await aCLAdapter.tokenPool());
+        aTokenPool = await ethers.getContractAt('contracts/bridge/adapters/TokenPool.sol:LombardTokenPool', await aCLAdapter.tokenPool());
         await aTokenPool.acceptOwnership();
         await aCLAdapter.setRemoteChainSelector(CHAIN_ID, bChainSelector);
 
@@ -515,7 +515,7 @@ describe('Bridge', function () {
           ],
           false
         );
-        bTokenPool = await ethers.getContractAt('LombardTokenPool', await bCLAdapter.tokenPool());
+        bTokenPool = await ethers.getContractAt('contracts/bridge/adapters/TokenPool.sol:LombardTokenPool', await bCLAdapter.tokenPool());
         await bTokenPool.acceptOwnership();
         await bCLAdapter.setRemoteChainSelector(CHAIN_ID, aChainSelector);
 
