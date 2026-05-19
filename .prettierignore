@@ -2,3 +2,4 @@ artifacts/**
 cache/**
 node_modules/**
 edr-cache/rpc_cache/**
+contracts/bridge/ccip_2_0/**
