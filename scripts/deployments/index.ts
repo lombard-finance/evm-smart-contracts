@@ -27,3 +27,4 @@ export * from './bascule';
 export * from './bridge-token-adapter';
 export * from './erc4626-mock';
 export * from './defi-vault-token-wrapper';
+export * from './ccip-v2_0';
