@@ -57,7 +57,7 @@ task('ccip-v2_0-deploy-verifier', 'Deploys the CCIPv2.0 LombardVerifier contract
 
     const contract = `contracts/bridge/ccip_2_0/LombardVerifier.sol:LombardVerifier`;
 
-    const config: LombardVerifier.DynamicConfig = {
+    const config: LombardVerifier.DynamicConfigStruct = {
       feeAggregator: feeAggregator
     };
 
