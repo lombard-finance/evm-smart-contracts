@@ -51,6 +51,8 @@ contract SmartAccountsRegistry is
         0x07d96eb36877928c5d8c5acc3dacb65d83cc3eafe87f24247b9f5d23f0955e00;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
+    bytes32 public constant REBALANCE_ADMIN_ROLE =
+        keccak256("REBALANCE_ADMIN_ROLE");
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -272,7 +274,10 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function rebalance(address account_, uint256 utxoLimit_) external override {
+    function rebalance(
+        address account_,
+        uint256 utxoLimit_
+    ) external override onlyRole(REBALANCE_ADMIN_ROLE) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
@@ -310,6 +315,7 @@ contract SmartAccountsRegistry is
                     $,
                     utxo.txId,
                     utxo.vout,
+                    utxo.value,
                     LockDiscardedAction.SpentOnRebalance
                 );
 
@@ -525,6 +531,23 @@ contract SmartAccountsRegistry is
             );
     }
 
+    /**
+     * Restricted method to register UTXO lock data on chain.
+     * This function does not presume any data validation to be enforced.
+     * It trusts the caller.
+     * The behaviour is the same as in case when UTXO data gets delivered
+     * by GMP message
+     * @param lockPendingMsg information about UTXO
+     *
+     */
+    function verifyAndStoreLockData(
+        BsaAssets.LockPendingMsg calldata lockPendingMsg
+    ) external onlyRole(OPERATOR_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        BsaAssets.verifyAndStoreLockData($, lockPendingMsg);
+    }
+
     /* internal functions */
 
     function __SmartAccountsRegistry_init(
@@ -642,7 +665,7 @@ contract SmartAccountsRegistry is
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
             // delete $.utxos[utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
-            _sendLockDiscarded($, utxo_.txId, utxo_.vout, action_);
+            _sendLockDiscarded($, utxo_.txId, utxo_.vout, utxo_.value, action_);
 
             emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
@@ -767,11 +790,18 @@ contract SmartAccountsRegistry is
         address dstAddress_,
         bytes32 utxoIdentifier_,
         bytes32 txId_,
+        uint256 amount_,
         uint32 vout_,
         SmartAccountsRegistryStorage storage $
     ) internal returns (bool) {
         if (_isRejected(dstAddress_, utxoIdentifier_, $)) {
-            _sendLockDiscarded($, txId_, vout_, LockDiscardedAction.Rejected);
+            _sendLockDiscarded(
+                $,
+                txId_,
+                vout_,
+                amount_,
+                LockDiscardedAction.Rejected
+            );
             $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
             return true;
         }
@@ -805,11 +835,13 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage storage $,
         bytes32 txId_,
         uint32 vout_,
+        uint256 amount_,
         LockDiscardedAction action_
     ) internal {
         bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
             txId_,
             vout_,
+            amount_,
             uint8(action_)
         );
         $.mailbox.send(

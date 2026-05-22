@@ -47,6 +47,7 @@ import { GMPUtils } from '../typechain-types/contracts/bsa/SmartAccountsRegistry
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
+const WRONG_UTXO_AMOUNT_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoAmount()')).substring(0, 10);
 const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
 
 // ISmartAccountRegistry.LockDiscardedAction enum values
@@ -98,7 +99,8 @@ describe('SmartAccountsRegistry', function () {
     notary1: Signer,
     notary2: Signer,
     signer1: Signer,
-    signer2: Signer;
+    signer2: Signer,
+    rebalancer: Signer;
   let nativeLbtc: NativeLBTC & Addressable;
   let snapshot: SnapshotRestorer;
   let snapshotIncompleteConfig: SnapshotRestorer;
@@ -115,7 +117,7 @@ describe('SmartAccountsRegistry', function () {
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
-    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2] =
+    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2, rebalancer] =
       await getSignersWithPrivateKeys();
 
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
@@ -176,6 +178,7 @@ describe('SmartAccountsRegistry', function () {
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
+    await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
@@ -1152,7 +1155,7 @@ describe('SmartAccountsRegistry', function () {
 
       it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          [encode(['bytes32'], [txId]), vout, amount, LOCK_DISCARDED_REJECTED],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -1252,7 +1255,7 @@ describe('SmartAccountsRegistry', function () {
         const totalSupplyBefore = await nativeLbtc.totalSupply();
 
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          [encode(['bytes32'], [txId]), vout, amount, LOCK_DISCARDED_REJECTED],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -1283,8 +1286,8 @@ describe('SmartAccountsRegistry', function () {
         let { payloadDP: payloadDP1, proofDP: proofDP1 } = await prepareDepositMsgs(
           txId,
           vout + 10,
-          amount,
           timestamp,
+          amount,
           dstAddress,
           pubKey,
           tweak,
@@ -1292,7 +1295,7 @@ describe('SmartAccountsRegistry', function () {
           unlockAddressScript1
         );
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout + 10, LOCK_DISCARDED_REJECTED],
+          [encode(['bytes32'], [txId]), vout + 10, amount, LOCK_DISCARDED_REJECTED],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload1 = getGMPPayload(
@@ -1389,7 +1392,7 @@ describe('SmartAccountsRegistry', function () {
           );
 
           const body = getPayloadForAction(
-            [encode(['bytes32'], [txId]), i, LOCK_DISCARDED_REJECTED],
+            [encode(['bytes32'], [txId]), i, amount, LOCK_DISCARDED_REJECTED],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const gmpMsg = getGMPPayload(
@@ -1486,7 +1489,7 @@ describe('SmartAccountsRegistry', function () {
         await sar.connect(recipient).reject([{ txId, vout: 0 }]);
 
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_REJECTED],
+          [encode(['bytes32'], [txId]), vout, amount, LOCK_DISCARDED_REJECTED],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -1536,7 +1539,7 @@ describe('SmartAccountsRegistry', function () {
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
-        await sar.connect(signer1).rebalance(recipient, 100);
+        await sar.connect(rebalancer).rebalance(recipient, 100);
         expect(await sar.getUTXOStatus(txId, vout)).to.be.eq(3n);
 
         // prettier-ignore
@@ -1600,7 +1603,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [txId]), vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+              [encode(['bytes32'], [txId]), vout, value, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -1620,7 +1623,7 @@ describe('SmartAccountsRegistry', function () {
           await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, totalDeposited);
           expect(await sar.isImbalanced(recipient)).to.be.true;
 
-          const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
+          const tx = await sar.connect(rebalancer).rebalance(recipient, numberOfUtxos);
 
           expect(await sar.isImbalanced(recipient)).to.be.false;
           for (const regex of expectedGmpMessages) {
@@ -1684,7 +1687,7 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+              [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_SPENT_ON_REBALANCE],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -1702,7 +1705,7 @@ describe('SmartAccountsRegistry', function () {
 
           await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, burnAmount);
 
-          const tx = await sar.connect(signer1).rebalance(recipient, numberOfUtxos);
+          const tx = await sar.connect(rebalancer).rebalance(recipient, numberOfUtxos);
 
           for (const regex of expectedGmpMessages) {
             // prettier-ignore
@@ -1757,7 +1760,7 @@ describe('SmartAccountsRegistry', function () {
 
           // Expected rebalance gmp message
           const body = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_SPENT_ON_REBALANCE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const payload = getGMPPayload(
@@ -1772,7 +1775,7 @@ describe('SmartAccountsRegistry', function () {
           );
           const regex = new RegExp(payload.replace('75bcd15', '[0-9a-f]{7}'));
 
-          const tx = await sar.connect(signer1).rebalance(recipient, 1);
+          const tx = await sar.connect(rebalancer).rebalance(recipient, 1);
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
@@ -1803,7 +1806,7 @@ describe('SmartAccountsRegistry', function () {
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, amount);
 
-        const tx = await sar.rebalance(recipient, 0);
+        const tx = await sar.connect(rebalancer).rebalance(recipient, 0);
         expect(await sar.isImbalanced(recipient)).to.be.true;
 
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
@@ -1828,12 +1831,12 @@ describe('SmartAccountsRegistry', function () {
           signer1
         );
 
-        await expect(sar.rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(rebalancer).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
 
       it('rebalance() rejects when account has not locks', async function () {
         await snapshot.restore();
-        await expect(sar.rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
+        await expect(sar.connect(rebalancer).rebalance(recipient, 1)).to.be.revertedWithCustomError(sar, 'NoImbalance');
       });
     });
 
@@ -1950,7 +1953,12 @@ describe('SmartAccountsRegistry', function () {
 
             // Expected rebalance gmp message
             const body = getPayloadForAction(
-              [encode(['bytes32'], [utxo.utxo.txId]), utxo.utxo.vout, LOCK_DISCARDED_SPENT_ON_REBALANCE],
+              [
+                encode(['bytes32'], [utxo.utxo.txId]),
+                utxo.utxo.vout,
+                utxo.utxo.value,
+                LOCK_DISCARDED_SPENT_ON_REBALANCE
+              ],
               BSA_LOCK_DISCARDED_MSG_SELECTOR
             );
             const payload = getGMPPayload(
@@ -1968,7 +1976,7 @@ describe('SmartAccountsRegistry', function () {
 
           await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, burnAmount);
 
-          const tx = await sar.connect(signer1).rebalance(recipient, arg.length);
+          const tx = await sar.connect(rebalancer).rebalance(recipient, arg.length);
 
           for (const regex of expectedGmpMessages) {
             // prettier-ignore
@@ -2106,7 +2114,7 @@ describe('SmartAccountsRegistry', function () {
         const utxo = utxosBefore[0].utxo;
 
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2146,7 +2154,7 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < numberOfUtxos; i++) {
         const utxo = utxos[i];
         const rBody = getPayloadForAction(
-          [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
           BSA_LOCK_DISCARDED_MSG_SELECTOR
         );
         const rPayload = getGMPPayload(
@@ -2215,7 +2223,7 @@ describe('SmartAccountsRegistry', function () {
           totalAmount += utxo.value;
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2275,7 +2283,7 @@ describe('SmartAccountsRegistry', function () {
           });
 
           const rBody = getPayloadForAction(
-            [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+            [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
             BSA_LOCK_DISCARDED_MSG_SELECTOR
           );
           const rPayload = getGMPPayload(
@@ -2451,7 +2459,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2480,7 +2488,7 @@ describe('SmartAccountsRegistry', function () {
       const utxo = uniUtxos[0];
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_UNILATERAL],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2573,7 +2581,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2607,7 +2615,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
 
       const rBody = getPayloadForAction(
-        [encode(['bytes32'], [utxo.txId]), utxo.vout, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
+        [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LOCK_DISCARDED_UNLOCKED_COOPERATIVE],
         BSA_LOCK_DISCARDED_MSG_SELECTOR
       );
       const rPayload = getGMPPayload(
@@ -2759,7 +2767,7 @@ describe('SmartAccountsRegistry', function () {
           );
           ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
 
-          const bodyDC = buildLockConfirmedPayload(txId, vout);
+          const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
           const payloadDC = getGMPPayload(
             LEDGER_MAILBOX,
             LEDGER_CHAIN_ID,
@@ -2840,7 +2848,7 @@ describe('SmartAccountsRegistry', function () {
       [true, true],
       payloadDP
     );
-    const bodyDC = buildLockConfirmedPayload(txId, vout);
+    const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
     const payloadDC = getGMPPayload(
       LEDGER_MAILBOX,
       LEDGER_CHAIN_ID,
@@ -2906,8 +2914,8 @@ function buildLockPendingPayload(
   return BSA_LOCK_PENDING_SELECTOR + encoded.substring(2);
 }
 
-function buildLockConfirmedPayload(txid: string, vout: number | bigint): string {
-  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32'], [txid, vout]);
+function buildLockConfirmedPayload(txid: string, vout: number | bigint, amount: number | bigint): string {
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, vout, amount]);
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
 
@@ -2951,7 +2959,7 @@ async function deliverUtxoData(
     bodyDP
   );
   const { proof: proofDP } = await signPayload(notaries, sigFlags, payloadDP);
-  const bodyDC = buildLockConfirmedPayload(txId, vout);
+  const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
   const payloadDC = getGMPPayload(
     LEDGER_MAILBOX,
     LEDGER_CHAIN_ID,

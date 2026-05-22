@@ -46,6 +46,7 @@ library BsaAssets {
 
     struct LockConfirmedMsg {
         bytes32 txId;
+        uint256 value;
         uint32 vout;
     }
 
@@ -64,12 +65,12 @@ library BsaAssets {
     // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes32,bytes,bytes,bytes)"))
     // Ledger-aligned: txid, vout|timestamp, value, defiAddress, defiAdapterAddress, tweak, signatures (3×64), unlockAddressScript
     bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xbeeafb41;
-    // bytes4(keccak256("LockConfirmed(bytes32,uint32)"))
-    //                                   txid   vout
-    bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0xdb9ee7d1;
-    // bytes4(keccak256("LockDiscarded(bytes32,uint32,uint8)"))
-    //                                   txid   vout  status
-    bytes4 internal constant LOCK_DISCARDED_MSG_SELECTOR = 0xac9a33fd;
+    // bytes4(keccak256("LockConfirmed(bytes32,uint32,uint256)"))
+    //                                  txid    vout  amount
+    bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0x54b3e688;
+    // bytes4(keccak256("LockDiscarded(bytes32,uint32,uint256,uint8)"))
+    //                                   txid   vout  amount  status
+    bytes4 internal constant LOCK_DISCARDED_MSG_SELECTOR = 0x1a0d0068;
     // bytes4(keccak256("ArbiterVersion(bytes,uint256,bytes)"))
     //                                   pcr0 expiration signature
     bytes4 internal constant ARBITER_VERSION_MSG_SELECTOR = 0x4c86f081;
@@ -100,7 +101,7 @@ library BsaAssets {
     /// @dev Ledger lockPendingMsgMinLength = abi.SelectorLength + 9*ethcommon.HashLength
     uint256 internal constant LOCK_PENDING_MSG_MIN_LENGTH =
         4 + 9 * ABI_SLOT_SIZE;
-    uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 2 * ABI_SLOT_SIZE;
+    uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 3 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
         bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
@@ -251,10 +252,11 @@ library BsaAssets {
                 selector
             );
         }
-        (lockConfirmedMsg.txId, lockConfirmedMsg.vout) = abi.decode(
-            rawPayloadShifted,
-            (bytes32, uint32)
-        );
+        (
+            lockConfirmedMsg.txId,
+            lockConfirmedMsg.vout,
+            lockConfirmedMsg.value
+        ) = abi.decode(rawPayloadShifted, (bytes32, uint32, uint256));
     }
 
     function decodeArbiterVersionMsg(
@@ -323,6 +325,7 @@ library BsaAssets {
     function encodeLockDiscarded(
         bytes32 txId,
         uint32 vout,
+        uint256 value,
         uint8 status
     ) public pure returns (bytes memory) {
         if (txId == bytes32(0)) {
@@ -333,6 +336,7 @@ library BsaAssets {
                 LOCK_DISCARDED_MSG_SELECTOR,
                 txId,
                 vout,
+                value,
                 status
             );
     }
@@ -373,10 +377,10 @@ library BsaAssets {
         }
 
         if (rejected) {
-            bytes memory rejPayload = abi.encodeWithSelector(
-                LOCK_DISCARDED_MSG_SELECTOR,
+            bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
+                lockMsg.value,
                 uint8(ISmartAccountRegistry.LockDiscardedAction.Rejected)
             );
             $.mailbox.send(
@@ -436,15 +440,18 @@ library BsaAssets {
             revert ISmartAccountRegistry.WrongUtxoStatus();
         }
         ISmartAccountRegistry.UTXO storage utxo = $.utxos[utxoId];
+        if (utxo.value != lockMsg.value) {
+            revert ISmartAccountRegistry.WrongUtxoValue();
+        }
         // Cache repeated storage fields. dstAddress is read 3× on the happy path
         // (rejected check, bascule call, accountInfo lookup).
         address dstAddress = utxo.dstAddress;
 
         if ($.rejectedUtxos[dstAddress][utxoId]) {
-            bytes memory rejPayload = abi.encodeWithSelector(
-                LOCK_DISCARDED_MSG_SELECTOR,
+            bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
+                lockMsg.value,
                 uint8(ISmartAccountRegistry.LockDiscardedAction.Rejected)
             );
             $.mailbox.send(
