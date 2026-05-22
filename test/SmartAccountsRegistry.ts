@@ -47,7 +47,7 @@ import { GMPUtils } from '../typechain-types/contracts/bsa/SmartAccountsRegistry
 
 const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
-const WRONG_UTXO_AMOUNT_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoAmount()')).substring(0, 10);
+const WRONG_UTXO_AMOUNT_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoValue()')).substring(0, 10);
 const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
 
 // ISmartAccountRegistry.LockDiscardedAction enum values
@@ -735,6 +735,41 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx)
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+    });
+
+    it('deliverAndHandle() LockConfirmed fails in case of amount mismatch', async function () {
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const balanceBefore = await sar.currentBalance(recipient);
+
+      const {
+        payloadDC: pDCwrong,
+        payloadDChash,
+        proofDC: proofDCwong
+      } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount + 1,
+        dstAddress,
+        pubKey,
+        tweak,
+        signatures3,
+        unlockAddressScript
+      );
+
+      const tx = await mailbox.connect(signer1).deliverAndHandle(pDCwrong, proofDCwong);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_AMOUNT_ERROR);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralActive
+
+      const balanceAfter = await sar.currentBalance(recipient);
+      expect(balanceAfter - balanceBefore).to.be.eq(0);
+
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(0);
     });
 
     it('deliverAndHandle() LockConfirmed', async function () {
