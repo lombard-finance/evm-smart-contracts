@@ -654,6 +654,50 @@ describe('SmartAccountsRegistry', function () {
       expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
     });
 
+    it('use verifyAndStoreLockData() to deliver LockPending', async function () {
+      await snapshot.restore();
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+      const txDP = await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signature1,
+        unlockingChallengeResolutionSig: signature2,
+        rebalanceChallengeResolutionSig: signature3,
+        unlockAddressScript
+      });
+      // prettier-ignore
+      await expect(txDP)
+        .to.emit(sar, 'LockPending')
+        .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
+      await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
+
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      const details = await sar.getUTXODetails(txId, vout);
+      const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
+      expect(details.status).to.be.equal(1); // CollateralPending
+      expect(details.utxo.txId).to.be.equal(txId);
+      expect(details.utxo.vout).to.be.equal(vout);
+      expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
+      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+      expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
+
+      expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+
+      //No changes in total supply
+      const totalSupplyAfter = await nativeLbtc.totalSupply();
+      expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
+    });
+
     it('deliverAndHandle() LockPending with fewer than 3 signatures reverts', async function () {
       const body1Sig = buildLockPendingPayload(
         txId,
