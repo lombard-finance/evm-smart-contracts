@@ -251,11 +251,7 @@ contract SmartAccountsRegistry is
         assembly {
             selector := mload(add(rawPayload, 0x20)) // first 4 bytes
         }
-        if (selector == BsaAssets.LOCK_PENDING_MSG_SELECTOR) {
-            BsaAssets.LockPendingMsg memory decodedMsg = BsaAssets
-                .decodeLockPendingMsg(rawPayload);
-            BsaAssets.verifyAndStoreLockData($, decodedMsg);
-        } else if (selector == BsaAssets.LOCK_CONFIRMED_MSG_SELECTOR) {
+        if (selector == BsaAssets.LOCK_CONFIRMED_MSG_SELECTOR) {
             BsaAssets.LockConfirmedMsg memory decodedMsg = BsaAssets
                 .decodeLockConfirmedMsg(rawPayload);
             BsaAssets.verifyAndMint($, decodedMsg, payload.msgNonce);

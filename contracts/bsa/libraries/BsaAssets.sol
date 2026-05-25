@@ -377,20 +377,7 @@ library BsaAssets {
         }
 
         if (rejected) {
-            bytes memory rejPayload = encodeLockDiscarded(
-                lockMsg.txId,
-                lockMsg.vout,
-                lockMsg.value,
-                uint8(ISmartAccountRegistry.LockDiscardedAction.Rejected)
-            );
-            $.mailbox.send(
-                $.ledgerChainId,
-                BSA_MODULE_ADDRESS,
-                LEDGER_CALLER,
-                rejPayload
-            );
-            $.utxoStatus[utxoId] = ISmartAccountRegistry.UTXOStatus.Rejected;
-            return;
+            revert ISmartAccountRegistry.UTXORejected();
         }
 
         if (td.tweak.length == 0) {

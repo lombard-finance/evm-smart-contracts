@@ -6,7 +6,6 @@ import {
   Addressable,
   BSA_LOCK_CONFIRMED_SELECTOR,
   BSA_LOCK_DISCARDED_MSG_SELECTOR,
-  BSA_LOCK_PENDING_SELECTOR,
   BSA_MODULE_ADDRESS,
   BTC_STAKING_MODULE_ADDRESS,
   calculateStorageSlot,
@@ -83,8 +82,8 @@ const signature3 =
   '0x' +
   'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
   '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
-const signatures3 = '0x' + signature1.substring(2) + signature2.substring(2) + signature3.substring(2);
-const signatures1 = '0x' + signature1.substring(2);
+const signatures3 = [signature1, signature2, signature3];
+const signatures1 = [signature1];
 const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
 const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
@@ -581,13 +580,12 @@ describe('SmartAccountsRegistry', function () {
 
     before(async () => {
       await snapshot.restore();
-      ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+      ({ payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript
@@ -632,7 +630,19 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-      const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+      const txDP = await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signature1,
+        unlockingChallengeResolutionSig: signature2,
+        rebalanceChallengeResolutionSig: signature3,
+        unlockAddressScript
+      });
       // prettier-ignore
       await expect(txDP)
         .to.emit(sar, 'LockPending')
@@ -704,43 +714,22 @@ describe('SmartAccountsRegistry', function () {
       expect(totalSupplyAfter).to.be.eq(totalSupplyBefore);
     });
 
-    it('deliverAndHandle() LockPending with fewer than 3 signatures reverts', async function () {
-      const body1Sig = buildLockPendingPayload(
-        txId,
-        vout,
-        timestamp,
-        amount,
-        dstAddress,
-        ethers.ZeroAddress,
-        pubKey,
-        tweak,
-        signatures1,
-        unlockAddressScript
-      );
-      const payload1Sig = getGMPPayload(
-        LEDGER_MAILBOX,
-        LEDGER_CHAIN_ID,
-        CHAIN_ID,
-        Number(randomBigInt(8)),
-        BSA_MODULE_ADDRESS,
-        sarBytes,
-        encode(['address'], [ethers.ZeroAddress]),
-        body1Sig
-      );
-      const { proof: proof1Sig } = await signPayload([notary1, notary2], [true, true], payload1Sig);
-      const tx = await mailbox.connect(signer1).deliverAndHandle(payload1Sig, proof1Sig);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(mailbox, 'MessageHandleError')
-        .withArgs(anyValue, signer1.address, '', BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR);
-    });
-
     it('deliverAndHandle() rejects repeated LockPending', async function () {
-      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(mailbox, 'MessageHandleError')
-        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+      await expect(
+        sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
     it('deliverAndHandle() LockConfirmed fails in case of amount mismatch', async function () {
@@ -757,7 +746,6 @@ describe('SmartAccountsRegistry', function () {
         timestamp,
         amount + 1,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript
@@ -815,24 +803,30 @@ describe('SmartAccountsRegistry', function () {
     it('deliverAndHandle() LockConfirmed to unsupported defi address', async function () {
       await snapshot.restore();
       const adapterAddress = ethers.Wallet.createRandom().address;
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
         adapterAddress
       );
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: adapterAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      });
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
       // prettier-ignore
       await expect(tx)
@@ -848,24 +842,30 @@ describe('SmartAccountsRegistry', function () {
       await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount = randomBigInt(6);
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
         adapterAddress
       );
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: adapterAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      });
 
       //Defi adapter address is stored
       const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
@@ -894,24 +894,30 @@ describe('SmartAccountsRegistry', function () {
       await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount = randomBigInt(6);
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
         adapterAddress
       );
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: adapterAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      });
 
       //Defi adapter address is stored
       const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
@@ -952,13 +958,14 @@ describe('SmartAccountsRegistry', function () {
         timestamp,
         amount1,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
-        adapterAddress
+        adapterAddress,
+        true,
+        sar,
+        operator
       );
-      await mailbox.connect(signer1).deliverAndHandle(msgs1.payloadDP, msgs1.proofDP);
       await mailbox.connect(signer1).deliverAndHandle(msgs1.payloadDC, msgs1.proofDC);
 
       const msgs2 = await prepareDepositMsgs(
@@ -967,13 +974,14 @@ describe('SmartAccountsRegistry', function () {
         timestamp,
         amount2,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
-        adapterAddress
+        adapterAddress,
+        true,
+        sar,
+        operator
       );
-      await mailbox.connect(signer1).deliverAndHandle(msgs2.payloadDP, msgs2.proofDP);
       await mailbox.connect(signer1).deliverAndHandle(msgs2.payloadDC, msgs2.proofDC);
 
       expect(await mockAdapter.deposited(dstAddress)).to.be.equal(amount1 + amount2);
@@ -989,24 +997,20 @@ describe('SmartAccountsRegistry', function () {
       await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const depositAmount = 10_000n;
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         depositAmount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript,
-        adapterAddress
+        adapterAddress,
+        true,
+        sar,
+        operator
       );
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
       await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
 
       expect(await mockAdapter.deposited(dstAddress)).to.be.equal(depositAmount);
@@ -1032,47 +1036,51 @@ describe('SmartAccountsRegistry', function () {
 
     it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
       await snapshot.restore();
-      const {
-        payloadDP: pDP,
-        proofDP: prDP,
-        payloadDC: pDC,
-        proofDC: prDC
-      } = await prepareDepositMsgs(
+      const { payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
-        unlockAddressScript
+        unlockAddressScript,
+        ethers.ZeroAddress,
+        true,
+        sar,
+        operator
       );
-      await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
       await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
-      const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(mailbox, 'MessageHandleError')
-        .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+      await expect(
+        sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        })
+      ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
     it('handlePayload() rejects when called by not a mailbox', async function () {
       await snapshot.restore();
 
-      const bodyDP = buildLockPendingPayload(
+      const { payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        ethers.ZeroAddress,
-        pubKey,
         tweak,
-        signatures1,
+        signatures3,
         unlockAddressScript
       );
-
       const messagePath = ethers.keccak256(
         encode(['bytes32', 'bytes32', 'bytes32'], [LEDGER_MAILBOX, LEDGER_CHAIN_ID, CHAIN_ID])
       );
@@ -1084,7 +1092,7 @@ describe('SmartAccountsRegistry', function () {
         msgSender: BSA_MODULE_ADDRESS,
         msgRecipient: await sar.getAddress(),
         msgDestinationCaller: ethers.ZeroAddress,
-        msgBody: bodyDP
+        msgBody: pDC
       };
 
       await expect(sar.connect(recipient).handlePayload(payload)).to.be.revertedWithCustomError(sar, 'MailboxExpected');
@@ -1093,14 +1101,12 @@ describe('SmartAccountsRegistry', function () {
     it('handlePayload() rejects when msg sender is not BSA module', async function () {
       await snapshot.restore();
 
-      const bodyDP = buildLockPendingPayload(
+      const { payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        ethers.ZeroAddress,
-        pubKey,
         tweak,
         signatures3,
         unlockAddressScript
@@ -1114,7 +1120,7 @@ describe('SmartAccountsRegistry', function () {
         BTC_STAKING_MODULE_ADDRESS,
         sarBytes,
         encode(['address'], [ethers.ZeroAddress]),
-        bodyDP
+        payloadDC
       );
       const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
         [notary1, notary2],
@@ -1131,40 +1137,27 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
 
       const invalidSelector = ethers.hexlify(ethers.randomBytes(4));
-      const bodyDP = buildLockPendingPayload(
+      const { payloadDC: pDC } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        ethers.ZeroAddress,
-        pubKey,
         tweak,
         signatures3,
-        unlockAddressScript
-      ).replace(BSA_LOCK_PENDING_SELECTOR, invalidSelector);
-
-      let nonce = Number(randomBigInt(8));
-      const payloadDP = getGMPPayload(
-        LEDGER_MAILBOX,
-        LEDGER_CHAIN_ID,
-        CHAIN_ID,
-        nonce,
-        BSA_MODULE_ADDRESS,
-        sarBytes,
-        encode(['address'], [ethers.ZeroAddress]),
-        bodyDP
+        unlockAddressScript,
+        ethers.ZeroAddress,
+        true,
+        sar,
+        operator
       );
-      const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
-        [notary1, notary2],
-        [true, true],
-        payloadDP
-      );
+      let pDC1 = pDC.replace(BSA_LOCK_CONFIRMED_SELECTOR.substring(2), invalidSelector.substring(2));
+      const { payloadHash: payloadDChash, proof: proofDC } = await signPayload([notary1, notary2], [true, true], pDC1);
 
-      await expect(mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP))
+      await expect(mailbox.connect(signer1).deliverAndHandle(pDC1, proofDC))
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(
-          payloadDPhash,
+          payloadDChash,
           signer1.address,
           '',
           sar.interface.encodeErrorResult('UnknownMessageType', [invalidSelector])
@@ -1173,21 +1166,19 @@ describe('SmartAccountsRegistry', function () {
 
     it('deliverAndHandle() when not repoted to bascule', async function () {
       await snapshot.restore();
-      const {
-        payloadDP: payloadDPAdapter,
-        proofDP: proofDPAdapter,
-        payloadDC: payloadDCAdapter,
-        proofDC: proofDCAdapter
-      } = await prepareDepositMsgs(
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
         vout,
         timestamp,
         amount,
         dstAddress,
-        pubKey,
         tweak,
         signatures3,
-        unlockAddressScript
+        unlockAddressScript,
+        ethers.ZeroAddress,
+        true,
+        sar,
+        operator
       );
 
       let bascule = await deployContract<GMPBasculeV2 & Addressable>(
@@ -1198,7 +1189,6 @@ describe('SmartAccountsRegistry', function () {
       bascule.address = await bascule.getAddress();
       await sar.connect(owner).changeBascule(bascule.address);
 
-      await mailbox.connect(signer1).deliverAndHandle(payloadDPAdapter, proofDPAdapter);
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
       await expect(tx).to.emit(mailbox, 'MessageHandleError');
     });
@@ -1215,13 +1205,12 @@ describe('SmartAccountsRegistry', function () {
 
       before(async () => {
         await snapshot.restore();
-        ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+        ({ payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
           unlockAddressScript
@@ -1238,29 +1227,24 @@ describe('SmartAccountsRegistry', function () {
         expect(await sar.isUTXORejected(recipient, txId, vout)).to.be.true;
       });
 
-      it('deliverAndHandle() LockPending sends back GMP LockDiscarded', async function () {
-        const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout, amount, LOCK_DISCARDED_REJECTED],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          1,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
+      it('deliverAndHandle() verifyAndStoreLockData() reverts', async function () {
+        await expect(
+          sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
 
-        const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-        // prettier-ignore
-        await expect(txDP)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
-
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
       });
 
       it('deliverAndHandle() rejects LockCompleted', async function () {
@@ -1273,29 +1257,36 @@ describe('SmartAccountsRegistry', function () {
 
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
         await snapshot.restore();
-        const {
-          payloadDP: pDP,
-          proofDP: prDP,
-          payloadDC: pDC,
-          proofDC: prDC
-        } = await prepareDepositMsgs(
+        const { payloadDC: pDC, proofDC: prDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
-          unlockAddressScript
+          unlockAddressScript,
+          ethers.ZeroAddress,
+          true,
+          sar,
+          operator
         );
-        await mailbox.connect(signer1).deliverAndHandle(pDP, prDP);
         await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
-        const tx = mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageHandleError')
-          .withArgs(payloadDPhash, signer1.address, '', UTXO_ALREADY_USED_ERROR);
+        await expect(
+          sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
       });
     });
 
@@ -1309,13 +1300,12 @@ describe('SmartAccountsRegistry', function () {
 
       before(async () => {
         await snapshot.restore();
-        ({ payloadDP, payloadDPhash, proofDP, payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+        ({ payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
           unlockAddressScript
@@ -1323,7 +1313,19 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('deliverAndHandle() deliver LockPending', async function () {
-        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        });
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
@@ -1367,39 +1369,25 @@ describe('SmartAccountsRegistry', function () {
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
-      it('deliverAndHandle() LockPending sends back GMP LockDiscarded if public script key is different', async function () {
-        let { payloadDP: payloadDP1, proofDP: proofDP1 } = await prepareDepositMsgs(
-          txId,
-          vout + 10,
-          timestamp,
-          amount,
-          dstAddress,
-          pubKey,
-          tweak,
-          signatures3,
-          unlockAddressScript1
-        );
-        const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout + 10, amount, LOCK_DISCARDED_REJECTED],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const rPayload1 = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          2,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-        const txDP1 = await mailbox.connect(signer1).deliverAndHandle(payloadDP1, proofDP1);
-        // prettier-ignore
-        await expect(txDP1)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload1);
+      it('deliverAndHandle() verifyAndStoreLockData reverts if public script key is different', async function () {
+        const vout1 = BigInt(vout) + 10n;
+        await expect(
+          sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout: vout1,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript: unlockAddressScript1
+          })
+        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
 
-        expect(await sar.getUTXOStatus(txId, vout + 10)).to.be.equal(5);
+        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(0);
       });
 
       it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
@@ -1419,13 +1407,12 @@ describe('SmartAccountsRegistry', function () {
 
       before(async () => {
         await snapshot.restore();
-        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+        ({ payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
           unlockAddressScript
@@ -1433,7 +1420,19 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('reject() reverts after lock confirmed', async function () {
-        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        });
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         // prettier-ignore
@@ -1464,42 +1463,23 @@ describe('SmartAccountsRegistry', function () {
         }
 
         for (let i = 0; i < numberOfUtxos; i++) {
-          let { payloadDP, proofDP } = await prepareDepositMsgs(
-            txId,
-            i,
-            timestamp,
-            amount,
-            dstAddress,
-            pubKey,
-            tweak,
-            signatures3,
-            unlockAddressScript
-          );
+          await expect(
+            sar.connect(operator).verifyAndStoreLockData({
+              txId,
+              vout: i,
+              timestamp,
+              value: amount,
+              defiAddress: dstAddress,
+              defiAdapterAddress: ethers.ZeroAddress,
+              tweak,
+              operatorUnlockSig: signatures3[0],
+              unlockingChallengeResolutionSig: signatures3[1],
+              rebalanceChallengeResolutionSig: signatures3[2],
+              unlockAddressScript: unlockAddressScript1
+            })
+          ).to.be.revertedWithCustomError(sar, 'UTXORejected');
 
-          const body = getPayloadForAction(
-            [encode(['bytes32'], [txId]), i, amount, LOCK_DISCARDED_REJECTED],
-            BSA_LOCK_DISCARDED_MSG_SELECTOR
-          );
-          const gmpMsg = getGMPPayload(
-            encode(['address'], [mailbox.address]),
-            CHAIN_ID,
-            LEDGER_CHAIN_ID,
-            i + 1,
-            encode(['address'], [sar.address]),
-            BSA_MODULE_ADDRESS,
-            LEDGER_CALLER,
-            body
-          );
-
-          const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-          await expect(tx).not.to.emit(nativeLbtc, 'Transfer');
-          await expect(tx).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
-          // prettier-ignore
-          await expect(tx)
-            .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, gmpMsg);
-
-          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
         }
       });
 
@@ -1529,13 +1509,12 @@ describe('SmartAccountsRegistry', function () {
 
       beforeEach(async () => {
         await snapshot.restore();
-        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+        ({ payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
           unlockAddressScript
@@ -1545,18 +1524,39 @@ describe('SmartAccountsRegistry', function () {
       it('reject() before LockPending', async function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-        // prettier-ignore
-        await expect(tx)
-          .to.emit(sar, 'LockPending')
-          .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
+        const tx = await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        }); // prettier-ignore
+        await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
       });
 
       it('reject() between LockPending and LockConfirmed', async function () {
-        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        });
 
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
@@ -1588,13 +1588,23 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        const txDP = await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
-        // prettier-ignore
-        await expect(txDP)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        await expect(
+          sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript: unlockAddressScript1
+          })
+        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
       });
     });
 
@@ -1606,13 +1616,12 @@ describe('SmartAccountsRegistry', function () {
 
       beforeEach(async () => {
         await snapshot.restore();
-        ({ payloadDP, proofDP, payloadDC, proofDC } = await prepareDepositMsgs(
+        ({ payloadDC, proofDC } = await prepareDepositMsgs(
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
           tweak,
           signatures3,
           unlockAddressScript
@@ -1620,7 +1629,19 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('reject reverts when UTXO is rebalanced', async function () {
-        await mailbox.connect(signer1).deliverAndHandle(payloadDP, proofDP);
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        });
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
@@ -1667,13 +1688,15 @@ describe('SmartAccountsRegistry', function () {
             const value = 100_000n * BigInt(i + 1);
             const timestamp = Date.now() / 1000 - i;
             await deliverUtxoData(
+              sar,
+              operator,
               mailbox,
               txId,
               vout,
               timestamp,
               value,
               dstAddress,
-              pubKey,
+              ethers.ZeroAddress,
               tweak,
               signatures3,
               unlockAddressScript,
@@ -1743,13 +1766,15 @@ describe('SmartAccountsRegistry', function () {
               account: recipient.address
             });
             await deliverUtxoData(
+              sar,
+              operator,
               mailbox,
               txId,
               vout,
               timestamp,
               value,
               recipient.address,
-              pubKey,
+              ethers.ZeroAddress,
               tweak,
               signatures3,
               unlockAddressScript,
@@ -1819,13 +1844,15 @@ describe('SmartAccountsRegistry', function () {
             account: recipient.address
           });
           await deliverUtxoData(
+            sar,
+            operator,
             mailbox,
             txId,
             vout,
             timestamp,
             value,
             recipient.address,
-            pubKey,
+            ethers.ZeroAddress,
             tweak,
             signatures3,
             unlockAddressScript,
@@ -1873,13 +1900,15 @@ describe('SmartAccountsRegistry', function () {
         await snapshot.restore();
         const amount = randomBigInt(8);
         await deliverUtxoData(
+          sar,
+          operator,
           mailbox,
           txId,
           vout,
           timestamp,
           amount,
           dstAddress,
-          pubKey,
+          ethers.ZeroAddress,
           tweak,
           signatures3,
           unlockAddressScript,
@@ -1900,13 +1929,15 @@ describe('SmartAccountsRegistry', function () {
       it('rebalance() rejects when account has not imbalance', async function () {
         await snapshot.restore();
         await deliverUtxoData(
+          sar,
+          operator,
           mailbox,
           txId,
           vout,
           timestamp,
           randomBigInt(8),
           dstAddress,
-          pubKey,
+          ethers.ZeroAddress,
           tweak,
           signatures3,
           unlockAddressScript,
@@ -1989,13 +2020,15 @@ describe('SmartAccountsRegistry', function () {
             });
 
             await deliverUtxoData(
+              sar,
+              operator,
               mailbox,
               txId,
               vout,
               timestamp,
               value,
               recipient.address,
-              pubKey,
+              ethers.ZeroAddress,
               tweak,
               signatures3,
               unlockAddressScript,
@@ -2106,13 +2139,15 @@ describe('SmartAccountsRegistry', function () {
             const timestamp = Date.now() / 1000 - i;
             totalDeposited += value;
             await deliverUtxoData(
+              sar,
+              operator,
               mailbox,
               txId,
               vout,
               timestamp,
               value,
               dstAddress,
-              pubKey,
+              ethers.ZeroAddress,
               tweak,
               signatures3,
               unlockAddressScript,
@@ -2168,13 +2203,15 @@ describe('SmartAccountsRegistry', function () {
         });
 
         await deliverUtxoData(
+          sar,
+          operator,
           mailbox,
           txId,
           Number(vout),
           Number(timestamp),
           Number(value),
           dstAddress,
-          pubKey,
+          ethers.ZeroAddress,
           tweak,
           signatures3,
           unlockAddressScript,
@@ -2522,13 +2559,15 @@ describe('SmartAccountsRegistry', function () {
         const ts = Date.now() / 1000 - i;
         uniUtxos.push({ txId, vout: v, value, account: dstAddress });
         await deliverUtxoData(
+          sar,
+          operator,
           mailbox,
           txId,
           Number(v),
           Number(ts),
           Number(value),
           dstAddress,
-          pubKey,
+          ethers.ZeroAddress,
           tweak,
           signatures3,
           unlockAddressScript,
@@ -2643,13 +2682,15 @@ describe('SmartAccountsRegistry', function () {
         coopTotalDeposited += value;
         coopUtxos.push({ txId, vout: v, value, account: dstAddress });
         await deliverUtxoData(
+          sar,
+          operator,
           mailbox,
           txId,
           Number(v),
           Number(ts),
           Number(value),
           dstAddress,
-          pubKey,
+          ethers.ZeroAddress,
           tweak,
           signatures3,
           unlockAddressScript,
@@ -2827,30 +2868,7 @@ describe('SmartAccountsRegistry', function () {
         let proofDP = '';
         const tries = 100n;
         for (let j = 0n; j < tries; j++) {
-          const bodyDP = buildLockPendingPayload(
-            txId,
-            vout,
-            timestamp,
-            amount,
-            dstAddress,
-            ethers.ZeroAddress,
-            pubKey,
-            tweak,
-            signatures3,
-            unlockAddressScript
-          );
           let nonce = Number(randomBigInt(8));
-          const payloadDP = getGMPPayload(
-            LEDGER_MAILBOX,
-            LEDGER_CHAIN_ID,
-            CHAIN_ID,
-            nonce,
-            BSA_MODULE_ADDRESS,
-            sarBytes,
-            sarBytes,
-            bodyDP
-          );
-          ({ proof: proofDP } = await signPayload(validators, sigs, payloadDP));
 
           const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
           const payloadDC = getGMPPayload(
@@ -2866,7 +2884,19 @@ describe('SmartAccountsRegistry', function () {
           const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
 
           const sender = signer1;
-          const txPending = await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
+          const txPending = await sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          });
           const txConfirmed = await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
           vout++;
 
@@ -2892,47 +2922,19 @@ describe('SmartAccountsRegistry', function () {
     timestamp: number,
     amount: number | bigint,
     dstAddress: string,
-    pubKey: string,
     tweak: string,
-    signatures: string,
+    signatures: string[],
     unlockAddressScript: string,
-    defiAdapterAddress: string = ethers.ZeroAddress
+    defiAdapterAddress: string = ethers.ZeroAddress,
+    sendLockPending: boolean = false,
+    sar?: SmartAccountsRegistry & Addressable,
+    operator?: Signer
   ): Promise<{
-    payloadDP: string;
-    payloadDPhash: string;
-    proofDP: string;
     payloadDC: string;
     payloadDChash: string;
     proofDC: string;
   }> {
-    const bodyDP = buildLockPendingPayload(
-      txId,
-      vout,
-      timestamp,
-      amount,
-      dstAddress,
-      defiAdapterAddress,
-      pubKey,
-      tweak,
-      signatures,
-      unlockAddressScript
-    );
     let nonce = Number(randomBigInt(8));
-    const payloadDP = getGMPPayload(
-      LEDGER_MAILBOX,
-      LEDGER_CHAIN_ID,
-      CHAIN_ID,
-      nonce,
-      BSA_MODULE_ADDRESS,
-      sarBytes,
-      encode(['address'], [ethers.ZeroAddress]),
-      bodyDP
-    );
-    const { payloadHash: payloadDPhash, proof: proofDP } = await signPayload(
-      [notary1, notary2],
-      [true, true],
-      payloadDP
-    );
     const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
     const payloadDC = getGMPPayload(
       LEDGER_MAILBOX,
@@ -2949,11 +2951,26 @@ describe('SmartAccountsRegistry', function () {
       [true, true],
       payloadDC
     );
+    if (sendLockPending) {
+      if (!sar || !operator) {
+        throw new Error(`SAR contract and operator signer must be provided to deliver LockPending data to SAR`);
+      }
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress,
+        tweak,
+        operatorUnlockSig: signatures[0],
+        unlockingChallengeResolutionSig: signatures[1],
+        rebalanceChallengeResolutionSig: signatures[2],
+        unlockAddressScript
+      });
+    }
 
     return {
-      payloadDP,
-      payloadDPhash,
-      proofDP,
       payloadDC,
       payloadDChash,
       proofDC
@@ -2979,71 +2996,31 @@ function printMaxAndP95(values: Array<bigint>): void {
   console.log(`${p50.toString()}\t${p95.toString()}\t${max.toString()}`);
 }
 
-function buildLockPendingPayload(
-  txid: string,
-  vout: number | bigint,
-  timestamp: number,
-  amount: number | bigint,
-  dstAddress: string,
-  defiAdapterAddress: string,
-  pubKey: string,
-  tweak: string,
-  signatures: string,
-  unlockAddressScript: string
-): string {
-  const voutAndTimestamp = (BigInt(vout) << (256n - 32n)) | (BigInt(Math.round(timestamp)) << (256n - 96n));
-  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-    ['bytes32', 'uint256', 'uint256', 'address', 'address', 'bytes', 'bytes', 'bytes'],
-    [txid, voutAndTimestamp, amount, dstAddress, defiAdapterAddress, tweak, signatures, unlockAddressScript]
-  );
-  return BSA_LOCK_PENDING_SELECTOR + encoded.substring(2);
-}
-
 function buildLockConfirmedPayload(txid: string, vout: number | bigint, amount: number | bigint): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, vout, amount]);
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
 
 async function deliverUtxoData(
+  sar: SmartAccountsRegistry & Addressable,
+  operator: Signer,
   mailbox: Mailbox & Addressable,
   txId: string,
   vout: number | bigint,
   timestamp: number,
   amount: number | bigint,
   dstAddress: string,
-  pubKey: string,
+  defiAdapterAddress: string,
   tweak: string,
-  signatures: string,
+  signatures: string[],
   unlockAddressScript: string,
   sarBytes: string,
   notaries: Signer[],
   sigFlags: boolean[],
   signer: Signer
 ): Promise<undefined> {
-  const bodyDP = buildLockPendingPayload(
-    txId,
-    vout,
-    timestamp,
-    amount,
-    dstAddress,
-    ethers.ZeroAddress,
-    pubKey,
-    tweak,
-    signatures,
-    unlockAddressScript
-  );
   let nonce = Number(randomBigInt(8));
-  const payloadDP = getGMPPayload(
-    LEDGER_MAILBOX,
-    LEDGER_CHAIN_ID,
-    CHAIN_ID,
-    nonce,
-    BSA_MODULE_ADDRESS,
-    sarBytes,
-    encode(['address'], [ethers.ZeroAddress]),
-    bodyDP
-  );
-  const { proof: proofDP } = await signPayload(notaries, sigFlags, payloadDP);
+  const ts = Math.round(timestamp);
   const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
   const payloadDC = getGMPPayload(
     LEDGER_MAILBOX,
@@ -3058,7 +3035,19 @@ async function deliverUtxoData(
   const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
 
   const sender = signer;
+  await sar.connect(operator).verifyAndStoreLockData({
+    txId,
+    vout,
+    timestamp: ts,
+    value: amount,
+    defiAddress: dstAddress,
+    defiAdapterAddress,
+    tweak,
+    operatorUnlockSig: signatures[0],
+    unlockingChallengeResolutionSig: signatures[1],
+    rebalanceChallengeResolutionSig: signatures[2],
+    unlockAddressScript
+  });
   // @ts-ignore
-  await mailbox.connect(sender).deliverAndHandle(payloadDP, proofDP);
   await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
 }
