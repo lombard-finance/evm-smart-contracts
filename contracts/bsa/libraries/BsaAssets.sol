@@ -62,9 +62,6 @@ library BsaAssets {
         uint16 nonce; // The fee update nonce
     }
 
-    // bytes4(keccak256("LockPending(bytes32,uint256,uint256,bytes32,bytes32,bytes,bytes,bytes)"))
-    // Ledger-aligned: txid, vout|timestamp, value, defiAddress, defiAdapterAddress, tweak, signatures (3×64), unlockAddressScript
-    bytes4 internal constant LOCK_PENDING_MSG_SELECTOR = 0xbeeafb41;
     // bytes4(keccak256("LockConfirmed(bytes32,uint32,uint256)"))
     //                                  txid    vout  amount
     bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0x54b3e688;
@@ -81,9 +78,6 @@ library BsaAssets {
     //                          fee uint32 | timestamp uint64
     bytes4 internal constant MINER_FEE_UPDATE_MSG_SELECTOR = 0xf3169da4;
 
-    uint256 internal constant VOUT_SHIFT = 256 - 32;
-    uint256 internal constant VOUT_MASK = 0xFFFFFFFF << VOUT_SHIFT;
-
     uint256 internal constant TIMESTAMP_SHIFT = 256 - 32 - 64;
     uint256 internal constant TIMESTAMP_MASK =
         0xFFFFFFFFFFFFFFFF << TIMESTAMP_SHIFT;
@@ -97,103 +91,11 @@ library BsaAssets {
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
     uint256 internal constant SIG_SIZE = 64;
-    uint256 internal constant SIG_SECTION_LENGTH_3_SIGS = SIG_SIZE * 3;
-    /// @dev Ledger lockPendingMsgMinLength = abi.SelectorLength + 9*ethcommon.HashLength
-    uint256 internal constant LOCK_PENDING_MSG_MIN_LENGTH =
-        4 + 9 * ABI_SLOT_SIZE;
     uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 3 * ABI_SLOT_SIZE;
 
     bytes32 public constant BSA_MODULE_ADDRESS =
         bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
-
-    function decodeLockPendingMsg(
-        bytes memory rawPayload
-    ) public pure returns (LockPendingMsg memory lockPendingMsg) {
-        if (rawPayload.length < LOCK_PENDING_MSG_MIN_LENGTH) {
-            revert BsaAssets_InvalidPayloadSize(
-                LOCK_PENDING_MSG_MIN_LENGTH,
-                rawPayload.length
-            );
-        }
-        bytes4 selector;
-        bytes memory rawPayloadShifted;
-        assembly {
-            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
-            rawPayloadShifted := add(rawPayload, 0x04)
-        }
-
-        if (selector != LOCK_PENDING_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                LOCK_PENDING_MSG_SELECTOR,
-                selector
-            );
-        }
-
-        bytes memory sigArray;
-        (lockPendingMsg, sigArray) = _decodeLockPendingMsgBody(
-            rawPayloadShifted
-        );
-
-        if (lockPendingMsg.value == 0) {
-            revert BsaAssets_ZeroAmount();
-        }
-        if (lockPendingMsg.txId == bytes32(0)) {
-            revert BsaAssets_ZeroTxId();
-        }
-        if (lockPendingMsg.defiAddress == address(0)) {
-            revert BsaAssets_ZeroAddress();
-        }
-        if (lockPendingMsg.timestamp == 0) {
-            revert BsaAssets_ZeroTimestamp();
-        }
-        if (lockPendingMsg.unlockAddressScript.length == 0) {
-            revert BsaAssets_EmptyAddressScript();
-        }
-
-        if (sigArray.length != SIG_SECTION_LENGTH_3_SIGS) {
-            revert BsaAssets_UnexpectedSigArrayLength();
-        }
-        lockPendingMsg.operatorUnlockSig = _sliceBytes(sigArray, 0, SIG_SIZE);
-        lockPendingMsg.unlockingChallengeResolutionSig = _sliceBytes(
-            sigArray,
-            SIG_SIZE,
-            SIG_SIZE
-        );
-        lockPendingMsg.rebalanceChallengeResolutionSig = _sliceBytes(
-            sigArray,
-            SIG_SIZE * 2,
-            SIG_SIZE
-        );
-    }
-
-    /// @dev Splits ABI-decoded body into struct + sig bytes to avoid stack-too-deep.
-    function _decodeLockPendingMsgBody(
-        bytes memory rawPayloadShifted
-    ) internal pure returns (LockPendingMsg memory m, bytes memory sigArray) {
-        bytes32 rawDefiAddress;
-        bytes32 rawDefiAdapterAddress;
-        uint256 voutAndTimestamp;
-        (
-            m.txId,
-            voutAndTimestamp,
-            m.value,
-            rawDefiAddress,
-            rawDefiAdapterAddress,
-            m.tweak,
-            sigArray,
-            m.unlockAddressScript
-        ) = abi.decode(
-            rawPayloadShifted,
-            (bytes32, uint256, uint256, bytes32, bytes32, bytes, bytes, bytes)
-        );
-        m.defiAddress = GMPUtils.bytes32ToAddress(rawDefiAddress);
-        m.defiAdapterAddress = GMPUtils.bytes32ToAddress(rawDefiAdapterAddress);
-        m.vout = uint32((voutAndTimestamp & VOUT_MASK) >> VOUT_SHIFT);
-        m.timestamp = uint64(
-            (voutAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
-        );
-    }
 
     /// @dev Memory copy: full 32-byte words via mload/mstore, tail merged with a single
     /// masked mstore (cheaper than per-byte mstore8 for non-word-aligned tails).
