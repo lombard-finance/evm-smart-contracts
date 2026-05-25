@@ -100,7 +100,8 @@ describe('SmartAccountsRegistry', function () {
     notary2: Signer,
     signer1: Signer,
     signer2: Signer,
-    rebalancer: Signer;
+    rebalancer: Signer,
+    defiAdmin: Signer;
   let nativeLbtc: NativeLBTC & Addressable;
   let snapshot: SnapshotRestorer;
   let snapshotIncompleteConfig: SnapshotRestorer;
@@ -117,7 +118,7 @@ describe('SmartAccountsRegistry', function () {
 
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
-    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2, rebalancer] =
+    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2, rebalancer, defiAdmin] =
       await getSignersWithPrivateKeys();
 
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
@@ -178,6 +179,7 @@ describe('SmartAccountsRegistry', function () {
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
+    await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);
 
     recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
@@ -235,6 +237,10 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.OPERATOR_ROLE()).to.be.equal(ethers.keccak256(ethers.toUtf8Bytes('OPERATOR_ROLE')));
     });
 
+    it('DEFI_ADMIN_ROLE()', async function () {
+      expect(await sar.DEFI_ADMIN_ROLE()).to.be.equal(ethers.keccak256(ethers.toUtf8Bytes('DEFI_ADMIN_ROLE')));
+    });
+
     it('supportsInterface()', async function () {
       expect(await sar.supportsInterface('0x01ffc9a7')).to.be.true;
       expect(await sar.supportsInterface('0xffffffff')).to.be.false;
@@ -262,18 +268,18 @@ describe('SmartAccountsRegistry', function () {
     });
 
     describe('Defi protocol', function () {
-      it('addDefiProtocol() operator can', async function () {
+      it('addDefiProtocol() DeFi admin can', async function () {
         const mockAdapter = await deployContract<BsaDepositAdapterMock>(
           'BsaDepositAdapterMock',
           [await nativeLbtc.getAddress(), 'test'],
           false
         );
         const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
         expect(await sar.getDefiProtocol(0)).to.be.equal(adapterAddress);
       });
 
-      it('addDefiProtocol() rejects when called by not an operator', async function () {
+      it('addDefiProtocol() rejects when called by not an DeFi admin', async function () {
         const mockAdapter = await deployContract<BsaDepositAdapterMock>(
           'BsaDepositAdapterMock',
           [await nativeLbtc.getAddress(), 'test'],
@@ -283,7 +289,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(sar.connect(signer1).addDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.OPERATOR_ROLE());
+          .withArgs(signer1.address, await sar.DEFI_ADMIN_ROLE());
       });
 
       it('addDefiProtocol() rejects when already added', async function () {
@@ -293,16 +299,16 @@ describe('SmartAccountsRegistry', function () {
           false
         );
         const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
         // prettier-ignore
-        await expect(sar.connect(operator).addDefiProtocol(adapterAddress))
+        await expect(sar.connect(defiAdmin).addDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'DefiProtocolAlreadyAdded');
       });
 
       it('addDefiProtocol() rejects when set to zero address', async function () {
         const adapterAddress = ethers.ZeroAddress;
         // prettier-ignore
-        await expect(sar.connect(operator).addDefiProtocol(adapterAddress))
+        await expect(sar.connect(defiAdmin).addDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'ZeroAddress');
       });
 
@@ -313,7 +319,7 @@ describe('SmartAccountsRegistry', function () {
           false
         );
         const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
 
         await sar.connect(owner).removeDefiProtocol(adapterAddress);
         // prettier-ignore
@@ -328,7 +334,7 @@ describe('SmartAccountsRegistry', function () {
           false
         );
         const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(operator).addDefiProtocol(adapterAddress);
+        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
         // prettier-ignore
         await expect(sar.connect(signer1).removeDefiProtocol(adapterAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
@@ -839,7 +845,7 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount = randomBigInt(6);
       const {
@@ -885,7 +891,7 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount = randomBigInt(6);
       const {
@@ -936,7 +942,7 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const amount1 = randomBigInt(5);
       const amount2 = randomBigInt(5);
@@ -980,7 +986,7 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(operator).addDefiProtocol(mockAdapter);
+      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
       const adapterAddress = await mockAdapter.getAddress();
       const depositAmount = 10_000n;
       const {

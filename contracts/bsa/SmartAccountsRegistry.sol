@@ -53,6 +53,7 @@ contract SmartAccountsRegistry is
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant REBALANCE_ADMIN_ROLE =
         keccak256("REBALANCE_ADMIN_ROLE");
+    bytes32 public constant DEFI_ADMIN_ROLE = keccak256("DEFI_ADMIN_ROLE");
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -103,7 +104,7 @@ contract SmartAccountsRegistry is
      */
     function addDefiProtocol(
         address protocol_
-    ) external onlyRole(OPERATOR_ROLE) {
+    ) external onlyRole(DEFI_ADMIN_ROLE) {
         if (protocol_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -784,28 +785,6 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage storage $
     ) internal view returns (bool) {
         return $.rejectedUtxos[account_][utxoIdentifier_];
-    }
-
-    function _checkAndNotifyIfRejected(
-        address dstAddress_,
-        bytes32 utxoIdentifier_,
-        bytes32 txId_,
-        uint256 amount_,
-        uint32 vout_,
-        SmartAccountsRegistryStorage storage $
-    ) internal returns (bool) {
-        if (_isRejected(dstAddress_, utxoIdentifier_, $)) {
-            _sendLockDiscarded(
-                $,
-                txId_,
-                vout_,
-                amount_,
-                LockDiscardedAction.Rejected
-            );
-            $.utxoStatus[utxoIdentifier_] = UTXOStatus.Rejected;
-            return true;
-        }
-        return false;
     }
 
     function _utxoIdentifier(
