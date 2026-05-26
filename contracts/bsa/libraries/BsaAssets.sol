@@ -272,7 +272,7 @@ library BsaAssets {
                 lockMsg.unlockAddressScript
             )
         ) {
-            $.rejectedUtxos[lockMsg.defiAddress][utxoId] = true;
+            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
         }
 
         if (td.tweak.length == 0) {

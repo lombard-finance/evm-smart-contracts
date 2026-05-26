@@ -13,6 +13,7 @@ interface ISmartAccountRegistry {
     error UTXOAlreadyUsed();
     error WrongUtxoStatus();
     error WrongUtxoValue();
+    error WrongUnlockScriptAddress();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();

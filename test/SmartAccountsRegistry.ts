@@ -1383,51 +1383,23 @@ describe('SmartAccountsRegistry', function () {
 
       it('deliverAndHandle() verifyAndStoreLockData does NOT revert if public script key is different', async function () {
         const vout1 = vout + 10;
-        ({ payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
-          txId,
-          vout1,
-          timestamp,
-          amount,
-          dstAddress,
-          tweak,
-          signatures3,
-          unlockAddressScript
-        ));
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout: vout1,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript: unlockAddressScript1
-        });
+        await expect(
+          sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout: vout1,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript: unlockAddressScript1
+          })
+        ).to.be.revertedWithCustomError(sar, 'WrongUnlockScriptAddress');
 
-        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(1);
-
-        const rBody = getPayloadForAction(
-          [encode(['bytes32'], [txId]), vout1, amount, LOCK_DISCARDED_REJECTED],
-          BSA_LOCK_DISCARDED_MSG_SELECTOR
-        );
-        const rPayload = getGMPPayload(
-          encode(['address'], [mailbox.address]),
-          CHAIN_ID,
-          LEDGER_CHAIN_ID,
-          2,
-          encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
-          LEDGER_CALLER,
-          rBody
-        );
-        const txDC = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
-        // prettier-ignore
-        await expect(txDC)
-          .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(0);
       });
 
       it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
