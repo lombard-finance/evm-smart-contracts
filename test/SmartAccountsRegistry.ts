@@ -1227,32 +1227,44 @@ describe('SmartAccountsRegistry', function () {
         expect(await sar.isUTXORejected(recipient, txId, vout)).to.be.true;
       });
 
-      it('deliverAndHandle() verifyAndStoreLockData() reverts', async function () {
-        await expect(
-          sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript
-          })
-        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
+      it('deliverAndHandle() verifyAndStoreLockData() does NOT revert', async function () {
+        const tx = await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        });
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
       it('deliverAndHandle() rejects LockCompleted', async function () {
-        const tx = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout, amount, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          1,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+        const txDC = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         // prettier-ignore
-        await expect(tx)
-          .to.emit(mailbox, 'MessageHandleError')
-          .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+        await expect(txDC)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
       });
 
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
@@ -1369,25 +1381,53 @@ describe('SmartAccountsRegistry', function () {
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
 
-      it('deliverAndHandle() verifyAndStoreLockData reverts if public script key is different', async function () {
-        const vout1 = BigInt(vout) + 10n;
-        await expect(
-          sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout: vout1,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript: unlockAddressScript1
-          })
-        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
+      it('deliverAndHandle() verifyAndStoreLockData does NOT revert if public script key is different', async function () {
+        const vout1 = vout + 10;
+        ({ payloadDC, payloadDChash, proofDC } = await prepareDepositMsgs(
+          txId,
+          vout1,
+          timestamp,
+          amount,
+          dstAddress,
+          tweak,
+          signatures3,
+          unlockAddressScript
+        ));
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout: vout1,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript: unlockAddressScript1
+        });
 
-        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(0);
+        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(1);
+
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [txId]), vout1, amount, LOCK_DISCARDED_REJECTED],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+        const rPayload = getGMPPayload(
+          encode(['address'], [mailbox.address]),
+          CHAIN_ID,
+          LEDGER_CHAIN_ID,
+          2,
+          encode(['address'], [sar.address]),
+          BSA_MODULE_ADDRESS,
+          LEDGER_CALLER,
+          rBody
+        );
+        const txDC = mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        // prettier-ignore
+        await expect(txDC)
+          .to.emit(mailbox, 'MessageSent')
+          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
       });
 
       it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
@@ -1463,23 +1503,21 @@ describe('SmartAccountsRegistry', function () {
         }
 
         for (let i = 0; i < numberOfUtxos; i++) {
-          await expect(
-            sar.connect(operator).verifyAndStoreLockData({
-              txId,
-              vout: i,
-              timestamp,
-              value: amount,
-              defiAddress: dstAddress,
-              defiAdapterAddress: ethers.ZeroAddress,
-              tweak,
-              operatorUnlockSig: signatures3[0],
-              unlockingChallengeResolutionSig: signatures3[1],
-              rebalanceChallengeResolutionSig: signatures3[2],
-              unlockAddressScript: unlockAddressScript1
-            })
-          ).to.be.revertedWithCustomError(sar, 'UTXORejected');
+          await sar.connect(operator).verifyAndStoreLockData({
+            txId,
+            vout: i,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript: unlockAddressScript1
+          });
 
-          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
         }
       });
 
@@ -1588,23 +1626,21 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        await expect(
-          sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript: unlockAddressScript1
-          })
-        ).to.be.revertedWithCustomError(sar, 'UTXORejected');
+        await sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript: unlockAddressScript1
+        });
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
     });
 

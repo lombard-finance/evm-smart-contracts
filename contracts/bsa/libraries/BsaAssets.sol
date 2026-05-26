@@ -264,8 +264,6 @@ library BsaAssets {
         // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
         // skip re-hashing the mapping slot.
         ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
-        // Cache rejection state in a local; if we mark it true below, we skip the second SLOAD.
-        bool rejected = $.rejectedUtxos[lockMsg.defiAddress][utxoId];
         if (td.unlockAddressScript.length == 0) {
             td.unlockAddressScript = lockMsg.unlockAddressScript;
         } else if (
@@ -275,11 +273,6 @@ library BsaAssets {
             )
         ) {
             $.rejectedUtxos[lockMsg.defiAddress][utxoId] = true;
-            rejected = true;
-        }
-
-        if (rejected) {
-            revert ISmartAccountRegistry.UTXORejected();
         }
 
         if (td.tweak.length == 0) {
