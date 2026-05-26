@@ -322,12 +322,12 @@ library BsaAssets {
             revert ISmartAccountRegistry.WrongUtxoStatus();
         }
         ISmartAccountRegistry.UTXO storage utxo = $.utxos[utxoId];
-        if (utxo.value != lockMsg.value) {
-            revert ISmartAccountRegistry.WrongUtxoValue();
-        }
         // Cache repeated storage fields. dstAddress is read 3× on the happy path
         // (rejected check, bascule call, accountInfo lookup).
         address dstAddress = utxo.dstAddress;
+        if (utxo.value != lockMsg.value) {
+            $.rejectedUtxos[dstAddress][utxoId] = true;
+        }
 
         if ($.rejectedUtxos[dstAddress][utxoId]) {
             bytes memory rejPayload = encodeLockDiscarded(

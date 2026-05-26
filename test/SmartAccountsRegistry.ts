@@ -732,9 +732,25 @@ describe('SmartAccountsRegistry', function () {
       ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
-    it('deliverAndHandle() LockConfirmed fails in case of amount mismatch', async function () {
+    it('deliverAndHandle() LockConfirmed fails in case of amount mismatch -> UTXO rejected', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
       const balanceBefore = await sar.currentBalance(recipient);
+      const wrongAmount = amount + 1;
+      const newVout = vout + 100;
+
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout: newVout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signature1,
+        unlockingChallengeResolutionSig: signature2,
+        rebalanceChallengeResolutionSig: signature3,
+        unlockAddressScript
+      });
 
       const {
         payloadDC: pDCwrong,
@@ -742,22 +758,37 @@ describe('SmartAccountsRegistry', function () {
         proofDC: proofDCwong
       } = await prepareDepositMsgs(
         txId,
-        vout,
+        newVout,
         timestamp,
-        amount + 1,
+        wrongAmount,
         dstAddress,
         tweak,
         signatures3,
-        unlockAddressScript
+        unlockAddressScript,
+        ethers.ZeroAddress
       );
 
-      const tx = await mailbox.connect(signer1).deliverAndHandle(pDCwrong, proofDCwong);
+      const rBody = getPayloadForAction(
+        [encode(['bytes32'], [txId]), newVout, wrongAmount, LOCK_DISCARDED_REJECTED],
+        BSA_LOCK_DISCARDED_MSG_SELECTOR
+      );
+      const rPayload = getGMPPayload(
+        encode(['address'], [mailbox.address]),
+        CHAIN_ID,
+        LEDGER_CHAIN_ID,
+        1,
+        encode(['address'], [sar.address]),
+        BSA_MODULE_ADDRESS,
+        LEDGER_CALLER,
+        rBody
+      );
+      const txDC = mailbox.connect(signer1).deliverAndHandle(pDCwrong, proofDCwong);
       // prettier-ignore
-      await expect(tx)
-        .to.emit(mailbox, 'MessageHandleError')
-        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_AMOUNT_ERROR);
+      await expect(txDC)
+        .to.emit(mailbox, 'MessageSent')
+        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
 
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralActive
+      expect(await sar.getUTXOStatus(txId, newVout)).to.be.equal(5); // Rejected
 
       const balanceAfter = await sar.currentBalance(recipient);
       expect(balanceAfter - balanceBefore).to.be.eq(0);
@@ -1164,7 +1195,7 @@ describe('SmartAccountsRegistry', function () {
         );
     });
 
-    it('deliverAndHandle() when not repoted to bascule', async function () {
+    it('deliverAndHandle() when not reported to bascule', async function () {
       await snapshot.restore();
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
         txId,
