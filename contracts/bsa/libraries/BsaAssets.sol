@@ -12,6 +12,7 @@ import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {BytesArrays} from "./Arrays.sol";
+import {Assets} from "../../LBTC/libraries/Assets.sol";
 
 library BsaAssets {
     using SafeERC20 for IERC20;
@@ -93,8 +94,6 @@ library BsaAssets {
     uint256 internal constant SIG_SIZE = 64;
     uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 3 * ABI_SLOT_SIZE;
 
-    bytes32 public constant BSA_MODULE_ADDRESS =
-        bytes32(uint256(0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a));
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
 
     /// @dev Memory copy: full 32-byte words via mload/mstore, tail merged with a single
@@ -338,7 +337,7 @@ library BsaAssets {
             );
             $.mailbox.send(
                 $.ledgerChainId,
-                BSA_MODULE_ADDRESS,
+                Assets.ASSETS_MODULE_ADDRESS,
                 LEDGER_CALLER,
                 rejPayload
             );

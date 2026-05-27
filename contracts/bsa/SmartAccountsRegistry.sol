@@ -19,6 +19,7 @@ import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {Assets} from "../LBTC/libraries/Assets.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
@@ -243,7 +244,7 @@ contract SmartAccountsRegistry is
         if (_msgSender() != address($.mailbox)) {
             revert MailboxExpected();
         }
-        if (payload.msgSender != BsaAssets.BSA_MODULE_ADDRESS) {
+        if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
             revert WrongSender();
         }
         bytes4 selector;
@@ -821,7 +822,7 @@ contract SmartAccountsRegistry is
         );
         $.mailbox.send(
             $.ledgerChainId,
-            BsaAssets.BSA_MODULE_ADDRESS,
+            Assets.ASSETS_MODULE_ADDRESS,
             BsaAssets.LEDGER_CALLER,
             rawPayload
         );

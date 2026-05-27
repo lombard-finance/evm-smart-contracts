@@ -4,9 +4,9 @@ import { takeSnapshot } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
 import {
   Addressable,
+  ASSETS_MODULE_ADDRESS,
   BSA_LOCK_CONFIRMED_SELECTOR,
   BSA_LOCK_DISCARDED_MSG_SELECTOR,
-  BSA_MODULE_ADDRESS,
   BTC_STAKING_MODULE_ADDRESS,
   calculateStorageSlot,
   CHAIN_ID,
@@ -778,7 +778,7 @@ describe('SmartAccountsRegistry', function () {
         LEDGER_CHAIN_ID,
         1,
         encode(['address'], [sar.address]),
-        BSA_MODULE_ADDRESS,
+        ASSETS_MODULE_ADDRESS,
         LEDGER_CALLER,
         rBody
       );
@@ -786,7 +786,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(txDC)
         .to.emit(mailbox, 'MessageSent')
-        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
 
       expect(await sar.getUTXOStatus(txId, newVout)).to.be.equal(5); // Rejected
 
@@ -1120,7 +1120,7 @@ describe('SmartAccountsRegistry', function () {
         id: ethers.randomBytes(32),
         msgPath: messagePath,
         msgNonce: Number(randomBigInt(8)),
-        msgSender: BSA_MODULE_ADDRESS,
+        msgSender: ASSETS_MODULE_ADDRESS,
         msgRecipient: await sar.getAddress(),
         msgDestinationCaller: ethers.ZeroAddress,
         msgBody: pDC
@@ -1287,7 +1287,7 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CHAIN_ID,
           1,
           encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
+          ASSETS_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
@@ -1295,7 +1295,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(txDC)
           .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+          .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
       });
 
       it('deliverAndHandle() rejects repeated LockPending when confirmed', async function () {
@@ -1394,7 +1394,7 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CHAIN_ID,
           1,
           encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
+          ASSETS_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
@@ -1405,7 +1405,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(txDC)
           .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+          .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
 
@@ -1624,7 +1624,7 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CHAIN_ID,
           1,
           encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
+          ASSETS_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
@@ -1759,7 +1759,7 @@ describe('SmartAccountsRegistry', function () {
               LEDGER_CHAIN_ID,
               123456789,
               encode(['address'], [sar.address]),
-              BSA_MODULE_ADDRESS,
+              ASSETS_MODULE_ADDRESS,
               LEDGER_CALLER,
               body
             );
@@ -1777,7 +1777,7 @@ describe('SmartAccountsRegistry', function () {
             // prettier-ignore
             await expect(tx)
               .to.emit(mailbox, 'MessageSent')
-              .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+              .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
           }
           for (const utxo of utxos) {
             expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3n);
@@ -1845,7 +1845,7 @@ describe('SmartAccountsRegistry', function () {
               LEDGER_CHAIN_ID,
               123456789,
               encode(['address'], [sar.address]),
-              BSA_MODULE_ADDRESS,
+              ASSETS_MODULE_ADDRESS,
               LEDGER_CALLER,
               body
             );
@@ -1860,7 +1860,7 @@ describe('SmartAccountsRegistry', function () {
             // prettier-ignore
             await expect(tx)
               .to.emit(mailbox, 'MessageSent')
-              .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+              .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
           }
         });
       });
@@ -1920,7 +1920,7 @@ describe('SmartAccountsRegistry', function () {
             LEDGER_CHAIN_ID,
             123456789,
             encode(['address'], [sar.address]),
-            BSA_MODULE_ADDRESS,
+            ASSETS_MODULE_ADDRESS,
             LEDGER_CALLER,
             body
           );
@@ -1929,7 +1929,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(rebalancer).rebalance(recipient, 1);
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+            .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
@@ -2124,7 +2124,7 @@ describe('SmartAccountsRegistry', function () {
               LEDGER_CHAIN_ID,
               123456789,
               encode(['address'], [sar.address]),
-              BSA_MODULE_ADDRESS,
+              ASSETS_MODULE_ADDRESS,
               LEDGER_CALLER,
               body
             );
@@ -2139,7 +2139,7 @@ describe('SmartAccountsRegistry', function () {
             // prettier-ignore
             await expect(tx)
               .to.emit(mailbox, 'MessageSent')
-              .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+              .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
           }
         });
       });
@@ -2284,7 +2284,7 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CHAIN_ID,
           i + 1,
           encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
+          ASSETS_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
@@ -2301,7 +2301,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+          .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
@@ -2324,7 +2324,7 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CHAIN_ID,
           i + 1,
           encode(['address'], [sar.address]),
-          BSA_MODULE_ADDRESS,
+          ASSETS_MODULE_ADDRESS,
           LEDGER_CALLER,
           rBody
         );
@@ -2343,7 +2343,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
-          .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, rPayload);
+          .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
         const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
@@ -2393,7 +2393,7 @@ describe('SmartAccountsRegistry', function () {
             LEDGER_CHAIN_ID,
             123456789,
             encode(['address'], [sar.address]),
-            BSA_MODULE_ADDRESS,
+            ASSETS_MODULE_ADDRESS,
             LEDGER_CALLER,
             rBody
           );
@@ -2411,7 +2411,7 @@ describe('SmartAccountsRegistry', function () {
           // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+            .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
         const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
@@ -2453,7 +2453,7 @@ describe('SmartAccountsRegistry', function () {
             LEDGER_CHAIN_ID,
             123456789,
             encode(['address'], [sar.address]),
-            BSA_MODULE_ADDRESS,
+            ASSETS_MODULE_ADDRESS,
             LEDGER_CALLER,
             rBody
           );
@@ -2471,7 +2471,7 @@ describe('SmartAccountsRegistry', function () {
           // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
-            .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+            .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
         const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
@@ -2631,7 +2631,7 @@ describe('SmartAccountsRegistry', function () {
         LEDGER_CHAIN_ID,
         123456789,
         encode(['address'], [sar.address]),
-        BSA_MODULE_ADDRESS,
+        ASSETS_MODULE_ADDRESS,
         LEDGER_CALLER,
         rBody
       );
@@ -2643,7 +2643,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
-        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
     });
 
@@ -2660,7 +2660,7 @@ describe('SmartAccountsRegistry', function () {
         LEDGER_CHAIN_ID,
         123456789,
         encode(['address'], [sar.address]),
-        BSA_MODULE_ADDRESS,
+        ASSETS_MODULE_ADDRESS,
         LEDGER_CALLER,
         rBody
       );
@@ -2674,7 +2674,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
-        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
     });
 
@@ -2755,7 +2755,7 @@ describe('SmartAccountsRegistry', function () {
         LEDGER_CHAIN_ID,
         123456789,
         encode(['address'], [sar.address]),
-        BSA_MODULE_ADDRESS,
+        ASSETS_MODULE_ADDRESS,
         LEDGER_CALLER,
         rBody
       );
@@ -2770,7 +2770,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
-        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
       await expect(tx).to.changeEtherBalance(treasury, fee);
     });
@@ -2789,7 +2789,7 @@ describe('SmartAccountsRegistry', function () {
         LEDGER_CHAIN_ID,
         123456789,
         encode(['address'], [sar.address]),
-        BSA_MODULE_ADDRESS,
+        ASSETS_MODULE_ADDRESS,
         LEDGER_CALLER,
         rBody
       );
@@ -2806,7 +2806,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
-        .withArgs(LEDGER_CHAIN_ID, sar.address, BSA_MODULE_ADDRESS, (m: string) => regex.test(m));
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
       await expect(tx).to.changeEtherBalance(treasury, fee);
     });
@@ -2915,7 +2915,7 @@ describe('SmartAccountsRegistry', function () {
             LEDGER_CHAIN_ID,
             CHAIN_ID,
             nonce++,
-            BSA_MODULE_ADDRESS,
+            ASSETS_MODULE_ADDRESS,
             sarBytes,
             sarBytes,
             bodyDC
@@ -2980,7 +2980,7 @@ describe('SmartAccountsRegistry', function () {
       LEDGER_CHAIN_ID,
       CHAIN_ID,
       nonce++,
-      BSA_MODULE_ADDRESS,
+      ASSETS_MODULE_ADDRESS,
       sarBytes,
       encode(['address'], [ethers.ZeroAddress]),
       bodyDC
@@ -3066,7 +3066,7 @@ async function deliverUtxoData(
     LEDGER_CHAIN_ID,
     CHAIN_ID,
     nonce++,
-    BSA_MODULE_ADDRESS,
+    ASSETS_MODULE_ADDRESS,
     sarBytes,
     encode(['address'], [ethers.ZeroAddress]),
     bodyDC
