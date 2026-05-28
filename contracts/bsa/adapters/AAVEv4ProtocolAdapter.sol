@@ -48,6 +48,7 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
         assetId = uint256(reserve.assetId);
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {

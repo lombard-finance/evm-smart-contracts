@@ -1,0 +1,4 @@
+[submodule "dependencies/nitro-validator"]
+	path = dependencies/nitro-validator
+	url = https://github.com/base/nitro-validator.git
+	branch = main

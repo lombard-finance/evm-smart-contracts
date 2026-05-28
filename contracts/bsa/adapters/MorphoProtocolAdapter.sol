@@ -39,6 +39,7 @@ contract MorphoProtocolAdapter is IDeFiProtocolAdapter {
         market = marketParams_;
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {

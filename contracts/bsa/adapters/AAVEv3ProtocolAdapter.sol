@@ -41,6 +41,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
         token = ISmartAccountRegistry(smartAccountsRegistry_).token();
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {
