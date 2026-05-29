@@ -23,6 +23,7 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
     string public name;
     address public immutable token;
     EnumerableSet.AddressSet defiAccounts;
+    mapping(address => address) parentDefiAccounts;
     mapping(address => AuthorizationConfig) configs;
     mapping(address => AuthorizedReport) reports;
     mapping(address => EnumerableSet.AddressSet) accountPerimeter;
@@ -37,9 +38,12 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
 
+    // ToDo: decide what to do with these values
+    uint256 public constant MAX_AGE = 60 minutes;
+    bytes32 public constant PCR0 = keccak256("some PCR0 value");
+
     constructor(
         ISmartAccountRegistry smartAccountsRegistry_,
-        uint256 slippageBps_,
         string memory name_,
         CertManager certManager_
     ) NitroValidator(certManager_) {
@@ -78,10 +82,10 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
     /// @dev This function is not implemented for this type of adapter.
     ///      It is job of defiAddress owner to do manually something with BTC.b minted
     function deposit(
-        address owner_,
-        uint256 amount,
+        address,
+        uint256,
         bytes calldata /* payload */
-    ) external override returns (bytes memory) {
+    ) external pure override returns (bytes memory) {
         revert NotImplemented();
     }
 
@@ -131,10 +135,11 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
             revert InvalidProof();
         }
 
-        for (uint256 i; i < defiAccounts.length(); i++) {
-            accountPerimeter[defiAccounts.at(i)].remove(subAccount);
-        }
+        address oldParent = parentDefiAccounts[subAccount];
+        accountPerimeter[oldParent].remove(subAccount);
         accountPerimeter[defiAddress].add(subAccount);
+        parentDefiAccounts[subAccount] = defiAddress;
+        emit SubAccountAdded(subAccount, defiAddress, oldParent);
     }
 
     /// @inheritdoc ITeeControlledAdapter
@@ -195,7 +200,7 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
         bytes32 data,
         address authority,
         bytes calldata sig
-    ) internal view returns (bool) {
+    ) internal pure returns (bool) {
         (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
             data,
             sig
@@ -211,7 +216,7 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
         return true;
     }
 
-    function registerSigner(bytes calldata attestationTbs, bytes calldata signature) external onlyOwner {
+    function registerSigner(bytes calldata attestationTbs, bytes calldata signature) external {
         Ptrs memory ptrs = validateAttestation(attestationTbs, signature);
         bytes32 pcr0 = attestationTbs.keccak(ptrs.pcrs[0]);
         require(pcr0 == PCR0, "invalid pcr0 in attestation");
@@ -219,11 +224,10 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter, ITeeControlledAdapter, Ni
 
         // bytes memory publicKey = attestationTbs.slice(ptrs.publicKey);
         
-        bytes memory userData = ptrs.userData.slice();
+        bytes memory userData = attestationTbs.slice(ptrs.userData);
         (address reporter, address defiAddress) = abi.decode(userData, (address, address));
         defiAccounts.add(defiAddress);
         configs[defiAddress] = AuthorizationConfig(reporter, BALANCE_VALIDITY_TIMEFRAME);
-        // ToDo: emit event
-
+        emit PerimeterConfigUpdated(defiAddress, configs[defiAddress].reporter, configs[defiAddress].reportValidityTimeframe);
     }
 }

@@ -18,6 +18,18 @@ interface ITeeControlledAdapter {
         uint256 timetsamp
     );
 
+    event SubAccountAdded(
+        address indexed subAccount,
+        address indexed newParent,
+        address indexed oldParent
+    );
+
+    event PerimeterConfigUpdated(
+        address indexed defiAddress,
+        address indexed reporter,
+        uint256 reportValidityTimeframe
+    );
+
     /// @dev Returns address whitelisted to update balance for certain defiAddress.
     /// @return The whitelisted address.
     function authorizedReporter(
