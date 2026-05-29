@@ -386,4 +386,10 @@ interface ISmartAccountRegistry {
      * @param newTreasury New treasury.
      */
     function changeTreasury(address newTreasury) external;
+
+    /**
+     * Sar config getter.
+     * @dev The address of SAR config.
+     */
+    function sarConfig() external view returns (ISarConfig);
 }

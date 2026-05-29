@@ -192,7 +192,10 @@ contract SmartAccountsRegistry is
         _changeSarConfig(newVal);
     }
 
-    function sarConfig() external view returns (ISarConfig) {
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function sarConfig() external view override returns (ISarConfig) {
         return _getSmartAccountsRegistryStorage().config;
     }
 

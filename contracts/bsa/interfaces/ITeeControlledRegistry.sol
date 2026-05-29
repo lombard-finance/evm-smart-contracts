@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-interface ITeeControlledAdapter {
+interface ITeeControlledRegistry {
     struct AuthorizationConfig {
         address reporter;
         uint256 reportValidityTimeframe;
@@ -10,6 +10,7 @@ interface ITeeControlledAdapter {
     struct AuthorizedReport {
         uint256 reportedBalance;
         uint256 reportedTimestamp;
+        uint256 expectedUpdateTimestamp;
     }
 
     event BalanceUpdated(
@@ -18,43 +19,46 @@ interface ITeeControlledAdapter {
         uint256 timetsamp
     );
 
-    event SubAccountAdded(
-        address indexed subAccount,
-        address indexed newParent,
-        address indexed oldParent
-    );
-
-    event PerimeterConfigUpdated(
+    event ReporterConfigUpdated(
         address indexed defiAddress,
         address indexed reporter,
         uint256 reportValidityTimeframe
     );
 
+    event BalanceUpdateRequested(
+        address indexed defiAddress,
+        uint256 timestamp
+    );
+
+    event ValidatorUpdated(address indexed newValue, address indexed oldValue);
+
     /// @dev Returns address whitelisted to update balance for certain defiAddress.
+    /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The whitelisted address.
     function authorizedReporter(
         address defiAddress
     ) external view returns (address);
 
     /// @dev Returns balance report validity timeframe for certain defiAddress.
+    /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The validity timeframe.
     function reportValidityTimeframe(
-        address depositor
+        address defiAddress
     ) external view returns (uint256);
 
-    /// @dev Add new sub-account to the defiAccount perimeter.
-    ///      If sub-accout is in the perimeter of other account, it will be removed from the old
-    ///      perimeter automatically.
+    /// @dev Returns balance report validity timeframe for certain defiAddress.
     /// @param defiAddress The DeFi account that is perimeter owner
-    /// @param subAccount the sub-account to be added to the perimeter
-    /// @param timestamp the timestamp used to generate the proof
-    /// @param proof The proof that caller has ownership over the sub-account
-    function addAccountToPerimeter(
-        address defiAddress,
-        address subAccount,
-        uint256 timestamp,
-        bytes calldata proof
-    ) external;
+    /// @return The validity timeframe.
+    function reporterConfig(
+        address defiAddress
+    ) external view returns (AuthorizationConfig memory);
+
+    /// @dev Returns current balance data for some DeFi account
+    /// @param defiAddress The DeFi account that is perimeter owner
+    /// @return The balance data.
+    function balanceStatus(
+        address defiAddress
+    ) external view returns (AuthorizedReport memory);
 
     /// @dev Publishes new balance of certain DeFi account. Callable only by whitelisted reporter.
     /// @param defiAddress The DeFi account that is perimeter owner
@@ -68,13 +72,15 @@ interface ITeeControlledAdapter {
         bytes calldata proof
     ) external;
 
-    /// @dev Returns a slice of sub-accounts list for some DeFi account.
+    /// @dev Register request for balance update.
     /// @param defiAddress The DeFi account that is perimeter owner
-    /// @param start The index of the first sub-account to include into the slice
-    /// @param end The index of the sub-account following the last one included into the slice
-    function subAccounts(
-        address defiAddress,
-        uint256 start,
-        uint256 end
-    ) external view returns (address[] memory);
+    function requestBalanceUpdate(address defiAddress) external;
+
+    /// @dev Returns current validator contract.
+    /// @return The balance data.
+    function validator() external view returns (address);
+
+    /// @dev Admin funvtion to set new Attestation Validator, cannot be zero
+    /// @param validator The address of validator
+    function setValidator(address validator) external;
 }
