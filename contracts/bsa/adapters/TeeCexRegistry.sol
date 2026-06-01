@@ -33,6 +33,7 @@ contract TeeCexRegistry is
     error InvalidProof();
     error InvalidPCR0();
     error DataTooOld();
+    error NothingToDo();
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
@@ -124,6 +125,10 @@ contract TeeCexRegistry is
         ) {
             revert DataTooOld();
         }
+        address oldParent = $.parentDefiAccounts[subAccount];
+        if (oldParent == defiAddress) {
+            revert NothingToDo();
+        }
         bytes32 data = keccak256(
             abi.encode(block.chainid, address(this), timestamp, defiAddress)
         );
@@ -131,7 +136,6 @@ contract TeeCexRegistry is
             revert InvalidProof();
         }
 
-        address oldParent = $.parentDefiAccounts[subAccount];
         $.accountPerimeter[oldParent].remove(subAccount);
         $.accountPerimeter[defiAddress].add(subAccount);
         $.parentDefiAccounts[subAccount] = defiAddress;
