@@ -5,6 +5,7 @@ interface ITeeControlledRegistry {
     struct AuthorizationConfig {
         address reporter;
         uint256 reportValidityTimeframe;
+        address operator;
     }
 
     struct AuthorizedReport {
@@ -23,6 +24,12 @@ interface ITeeControlledRegistry {
         address indexed defiAddress,
         address indexed reporter,
         uint256 reportValidityTimeframe
+    );
+
+    event OperatorChanged(
+        address indexed defiAddress,
+        address newOperator,
+        address oldOperator
     );
 
     event BalanceUpdateRequested(
@@ -71,6 +78,10 @@ interface ITeeControlledRegistry {
         uint256 timestamp,
         bytes calldata proof
     ) external;
+
+    /// @dev Sets operator address to be used to add sub-accounts to perimeter
+    /// @param operator The operator address
+    function setOperator(address operator) external;
 
     /// @dev Register request for balance update.
     /// @param defiAddress The DeFi account that is perimeter owner

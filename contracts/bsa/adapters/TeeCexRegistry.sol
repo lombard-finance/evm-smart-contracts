@@ -105,6 +105,18 @@ contract TeeCexRegistry is
         return _getTeeCexRegistryStorage().configs[defiAddress];
     }
 
+    /// @inheritdoc ITeeControlledRegistry
+    function setOperator(address operator_) external {
+        address defiAddress = msg.sender;
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        if (!$.defiAccounts.contains(defiAddress)) {
+            revert UnknownDeFiAddress();
+        }
+        AuthorizationConfig storage config = $.configs[defiAddress];
+        emit OperatorChanged(defiAddress, operator_, config.operator);
+        config.operator = operator_;
+    }
+
     /// @inheritdoc ICexRegistry
     function addAccountToPerimeter(
         address defiAddress,
@@ -116,7 +128,10 @@ contract TeeCexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        if (msg.sender != $.configs[defiAddress].reporter) {
+        if (
+            msg.sender != $.configs[defiAddress].operator &&
+            msg.sender != defiAddress
+        ) {
             revert Unauthorized();
         }
         if (
@@ -210,7 +225,8 @@ contract TeeCexRegistry is
 
     function registerReporter(
         bytes calldata attestationTbs,
-        bytes calldata signature
+        bytes calldata signature,
+        bytes calldata proof
     ) external {
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         bytes memory userData = _validateAttestationAndGetUserData(
@@ -218,12 +234,10 @@ contract TeeCexRegistry is
             attestationTbs,
             signature
         );
-        (
-            address reporter,
-            address defiAddress,
-            uint256 timestamp,
-            bytes memory proof
-        ) = abi.decode(userData, (address, address, uint256, bytes));
+        (address reporter, address defiAddress, uint256 timestamp) = abi.decode(
+            userData,
+            (address, address, uint256)
+        );
         if (
             (block.timestamp < timestamp) ||
             ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
@@ -231,7 +245,7 @@ contract TeeCexRegistry is
             revert DataTooOld();
         }
         bytes32 data = keccak256(
-            abi.encode(block.chainid, address(this), timestamp)
+            abi.encode(block.chainid, address(this), timestamp, reporter)
         );
         if (!_checkProof(data, defiAddress, proof)) {
             revert Unauthorized();
@@ -239,7 +253,8 @@ contract TeeCexRegistry is
         $.defiAccounts.add(defiAddress);
         $.configs[defiAddress] = AuthorizationConfig(
             reporter,
-            BALANCE_VALIDITY_TIMEFRAME
+            BALANCE_VALIDITY_TIMEFRAME,
+            address(0)
         );
         emit ReporterConfigUpdated(
             defiAddress,
