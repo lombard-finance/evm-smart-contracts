@@ -88,4 +88,14 @@ interface ISarConfig {
     function getCooperativeUnlockFee(
         uint256 utxoCount_
     ) external view returns (uint256);
+
+    /**
+     * Set new miner fee applicable from the timestam.
+     * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
+     *
+     * @param timestamp The timestamp of the memont when fee becomes applicable.
+     * @param fee The fee amount.
+     * @param nonce The nonce should be exactly the nonce of the latest fee + 1
+     */
+    function addNewFee(uint64 timestamp, uint32 fee, uint16 nonce) external;
 }
