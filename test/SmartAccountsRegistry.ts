@@ -161,9 +161,8 @@ describe('SmartAccountsRegistry', function () {
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
     sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
       'SarConfig',
-      [owner.address, 0n, consortium.address, operator.address],
-      true,
-      { BsaAssets: bsaAssetLibAddress }
+      [owner.address, 0n, operator.address],
+      true
     );
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
@@ -392,9 +391,8 @@ describe('SmartAccountsRegistry', function () {
         const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
         const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
           'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
+          [owner.address, 0n, operator.address],
+          true
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
@@ -408,9 +406,8 @@ describe('SmartAccountsRegistry', function () {
         const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
         const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
           'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
+          [owner.address, 0n, operator.address],
+          true
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
@@ -539,9 +536,8 @@ describe('SmartAccountsRegistry', function () {
 
         const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
           'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
+          [owner.address, 0n, operator.address],
+          true
         );
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
       });
@@ -561,9 +557,8 @@ describe('SmartAccountsRegistry', function () {
 
         const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
           'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
+          [owner.address, 0n, operator.address],
+          true
         );
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
       });
