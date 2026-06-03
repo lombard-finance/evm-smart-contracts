@@ -37,7 +37,6 @@ contract TeeCexRegistry is
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
-    uint256 public constant BALANCE_UPDATE_REQUEST_TIMEFRAME = 24 * 60 minutes;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
 
