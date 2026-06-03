@@ -7,7 +7,6 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 import {INotaryConsortium} from "../consortium/INotaryConsortium.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
-import "./libraries/BsaAssets.sol";
 
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SarConfig is
@@ -65,7 +64,6 @@ contract SarConfig is
     function initialize(
         address initialOwner_,
         uint48 initialOwnerDelay_,
-        address consortium_,
         address approver_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
@@ -73,17 +71,7 @@ contract SarConfig is
             initialOwner_
         );
         __ReentrancyGuard_init();
-        __SarConfig_init(consortium_, approver_);
-    }
-
-    function changeConsortium(
-        address newVal
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _changeConsortium(newVal);
-    }
-
-    function consortium() external view returns (INotaryConsortium) {
-        return _getSarConfigStorage().consortium;
+        __SarConfig_init(approver_);
     }
 
     /// @notice Change Approver to claim on an arbitrary address
@@ -138,11 +126,16 @@ contract SarConfig is
         return _getFee(_getSarConfigStorage(), uint64(block.timestamp));
     }
 
+    /**
+     * @inheritdoc ISarConfig
+     */
     function addNewFee(
-        bytes calldata rawPayload,
-        bytes calldata proof
-    ) external {
-        return _addNewFee(rawPayload, proof);
+        uint64 timestamp,
+        uint32 fee,
+        uint16 nonce
+    ) external override onlyRole(FEE_MANAGER_ROLE) {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        _addNewFee($, timestamp, fee, nonce);
     }
 
     function getArbiterVersion(
@@ -183,22 +176,8 @@ contract SarConfig is
             utxoCount_;
     }
 
-    function __SarConfig_init(
-        address consortium_,
-        address approver_
-    ) internal onlyInitializing {
-        _changeConsortium(consortium_);
+    function __SarConfig_init(address approver_) internal onlyInitializing {
         _changeApprover(approver_);
-    }
-
-    /// @dev not zero
-    function _changeConsortium(address newVal) internal {
-        if (newVal == address(0)) {
-            revert SarConfig_ZeroAddress();
-        }
-        SarConfigStorage storage $ = _getSarConfigStorage();
-        emit SarConfig_ConsortiumChanged(address($.consortium), newVal);
-        $.consortium = INotaryConsortium(newVal);
     }
 
     function _changeApprover(address newVal) internal {
@@ -255,19 +234,6 @@ contract SarConfig is
         }
         $.feeList.push(Fee(timestamp, fee, nonce));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);
-    }
-
-    function _addNewFee(
-        bytes calldata rawPayload,
-        bytes calldata proof
-    ) internal {
-        BsaAssets.FeeUpdatedMsg memory data = BsaAssets.decodeMinerFeeUpdateMsg(
-            rawPayload
-        );
-        SarConfigStorage storage $ = _getSarConfigStorage();
-        bytes32 payloadHash = sha256(rawPayload);
-        $.consortium.checkProof(payloadHash, proof);
-        _addNewFee($, data.timestamp, data.fee, data.nonce);
     }
 
     function _setArbiterVersion(
