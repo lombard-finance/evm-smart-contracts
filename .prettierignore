@@ -2,4 +2,3 @@ artifacts/**
 cache/**
 node_modules/**
 edr-cache/rpc_cache/**
-dependencies/*

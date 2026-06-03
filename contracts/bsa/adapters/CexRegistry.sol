@@ -4,14 +4,13 @@ pragma solidity ^0.8.24;
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
-import {AttestationValidator} from "../AttestationValidator.sol";
-import {ITeeControlledRegistry} from "../interfaces/ITeeControlledRegistry.sol";
+import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ICexRegistry} from "../interfaces/ICexRegistry.sol";
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {ISarConfig} from "../interfaces/ISarConfig.sol";
 
-contract TeeCexRegistry is
-    ITeeControlledRegistry,
+contract CexRegistry is
+    IOffchainControlledRegistry,
     ICexRegistry,
     AccessControlDefaultAdminRulesUpgradeable
 {
@@ -23,8 +22,6 @@ contract TeeCexRegistry is
         mapping(address => AuthorizationConfig) configs;
         mapping(address => AuthorizedReport) reports;
         mapping(address => EnumerableSet.AddressSet) accountPerimeter;
-        ISarConfig sarConfig;
-        AttestationValidator validator;
     }
 
     error ZeroAddress();
@@ -39,6 +36,10 @@ contract TeeCexRegistry is
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
+    bytes32 public constant REPORTER_SETTER_ROLE =
+        keccak256("REPORTER_SETTER_ROLE");
+    bytes32 public constant REPORTER_ADMIN_ROLE =
+        keccak256("REPORTER_ADMIN_ROLE");
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.TeeCexRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant TEE_CEX_REGISTRY_STORAGE_LOCATION =
@@ -53,22 +54,22 @@ contract TeeCexRegistry is
     /// INITIALIZERS ///
     function initialize(
         address defaultAdmin_,
-        address operator_,
-        ISmartAccountRegistry smartAccountsRegistry_,
-        AttestationValidator validator_
+        uint48 initialOwnerDelay_,
+        address lombardOperator_,
+        address reporterSetter_,
+        address reporterAdmin_
     ) external initializer {
-        if (address(smartAccountsRegistry_) == address(0)) {
-            revert ZeroAddress();
-        }
         __AccessControl_init();
-        __AccessControlDefaultAdminRules_init(3 days, defaultAdmin_);
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
-        $.sarConfig = smartAccountsRegistry_.sarConfig();
-        $.validator = validator_;
-        _grantRole(OPERATOR_ROLE, operator_);
+        __AccessControlDefaultAdminRules_init(
+            initialOwnerDelay_,
+            defaultAdmin_
+        );
+        _grantRole(OPERATOR_ROLE, lombardOperator_);
+        _grantRole(REPORTER_SETTER_ROLE, reporterSetter_);
+        _grantRole(REPORTER_ADMIN_ROLE, reporterAdmin_);
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function authorizedReporter(
         address defiAddress
     ) external view returns (address) {
@@ -79,7 +80,7 @@ contract TeeCexRegistry is
         return $.configs[defiAddress].reporter;
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function reportValidityTimeframe(
         address defiAddress
     ) external view returns (uint256) {
@@ -90,21 +91,21 @@ contract TeeCexRegistry is
         return $.configs[defiAddress].reportValidityTimeframe;
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function balanceStatus(
         address defiAddress
     ) external view returns (AuthorizedReport memory) {
         return _getTeeCexRegistryStorage().reports[defiAddress];
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function reporterConfig(
         address defiAddress
     ) external view returns (AuthorizationConfig memory) {
         return _getTeeCexRegistryStorage().configs[defiAddress];
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function setOperator(address operator_) external {
         address defiAddress = msg.sender;
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
@@ -156,7 +157,7 @@ contract TeeCexRegistry is
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function updateBalance(
         address defiAddress,
         uint256 balance,
@@ -192,7 +193,7 @@ contract TeeCexRegistry is
         return $.accountPerimeter[defiAddress].values(start, end);
     }
 
-    /// @inheritdoc ITeeControlledRegistry
+    /// @inheritdoc IOffchainControlledRegistry
     function requestBalanceUpdate(
         address defiAddress
     ) external onlyRole(OPERATOR_ROLE) {
@@ -205,44 +206,20 @@ contract TeeCexRegistry is
         emit BalanceUpdateRequested(defiAddress, ts);
     }
 
-    /// @inheritdoc ITeeControlledRegistry
-    function validator() external view returns (address) {
-        return address(_getTeeCexRegistryStorage().validator);
-    }
-
-    /// @inheritdoc ITeeControlledRegistry
-    function setValidator(
-        address validator_
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (validator_ == address(0)) {
-            revert ZeroAddress();
-        }
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
-        emit ValidatorUpdated(validator_, address($.validator));
-        $.validator = AttestationValidator(validator_);
-    }
-
+    /// @inheritdoc IOffchainControlledRegistry
     function registerReporter(
-        bytes calldata attestationTbs,
-        bytes calldata signature,
+        address defiAddress,
+        address reporter,
+        uint256 timestamp,
         bytes calldata proof
-    ) external {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
-        bytes memory userData = _validateAttestationAndGetUserData(
-            $,
-            attestationTbs,
-            signature
-        );
-        (address reporter, address defiAddress, uint256 timestamp) = abi.decode(
-            userData,
-            (address, address, uint256)
-        );
+    ) external onlyRole(REPORTER_SETTER_ROLE) {
         if (
             (block.timestamp < timestamp) ||
             ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
         ) {
             revert DataTooOld();
         }
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         bytes32 data = keccak256(
             abi.encode(block.chainid, address(this), timestamp, reporter)
         );
@@ -262,27 +239,20 @@ contract TeeCexRegistry is
         );
     }
 
-    function registerBalanceUpdate(
-        bytes calldata attestationTbs,
-        bytes calldata signature
-    ) external {
+    /// @inheritdoc IOffchainControlledRegistry
+    function unregisterReporter(
+        address defiAddress
+    ) external onlyRole(REPORTER_ADMIN_ROLE) {
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
-        bytes memory userData = _validateAttestationAndGetUserData(
-            $,
-            attestationTbs,
-            signature
-        );
-        (address defiAddress, uint256 balance, uint256 timestamp) = abi.decode(
-            userData,
-            (address, uint256, uint256)
-        );
-        if (
-            (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
-        ) {
-            revert DataTooOld();
+        if (!$.defiAccounts.contains(defiAddress)) {
+            revert UnknownDeFiAddress();
         }
-        _updateBalance($, defiAddress, balance, timestamp);
+        $.configs[defiAddress].reporter = address(0);
+        emit ReporterConfigUpdated(
+            defiAddress,
+            $.configs[defiAddress].reporter,
+            $.configs[defiAddress].reportValidityTimeframe
+        );
     }
 
     /**
@@ -336,24 +306,6 @@ contract TeeCexRegistry is
         report.reportedTimestamp = timestamp;
         report.expectedUpdateTimestamp = 0;
         emit BalanceUpdated(defiAddress, balance, timestamp);
-    }
-
-    function _validateAttestationAndGetUserData(
-        TeeCexRegistryStorage storage $,
-        bytes calldata attestationTbs,
-        bytes calldata signature
-    ) internal returns (bytes memory) {
-        (bytes memory pcr0, bytes memory userData) = $
-            .validator
-            .validateAttestationAndGetUserData(attestationTbs, signature);
-        ISarConfig.ArbiterVersion memory av = $.sarConfig.getArbiterVersion(
-            pcr0
-        );
-        if (av.expiration <= block.timestamp) {
-            revert InvalidPCR0();
-        }
-
-        return userData;
     }
 
     function _getTeeCexRegistryStorage()

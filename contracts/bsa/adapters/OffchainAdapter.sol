@@ -2,14 +2,14 @@
 pragma solidity ^0.8.24;
 
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
-import {ITeeControlledRegistry} from "../interfaces/ITeeControlledRegistry.sol";
+import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 
-contract TeeControlledAdapter is IDeFiProtocolAdapter {
+contract OffchainAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;
-    ITeeControlledRegistry registry;
+    IOffchainControlledRegistry registry;
 
     error NotImplemented();
     error ZeroAddress();
@@ -18,7 +18,7 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter {
     constructor(
         ISmartAccountRegistry smartAccountsRegistry_,
         string memory name_,
-        ITeeControlledRegistry registry_
+        IOffchainControlledRegistry registry_
     ) {
         if (address(smartAccountsRegistry_) == address(0)) {
             revert ZeroAddress();
@@ -35,12 +35,12 @@ contract TeeControlledAdapter is IDeFiProtocolAdapter {
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        ITeeControlledRegistry.AuthorizationConfig memory config = registry
+        IOffchainControlledRegistry.AuthorizationConfig memory config = registry
             .reporterConfig(depositor);
         if (config.reporter == address(0)) {
             return 0;
         }
-        ITeeControlledRegistry.AuthorizedReport memory report = registry
+        IOffchainControlledRegistry.AuthorizedReport memory report = registry
             .balanceStatus(depositor);
         if (block.timestamp < report.reportedTimestamp) {
             revert InvalidBalanceData();

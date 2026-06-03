@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-interface ITeeControlledRegistry {
+interface IOffchainControlledRegistry {
     struct AuthorizationConfig {
         address reporter;
         uint256 reportValidityTimeframe;
@@ -87,11 +87,21 @@ interface ITeeControlledRegistry {
     /// @param defiAddress The DeFi account that is perimeter owner
     function requestBalanceUpdate(address defiAddress) external;
 
-    /// @dev Returns current validator contract.
-    /// @return The balance data.
-    function validator() external view returns (address);
+    /// @dev Register reporter for balance update.
+    ///      Can be used only by caller with REPORTER_SETTER_ROLE.
+    /// @param defiAddress The DeFi account that is perimeter owner
+    /// @param reporter The reporter address
+    /// @param timestamp The timestamp used to generate the proof
+    /// @param proof The proof of ownership over DeFi account
+    function registerReporter(
+        address defiAddress,
+        address reporter,
+        uint256 timestamp,
+        bytes calldata proof
+    ) external;
 
-    /// @dev Admin funvtion to set new Attestation Validator, cannot be zero
-    /// @param validator The address of validator
-    function setValidator(address validator) external;
+    /// @dev Clear reporter for balance update.
+    ///      Can be used only by caller with REPORTER_ADMIN_ROLE.
+    /// @param defiAddress The DeFi account that is perimeter owner
+    function unregisterReporter(address defiAddress) external;
 }

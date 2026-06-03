@@ -28,4 +28,5 @@ export * from './bridge-token-adapter';
 export * from './erc4626-mock';
 export * from './defi-vault-token-wrapper';
 export * from './smart-accounts-registry';
+export * from './bsa-deposit-adapters';
 export * from './library';
