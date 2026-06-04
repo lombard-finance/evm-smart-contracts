@@ -14,7 +14,6 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
     error NotImplemented();
     error ZeroAddress();
     error InvalidBalanceData();
-    error BalanceNotAvailable();
 
     constructor(
         ISmartAccountRegistry smartAccountsRegistry_,
@@ -54,8 +53,7 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
                 report.expectedUpdateTimestamp > block.timestamp ||
                 report.expectedUpdateTimestamp == 0
             ) {
-                // return type(uint256).max;
-                revert BalanceNotAvailable();
+                return type(uint256).max;
             }
             return 0;
         }

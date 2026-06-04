@@ -42,6 +42,7 @@ contract SmartAccountsRegistry is
     error DefiProtocolNotFound();
     error UnexpectedDefiProtocolToken();
     error EmptyArray();
+    error WrongDeFiBalance();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event SarConfigChanged(address indexed prevVal, address indexed newVal);
@@ -283,7 +284,7 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
         uint256 expectedBalance_ = accountInfo_.expectedBalance;
-        uint256 currentBalance_ = _currentBalance(account_);
+        uint256 currentBalance_ = _currentBalance(account_, true);
 
         if (expectedBalance_ <= currentBalance_) {
             revert NoImbalance();
@@ -396,7 +397,7 @@ contract SmartAccountsRegistry is
     function currentBalance(
         address account_
     ) external view override returns (uint256) {
-        return _currentBalance(account_);
+        return _currentBalance(account_, true);
     }
 
     /**
@@ -408,7 +409,7 @@ contract SmartAccountsRegistry is
         return
             _getSmartAccountsRegistryStorage()
                 .accountInfo[account_]
-                .expectedBalance > _currentBalance(account_);
+                .expectedBalance > _currentBalance(account_, true);
     }
 
     /**
@@ -423,24 +424,17 @@ contract SmartAccountsRegistry is
                 .accountInfo[accounts[i]]
                 .expectedBalance;
 
-            try this.currentBalance(accounts[i]) returns (
-                uint256 actualBalance
+            uint256 actualBalance = _currentBalance(accounts[i], false);
+            if (actualBalance == type(uint256).max) {
+                result[i] = type(int256).max;
+            } else if (expectedBalance > actualBalance) {
+                result[i] = int256(expectedBalance - actualBalance);
+            } else if (
+                actualBalance - expectedBalance > type(uint256).max / 2
             ) {
-                if (actualBalance == type(uint256).max) {
-                    result[i] = type(int256).max;
-                } else if (expectedBalance > actualBalance) {
-                    result[i] = int256(expectedBalance - actualBalance);
-                } else if (
-                    actualBalance - expectedBalance > type(uint256).max / 2
-                ) {
-                    result[i] = type(int256).max;
-                } else {
-                    result[i] = int256(actualBalance - expectedBalance) * -1;
-                }
-            } catch Error(string memory reason) {
                 result[i] = type(int256).max;
-            } catch (bytes memory lowLevelData) {
-                result[i] = type(int256).max;
+            } else {
+                result[i] = int256(actualBalance - expectedBalance) * -1;
             }
         }
         return result;
@@ -611,7 +605,8 @@ contract SmartAccountsRegistry is
      * @return balance_ the current balance of the account
      */
     function _currentBalance(
-        address account_
+        address account_,
+        bool revertOnError
     ) internal view returns (uint256 balance_) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -624,8 +619,16 @@ contract SmartAccountsRegistry is
         // and collateral deposited in supported defi protocols
         uint256 len = $.defiProtocols.length();
         for (uint256 i; i < len; ) {
-            controlledAmount_ += IDeFiProtocolAdapter($.defiProtocols.at(i))
-                .deposited(account_);
+            uint256 bal = IDeFiProtocolAdapter($.defiProtocols.at(i)).deposited(
+                account_
+            );
+            if (bal == type(uint256).max) {
+                if (revertOnError) {
+                    revert WrongDeFiBalance();
+                }
+                return type(uint256).max;
+            }
+            controlledAmount_ += bal;
             unchecked {
                 ++i;
             }
