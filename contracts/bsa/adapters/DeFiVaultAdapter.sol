@@ -21,7 +21,6 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;
 
-    error UnexpectedToken();
     error SlippageTooHigh();
     error ZeroAddressDeFiVault();
     error ZeroAddressSmartAccountsRegistry();

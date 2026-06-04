@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 interface IDeFiProtocolAdapter {
+    error UnexpectedToken();
+
     /// @return Human-readable label for this adapter (e.g. deployment / network context).
     function name() external view returns (string memory);
 

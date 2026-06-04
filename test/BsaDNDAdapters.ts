@@ -69,13 +69,14 @@ const wbtcSpokes = [
 
 describe('BsaDefiAdapters', () => {
   if (process.env.HARDHAT_FORK !== '1') {
-    console.warn("Forking is required to run the integration tests");
+    console.warn('Forking is required to run the integration tests');
     return;
   }
 
   let deployer: Signer;
   let wbtc: MintableERC20 & Addressable;
   let wbtcHolder: HardhatEthersSigner;
+  let sar: SmartAccountsRegistry & Addressable;
 
   before(async function () {
     expect(await ethers.provider.getBlockNumber()).to.eq(24977300);
@@ -86,40 +87,39 @@ describe('BsaDefiAdapters', () => {
     const balance = await wbtc.balanceOf(wbtcHolder.address);
     console.log('WBTC holder balance:', balance);
     expect(balance).to.be.gt(1000n);
+
+    const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
+    const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
+      'SmartAccountsRegistry',
+      [
+        deployer.address,
+        0n,
+        ethers.Wallet.createRandom().address,
+        wrappedBtcAddress,
+        LEDGER_CHAIN_ID,
+        ethers.Wallet.createRandom().address,
+        ethers.Wallet.createRandom().address
+      ],
+      true,
+      { BsaAssets: bsaAssetLibAddress }
+    );
+    sar.address = await sar.getAddress();
   });
 
   describe('Aave 3', () => {
     let aave3dataProvider: IPoolDataProvider & Addressable;
     let aave3Adapter: AAVEv3ProtocolAdapter & Addressable;
-    let sar: SmartAccountsRegistry & Addressable;
 
     before(async function () {
       aave3dataProvider = (await ethers.getContractAt('IPoolDataProvider', aaveV3Address)) as IPoolDataProvider &
         Addressable;
-
-      const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-      const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-      sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
-        'SmartAccountsRegistry',
-        [
-          deployer.address,
-          0n,
-          ethers.Wallet.createRandom().address,
-          wrappedBtcAddress,
-          LEDGER_CHAIN_ID,
-          ethers.Wallet.createRandom().address,
-          ethers.Wallet.createRandom().address
-        ],
-        true,
-        { BsaAssets: bsaAssetLibAddress }
-      );
-      sar.address = await sar.getAddress();
     });
 
     it('deploy', async () => {
       aave3Adapter = await deployContract<AAVEv3ProtocolAdapter & Addressable>(
         'AAVEv3ProtocolAdapter',
-        [aaveV3Address, sar, 'aave3'],
+        [sar, aaveV3Address, 'aave3'],
         false
       );
       aave3Adapter.address = await aave3Adapter.getAddress();
@@ -191,19 +191,19 @@ describe('BsaDefiAdapters', () => {
     it('deploy adapters', async () => {
       mainAdapter = (await deployContract<AAVEv4ProtocolAdapter & Addressable>(
         'AAVEv4ProtocolAdapter',
-        [wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
+        [sar, wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
         false
       )) as AAVEv4ProtocolAdapter & Addressable;
       mainAdapter.address = await mainAdapter.getAddress();
       bluechipAdapter = (await deployContract<AAVEv4ProtocolAdapter & Addressable>(
         'AAVEv4ProtocolAdapter',
-        [wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
+        [sar, wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
         false
       )) as AAVEv4ProtocolAdapter & Addressable;
       bluechipAdapter.address = await bluechipAdapter.getAddress();
       lombardAdapter = (await deployContract<AAVEv4ProtocolAdapter & Addressable>(
         'AAVEv4ProtocolAdapter',
-        [wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
+        [sar, wbtcSpokes[0].address, wbtcSpokes[0].id, wbtcSpokes[0].name],
         false
       )) as AAVEv4ProtocolAdapter & Addressable;
       lombardAdapter.address = await lombardAdapter.getAddress();
@@ -277,7 +277,7 @@ describe('BsaDefiAdapters', () => {
       const marketParams = [...(await morpho.idToMarketParams(wbtcMarketId))];
       morphoAdapter = (await deployContract<MorphoProtocolAdapter>(
         'MorphoProtocolAdapter',
-        [morpho.address, 'morpho adapter', marketParams],
+        [sar, morpho.address, 'morpho adapter', marketParams],
         false
       )) as MorphoProtocolAdapter & Addressable;
       morphoAdapter.address = await morphoAdapter.getAddress();
