@@ -34,6 +34,7 @@ contract CexRegistry is
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
+    uint256 public constant REPORT_DELIVERY_EXECTED_TIMEFRAME = 3600 minutes;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant REPORTER_SETTER_ROLE =
@@ -201,7 +202,7 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        uint256 ts = block.timestamp;
+        uint256 ts = block.timestamp + REPORT_DELIVERY_EXECTED_TIMEFRAME;
         $.reports[defiAddress].expectedUpdateTimestamp = ts;
         emit BalanceUpdateRequested(defiAddress, ts);
     }
