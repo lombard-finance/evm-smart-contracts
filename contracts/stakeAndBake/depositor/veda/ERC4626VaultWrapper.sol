@@ -14,7 +14,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IDeFiVault} from "../../../interfaces/IDeFiVault.sol";
 import {ITeller} from "./ITeller.sol";
 import {IQueue} from "./IQueue.sol";
-import {FixedPointMathLib} from "../../../libs/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /**
  * @title DeFi Vault Token Wrapper.
@@ -258,7 +258,7 @@ contract ERC4626VaultWrapper is
             _convertToAssets(btcbAmount, Math.Rounding.Ceil) +
             request.offerAmount;
         return
-            btcbAmount.mulDivDown(
+            btcbAmount.fullMulDiv(
                 $.teller.accountant().getRateInQuoteSafe($.btcb),
                 10 ** IERC20Metadata($.teller.vault()).decimals()
             );

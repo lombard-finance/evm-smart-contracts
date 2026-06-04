@@ -24,6 +24,11 @@ interface ISarConfig {
 
     event SarConfig_NewFeeAdded(uint64 timestamp, uint32 fee, uint16 nonce);
 
+    event SarConfig_CooperativeUnlockFeeChanged(
+        uint256 constantFee,
+        uint256 perDepositFee
+    );
+
     /**
      * Returns fee history
      *
@@ -39,7 +44,7 @@ interface ISarConfig {
     function getCurrentFee() external view returns (Fee memory fee);
 
     /**
-     * Returns applicable fee for provided timetsamp
+     * Returns applicable fee for provided timestamp
      *
      * @param timestamp the timestamp in seconds
      * @return fee the current fee
@@ -58,20 +63,39 @@ interface ISarConfig {
 
     /**
      * Sets information about a particular Arbiter version
-     * (can be used ONLY by account with DATA_VERIFIER_ROLE role granted)
+     * (can be called by anyone, relies on verification of signature found in ArbiterVersion)
      *
      * @param version_ the struct containing information about Arbiter version
      */
-    function setArbiterVersion(
-        ArbiterVersion calldata version_
+    function setArbiterVersion(ArbiterVersion calldata version_) external;
+
+    /**
+     * Sets the cooperative unlock fee parameters.
+     * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
+     *
+     * @param newConstantFee The constant fee component (in wei).
+     * @param newPerDepositFee The per-utxo fee component (in wei).
+     */
+    function changeCooperativeUnlockFee(
+        uint256 newConstantFee,
+        uint256 newPerDepositFee
     ) external;
 
     /**
-     * Adds information minter fee applicable from sertain time
-     * (can be used ONLY by account with DATA_VERIFIER_ROLE role granted)
+     * @param utxoCount_ The number of utxos to unlock.
+     * @return cooperativeUnlockFee The cooperative unlock fee.
+     */
+    function getCooperativeUnlockFee(
+        uint256 utxoCount_
+    ) external view returns (uint256);
+
+    /**
+     * Set new miner fee applicable from the timestam.
+     * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
      *
-     * @param timestamp the timestamp when this fee becomes applicable
-     * @param fee the fee amount
+     * @param timestamp The timestamp of the memont when fee becomes applicable.
+     * @param fee The fee amount.
+     * @param nonce The nonce should be exactly the nonce of the latest fee + 1
      */
     function addNewFee(uint64 timestamp, uint32 fee, uint16 nonce) external;
 }

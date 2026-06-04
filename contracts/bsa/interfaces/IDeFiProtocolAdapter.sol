@@ -19,4 +19,8 @@ interface IDeFiProtocolAdapter {
         uint256 amount,
         bytes calldata payload
     ) external returns (bytes memory);
+
+    /// @dev Returns underlying token address.
+    /// @return token address.
+    function token() external view returns (address);
 }

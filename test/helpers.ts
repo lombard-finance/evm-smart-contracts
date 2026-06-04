@@ -24,7 +24,6 @@ export const BITCOIN_CHAIN_ID: string = encode(
 );
 export const BTC_STAKING_MODULE_ADDRESS: string = encode(['uint256'], ['0x0089e3e4e7a699d6f131d893aeef7ee143706ac23a']);
 export const ASSETS_MODULE_ADDRESS: string = encode(['uint256'], ['0x008bf729ffe074caee622c02928173467e658e19e2']);
-export const BSA_MODULE_ADDRESS: string = encode(['uint256'], ['0x006bf72bb3e220adb954fbe4ccc93aa70dbb58a57a']);
 export const LEDGER_MAILBOX: string = '0x000000000000000000000000cc0bbbee7c9dd4f3f30e01c7f1fcbeb839f30c47';
 export const LEDGER_CALLER: string = encode(['uint256'], [0n]);
 export const BITCOIN_NATIVE_COIN: string = encode(['uint256'], ['0x00000000000000000000000000000000000001']);
@@ -44,7 +43,7 @@ const ACTIONS_IFACE = ethers.Interface.from([
   'function redeemForBTC(bytes32,bytes,uint256) external', //REDEEM_FOR_BTC_REQUEST_SELECTOR
   'function deposit(bytes32,bytes32,bytes32,bytes32,uint256) external', //DEPOSIT_REQUEST_SELECTOR
   'function payload(bytes32,uint256,uint256)', //Ratio update
-  'function LockDiscarded(bytes32,uint32,uint8)' // LOCK_DISCARDED_MSG_SELECTOR
+  'function LockDiscarded(bytes32,uint32,uint256,uint8)' // LOCK_DISCARDED_MSG_SELECTOR
 ]);
 
 export function getGMPPayload(
@@ -93,9 +92,9 @@ export const REDEEM_REQUEST_SELECTOR = '0xaa3db85f';
 export const REDEEM_FROM_NATIVE_TOKEN_SELECTOR = '0x4e3e5047';
 export const DEPOSIT_REQUEST_SELECTOR = '0xccb41215';
 export const RATIO_UPDATE = '0x6c722c2c';
-export const BSA_LOCK_DISCARDED_MSG_SELECTOR = '0xac9a33fd';
+export const BSA_LOCK_DISCARDED_MSG_SELECTOR = '0x1a0d0068';
 export const BSA_LOCK_PENDING_SELECTOR = '0xbeeafb41';
-export const BSA_LOCK_CONFIRMED_SELECTOR = '0xdb9ee7d1';
+export const BSA_LOCK_CONFIRMED_SELECTOR = '0x54b3e688';
 export const ARBITER_VERSION_SELECTOR = '0x4c86f081';
 export const FEE_UPDATED_SELECTOR = '0x8c4d35e5';
 

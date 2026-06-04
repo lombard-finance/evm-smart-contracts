@@ -28,10 +28,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
 
     const proxyAdmin = await cre.getProxyAdmin(proxy);
 
-    let extLibs = undefined;
-    if (externalLibs != undefined) {
-      extLibs = JSON.parse(externalLibs);
-    }
+    let extLibs = externalLibs && JSON.parse(externalLibs);
 
     const impl = await cre.deployImplementation(contractName, extLibs);
 

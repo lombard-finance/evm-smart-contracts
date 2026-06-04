@@ -58,6 +58,7 @@ contract MorphoProtocolAdapter is
         }
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {

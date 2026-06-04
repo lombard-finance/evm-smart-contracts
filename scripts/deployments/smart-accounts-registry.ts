@@ -1,24 +1,26 @@
 import { task } from 'hardhat/config';
 import { DEFAULT_PROXY_FACTORY } from '../helpers/constants';
 import { create3 } from '../helpers/create3Deployment';
+import { getOwnersOrDefault } from '../helpers';
 import { deploy } from '../helpers/simpleDeployment';
 import { ethers } from 'ethers';
 
 /*
  * After deployment:
- * 1. Add StakeAndBake contracts
+ * 1. ...
  */
 
 task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contract')
   .addParam('ledgerNetwork', 'The network name of ledger', 'mainnet')
   .addParam('owner', 'The owner of the proxy')
   .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
+  .addParam('upgradeAdmin', 'The address of the owner', 'self')
   .addParam('mailbox', 'The address of mailbox')
   .addParam('token', 'The address of asset token')
   .addParam('ledgerChainId', 'The Ledger chain Id')
-  .addParam('defaultStrategy', 'The address of default rebalance strategy contract')
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('sarConfig', 'The address of SAR config contract')
+  .addParam('treasury', 'The address of treasury')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
@@ -27,12 +29,13 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       ledgerNetwork,
       owner,
       ownerDelay,
+      upgradeAdmin,
       mailbox,
       token,
       ledgerChainId,
-      defaultStrategy,
       bsaAssetLib,
       sarConfig,
+      treasury,
       proxyFactoryAddr
     } = taskArgs;
 
@@ -41,7 +44,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       const { contractAddress: bsaAssetLibAddr } = await deploy(
         'BsaAssets',
         [],
-        `contracts/bsa/BsaAssets.sol:BsaAssets`,
+        `contracts/bsa/libraries/BsaAssets.sol:BsaAssets`,
         hre
       );
       libs = { BsaAssets: bsaAssetLibAddr };
@@ -50,14 +53,17 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       libs = { BsaAssets: bsaAssetLib };
     }
 
+    const { owner: ownerAddr, upgradeAdmin: upgradeOwner } = await getOwnersOrDefault(hre, owner, upgradeAdmin);
+
     await create3(
       'SmartAccountsRegistry',
-      [owner, ownerDelay, mailbox, token, ledgerChainId, defaultStrategy, sarConfig],
+      [ownerAddr, ownerDelay, mailbox, token, ledgerChainId, sarConfig, treasury],
       proxyFactoryAddr,
       ledgerNetwork,
-      owner,
+      upgradeOwner,
       hre,
       'SmartAccountsRegistry',
+      0,
       libs
     );
   });
@@ -97,37 +103,27 @@ task('deploy-sar-config', 'Deploys the SmartAccountsRegistry contract')
   .addParam('ledgerNetwork', 'The network name of ledger', 'mainnet')
   .addParam('owner', 'The owner of the proxy')
   .addOptionalParam('ownerDelay', 'The delay of admin role change', '0')
-  .addParam('consortium', 'The address of consortium')
+  .addParam('upgradeAdmin', 'The address of the owner', 'self')
   .addParam('approver', 'The address of approver signing Arbiter version validty data', ethers.ZeroAddress)
-  .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, owner, ownerDelay, consortium, approver, bsaAssetLib, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, owner, ownerDelay, upgradeAdmin, approver, proxyFactoryAddr } = taskArgs;
 
     let libs = {};
-    if (bsaAssetLib == ethers.ZeroAddress) {
-      const { contractAddress: bsaAssetLibAddr } = await deploy(
-        'BsaAssets',
-        [],
-        `contracts/bsa/BsaAssets.sol:BsaAssets`,
-        hre
-      );
-      libs = { BsaAssets: bsaAssetLibAddr };
-      console.log(`'BsaAssets' deployed, address: ${bsaAssetLibAddr}`);
-    } else {
-      libs = { BsaAssets: bsaAssetLib };
-    }
+
+    const { owner: ownerAddr, upgradeAdmin: upgradeOwner } = await getOwnersOrDefault(hre, owner, upgradeAdmin);
 
     await create3(
       'SarConfig',
-      [owner, ownerDelay, consortium, approver],
+      [ownerAddr, ownerDelay, approver],
       proxyFactoryAddr,
       ledgerNetwork,
-      owner,
+      upgradeOwner,
       hre,
       'SarConfig',
+      0,
       libs
     );
   });

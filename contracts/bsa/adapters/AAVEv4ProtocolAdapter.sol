@@ -55,6 +55,7 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
         }
     }
 
+    /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {

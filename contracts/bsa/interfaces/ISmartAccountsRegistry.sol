@@ -11,17 +11,19 @@ interface ISmartAccountRegistry {
     error NoImbalance();
     error InvalidIndex();
     error UTXOAlreadyUsed();
+    error WrongUtxoStatus();
+    error WrongUtxoValue();
+    error WrongUnlockScriptAddress();
     error UTXONotCollateral();
     error UTXORejected();
     error ZeroAddress();
     error WrongTotalUnlockAmount();
-    error RebalanceStargegyUnknown();
-    error RebalanceStargegyAlreadyKnown();
     error UTXOUnknown(bytes32 txId, uint32 vout);
+    error IncorrectFee();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
-    event NewAccountBalance(address indexed account, uint256 newBalance);
+    event AccountBalanceUpdated(address indexed account, uint256 newBalance);
     event SpentOnRebalance(
         address indexed account,
         bytes32 indexed txId,
@@ -71,19 +73,12 @@ interface ISmartAccountRegistry {
         uint32 indexed vout
     );
 
-    event DefaultRebalanceStrategyChanged(
-        IRebalanceStrategy indexed oldVal,
-        IRebalanceStrategy indexed newVal
-    );
-
-    event RebalanceStrategyAdded(IRebalanceStrategy indexed strategy);
-
-    event RebalanceStrategyRemoved(IRebalanceStrategy indexed strategy);
-
     event BasculeChanged(
         IBSABascule indexed prevVal,
         IBSABascule indexed newVal
     );
+
+    event TreasuryChanged(address indexed prevVal, address indexed newVal);
 
     struct UTXO {
         uint256 value;
@@ -115,6 +110,15 @@ interface ISmartAccountRegistry {
         bytes unlockAddressScript;
     }
 
+    /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
+    /// namespaced storage. Hoisted to the interface so external libraries linked into the
+    /// registry can declare storage-ref parameters typed against this struct.
+    struct AccountInfo {
+        uint256 expectedBalance;
+        bytes32[] utxoIds;
+        IRebalanceStrategy rebalanceStrategy;
+    }
+
     /**
      * The status of a utxo in the registry.
      */
@@ -134,12 +138,27 @@ interface ISmartAccountRegistry {
     }
 
     /**
+     * The action that caused the lock to be discarded.
+     */
+    enum LockDiscardedAction {
+        Unknown,
+        // the utxo has been spent to rebalance the account
+        SpentOnRebalance,
+        // the utxo has been unlocked from the account for the Token Operator to execute the unlock on the Bitcoin side
+        UnlockedCooperative,
+        // the utxo has been unlocked from the account to be pulled from Bitcoin vault by depositor
+        UnlockedUnilateral,
+        // the token mint was rejected for this utxo
+        Rejected
+    }
+
+    /**
      * Adds a new defi protocol to the registry in order to
      * count the deposited collateral as funds under user control.
      *
      * @param protocol_ the defi protocol to add
      */
-    function addDefiProtocol(IDeFiProtocolAdapter protocol_) external;
+    function addDefiProtocol(address protocol_) external;
 
     /**
      * Removes a defi protocol from the registry.
@@ -157,8 +176,13 @@ interface ISmartAccountRegistry {
     function token() external view returns (address);
 
     /**
+     * @return treasury The treasury address.
+     */
+    function treasury() external view returns (address);
+
+    /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
-     * based on the rebalance strategy.
+     * based on the rebalance strategy. Can be called by onyone.
      *
      * @param account_ the account to rebalance
      * @param utxoLimit_ the max number of UTXO to be the target for rebalance
@@ -166,19 +190,32 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
+     * unlock on the Bitcoin side.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
-     * @param amount_ the total amount of BTC caler is willing to unlock
+     * @param amount_ the total amount of BTC caller is willing to unlock
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function unlock(uint256[] calldata utxoIndexes_, uint256 amount_) external;
+    function unlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_,
+        bool cooperative_
+    ) external payable;
 
     /**
-     * Unlocks the specified utxos from the account so that they can be removed from the BTC vault.
+     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
+     * unlock on the Bitcoin side.
      *
      * @param utxos_ the the utxos to withdraw
+     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
+     *                     uniateral unlock otherwise
      */
-    function unlock(UTXOshort[] calldata utxos_) external;
+    function unlock(
+        UTXOshort[] calldata utxos_,
+        bool cooperative_
+    ) external payable;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
@@ -187,13 +224,6 @@ interface ISmartAccountRegistry {
      * @param utxos_ the utxos to reject
      */
     function reject(UTXOshort[] calldata utxos_) external;
-
-    /**
-     * Sets the rebalance strategy for an account.
-     *
-     * @param strategy_ the rebalance strategy to set
-     */
-    function setRebalanceStrategy(IRebalanceStrategy strategy_) external;
 
     /**
      * Returns the balance of an account according to controlled funds in supported defi protocols.
@@ -258,7 +288,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      * @return tweak the raw tweak data
-     * @return unlockAddressScript the bitcoin scriot pubkey that will receive unlocked BTC
+     * @return unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
         bytes32 txId,
@@ -283,11 +313,12 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOExtended[] memory utxos);
 
     /**
-     * Returns the list of all user's utxo.
+     * Returns the list of all user's utxo. Should be used in case of huge number of UTXOs
+     * to deal with limitations on how much can `eth_call` do.
      *
      * @param account the account owning UTXO
-     * @param start the start index in UTXO list (inlucded in response)
-     * @param end the end index in UTXO list (NOT inlucded in response)
+     * @param start the start index in UTXO list (included in response)
+     * @param end the end index in UTXO list (NOT included in response)
      * @return utxos the list of utxo
      */
     function getUTXOsForAccount(
@@ -307,7 +338,7 @@ interface ISmartAccountRegistry {
     ) external view returns (bytes memory tweak);
 
     /**
-     * Returns information about validitiof particular Arbiter version.
+     * Returns information about validity of particular Arbiter version.
      *
      * @param pcr0_ the Arbiter version key
      * @return version the struct containing information about Arbiter version
@@ -317,21 +348,11 @@ interface ISmartAccountRegistry {
     ) external view returns (ISarConfig.ArbiterVersion memory version);
 
     /**
-     * Changes default rebalance strategy
+     * Sets UTXO order for rebalance preferred by the UTXO owner
      *
-     * @param strategy the address of rebalance strategy implementation
+     * @param utxos the list of utxos first in the list is the first to be rebalanced
      */
-    function setDefaultRebalanceStrategy(IRebalanceStrategy strategy) external;
-
-    /**
-     * Returns default rebalance strategy currently set
-     *
-     * @return strategy the address of rebalance strategy
-     */
-    function getDefaultRebalanceStrategy()
-        external
-        view
-        returns (IRebalanceStrategy strategy);
+    function setPreferredRebalanceOrder(UTXOshort[] calldata utxos) external;
 
     /**
      * Returns fee history
@@ -360,4 +381,15 @@ interface ISmartAccountRegistry {
      * @param bascule_ New bascule, or `address(0)` to disable on-chain validation.
      */
     function changeBascule(IBSABascule bascule_) external;
+
+    /**
+     * @param newTreasury New treasury.
+     */
+    function changeTreasury(address newTreasury) external;
+
+    /**
+     * Sar config getter.
+     * @dev The address of SAR config.
+     */
+    function sarConfig() external view returns (ISarConfig);
 }

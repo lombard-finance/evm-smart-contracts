@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: LGPL-3.0
+pragma solidity ^0.8.24;
+
+import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
+import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
+
+contract OffchainAdapter is IDeFiProtocolAdapter {
+    string public name;
+    address public immutable token;
+    IOffchainControlledRegistry registry;
+
+    error NotImplemented();
+    error ZeroAddress();
+    error InvalidBalanceData();
+
+    constructor(
+        ISmartAccountRegistry smartAccountsRegistry_,
+        string memory name_,
+        IOffchainControlledRegistry registry_
+    ) {
+        if (address(smartAccountsRegistry_) == address(0)) {
+            revert ZeroAddress();
+        }
+        if (address(registry_) == address(0)) {
+            revert ZeroAddress();
+        }
+        name = name_;
+        token = smartAccountsRegistry_.token();
+        registry = registry_;
+    }
+
+    /// @inheritdoc IDeFiProtocolAdapter
+    function deposited(
+        address depositor
+    ) external view override returns (uint256) {
+        IOffchainControlledRegistry.AuthorizationConfig memory config = registry
+            .reporterConfig(depositor);
+        if (config.reporter == address(0)) {
+            return 0;
+        }
+        IOffchainControlledRegistry.AuthorizedReport memory report = registry
+            .balanceStatus(depositor);
+        if (block.timestamp < report.reportedTimestamp) {
+            revert InvalidBalanceData();
+        }
+        if (
+            (block.timestamp - report.reportedTimestamp) >
+            config.reportValidityTimeframe
+        ) {
+            if (
+                report.expectedUpdateTimestamp > block.timestamp ||
+                report.expectedUpdateTimestamp == 0
+            ) {
+                return type(uint256).max;
+            }
+            return 0;
+        }
+        return report.reportedBalance;
+    }
+
+    /// @inheritdoc IDeFiProtocolAdapter
+    /// @dev This function is not implemented for this type of adapter.
+    ///      It is job of defiAddress owner to do manually something with BTC.b minted
+    function deposit(
+        address,
+        uint256,
+        bytes calldata /* payload */
+    ) external pure override returns (bytes memory) {
+        revert NotImplemented();
+    }
+}
