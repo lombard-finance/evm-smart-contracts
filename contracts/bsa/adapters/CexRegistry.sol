@@ -31,6 +31,7 @@ contract CexRegistry is
     error InvalidPCR0();
     error DataTooOld();
     error NothingToDo();
+    error WrongAddressType();
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
@@ -129,6 +130,9 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
+        if ($.defiAccounts.contains(subAccount)) {
+            revert WrongAddressType();
+        }
         if (
             msg.sender != $.configs[defiAddress].operator &&
             msg.sender != defiAddress
@@ -221,6 +225,9 @@ contract CexRegistry is
             revert DataTooOld();
         }
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        if ($.parentDefiAccounts[defiAddress] != address(0)) {
+            revert WrongAddressType();
+        }
         bytes32 data = keccak256(
             abi.encode(block.chainid, address(this), timestamp, reporter)
         );

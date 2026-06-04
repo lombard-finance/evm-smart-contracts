@@ -414,6 +414,41 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function getImbalances(
+        address[] calldata accounts
+    ) external view returns (int256[] memory) {
+        int256[] memory result = new int256[](accounts.length);
+        for (uint256 i; i < accounts.length; i++) {
+            uint256 expectedBalance = _getSmartAccountsRegistryStorage()
+                .accountInfo[accounts[i]]
+                .expectedBalance;
+
+            try this.currentBalance(accounts[i]) returns (
+                uint256 actualBalance
+            ) {
+                if (actualBalance == type(uint256).max) {
+                    result[i] = type(int256).max;
+                } else if (expectedBalance > actualBalance) {
+                    result[i] = int256(expectedBalance - actualBalance);
+                } else if (
+                    actualBalance - expectedBalance > type(uint256).max / 2
+                ) {
+                    result[i] = type(int256).max;
+                } else {
+                    result[i] = int256(actualBalance - expectedBalance) * -1;
+                }
+            } catch Error(string memory reason) {
+                result[i] = type(int256).max;
+            } catch (bytes memory lowLevelData) {
+                result[i] = type(int256).max;
+            }
+        }
+        return result;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function isUTXORejected(
         address account_,
         bytes32 txId_,

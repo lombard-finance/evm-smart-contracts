@@ -244,6 +244,17 @@ interface ISmartAccountRegistry {
     function isImbalanced(address account_) external view returns (bool);
 
     /**
+     * Checks imbalance amount for each of addresses in the list.
+     * uint256.MAX returned in case some problem occurs with an address
+     *
+     * @param accounts the list of accounts to check the balance of
+     * @return the list on imbalanced amounts
+     */
+    function getImbalances(
+        address[] calldata accounts
+    ) external view returns (int256[] memory);
+
+    /**
      * Checks if a utxo has been rejected by the user.
      *
      * @param account_ the account to check the utxo of
