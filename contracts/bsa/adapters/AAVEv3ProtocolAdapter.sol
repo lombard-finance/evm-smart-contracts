@@ -45,10 +45,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        (uint256 currentATokenBalance, , , , , , , , ) = IPoolDataProvider(
-            aaveLendingPool
-        ).getUserReserveData(token, depositor);
-        return currentATokenBalance;
+        return IERC20(pool.getReserveAToken(token)).balanceOf(depositor);
     }
 
     /// @inheritdoc IDeFiProtocolAdapter

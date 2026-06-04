@@ -13,7 +13,6 @@ import {IMailbox} from "../gmp/IMailbox.sol";
 import {IBaseLBTC} from "../LBTC/interfaces/IBaseLBTC.sol";
 import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
-import "./interfaces/IRebalanceStrategy.sol";
 import {SmartAccountsRegistryStorage} from "./SmartAccountsRegistryStorage.sol";
 import "./libraries/BsaAssets.sol";
 import {BytesArrays} from "./libraries/Arrays.sol";

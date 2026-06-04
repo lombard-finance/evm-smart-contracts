@@ -3,7 +3,6 @@ pragma solidity 0.8.24;
 
 import "./ISarConfig.sol";
 import "./IDeFiProtocolAdapter.sol";
-import "./IRebalanceStrategy.sol";
 import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
 interface ISmartAccountRegistry {
@@ -116,7 +115,6 @@ interface ISmartAccountRegistry {
     struct AccountInfo {
         uint256 expectedBalance;
         bytes32[] utxoIds;
-        IRebalanceStrategy rebalanceStrategy;
     }
 
     /**
