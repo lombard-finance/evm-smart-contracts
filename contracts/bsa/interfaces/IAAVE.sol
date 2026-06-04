@@ -152,6 +152,16 @@ interface ISpoke {
         address user
     ) external view returns (UserPosition memory);
 
+    /// @notice Returns the amount of assets supplied by a specific user for a given reserve.
+    /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
+    /// @param reserveId The identifier of the reserve.
+    /// @param user The address of the user.
+    /// @return The amount of assets supplied by the user.
+    function getUserSuppliedAssets(
+        uint256 reserveId,
+        address user
+    ) external view returns (uint256);
+
     /// @notice Supplies an amount of underlying asset of the specified reserve.
     /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
     /// @dev The Spoke pulls the underlying asset from the caller, so prior token approval is required.

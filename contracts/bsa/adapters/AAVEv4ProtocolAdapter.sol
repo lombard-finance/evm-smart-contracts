@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
@@ -22,16 +23,18 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
 
     error ZeroAddress();
 
-    IHub public immutable hub;
     ISpoke public immutable spoke;
     /// @dev Spoke reserve identifier (see `ISpoke.addReserve`); not the same as hub `assetId` in general.
     uint256 public immutable reserveId;
-    /// @dev Hub asset id for `previewRemoveByShares`, from `spoke.getReserve(reserveId).assetId`.
-    uint256 public immutable assetId;
     string public name;
     address public immutable token;
 
-    constructor(ISpoke spoke_, uint256 reserveId_, string memory name_) {
+    constructor(
+        ISmartAccountRegistry smartAccountsRegistry_,
+        ISpoke spoke_,
+        uint256 reserveId_,
+        string memory name_
+    ) {
         if (address(spoke_) == address(0)) {
             revert ZeroAddress();
         }
@@ -40,23 +43,23 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
         name = name_;
 
         ISpoke.Reserve memory reserve = spoke_.getReserve(reserveId_);
-        hub = reserve.hub;
-        if (address(hub) == address(0) || reserve.underlying == address(0)) {
+        if (
+            address(reserve.hub) == address(0) ||
+            reserve.underlying == address(0)
+        ) {
             revert ZeroAddress();
         }
         token = reserve.underlying;
-        assetId = uint256(reserve.assetId);
+        if (smartAccountsRegistry_.token() != token) {
+            revert UnexpectedToken();
+        }
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        ISpoke.UserPosition memory position = spoke.getUserPosition(
-            reserveId,
-            depositor
-        );
-        return hub.previewRemoveByShares(assetId, position.suppliedShares);
+        return spoke.getUserSuppliedAssets(reserveId, depositor);
     }
 
     /// @inheritdoc IDeFiProtocolAdapter

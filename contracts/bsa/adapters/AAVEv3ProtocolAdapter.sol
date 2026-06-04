@@ -22,8 +22,8 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     address public immutable token;
 
     constructor(
+        ISmartAccountRegistry smartAccountsRegistry_,
         address aaveLendingPool_,
-        address smartAccountsRegistry_,
         string memory name_
     ) {
         if (aaveLendingPool_ == address(0)) {
@@ -38,7 +38,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
             revert ZeroAddress();
         }
         pool = pool_;
-        token = ISmartAccountRegistry(smartAccountsRegistry_).token();
+        token = smartAccountsRegistry_.token();
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
