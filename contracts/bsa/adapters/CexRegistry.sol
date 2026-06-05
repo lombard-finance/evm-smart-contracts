@@ -28,10 +28,10 @@ contract CexRegistry is
     error UnknownDeFiAddress();
     error Unauthorized();
     error InvalidProof();
-    error InvalidPCR0();
     error DataTooOld();
     error NothingToDo();
     error WrongAddressType();
+    error NotSubAccount();
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
@@ -130,14 +130,14 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        if ($.defiAccounts.contains(subAccount)) {
-            revert WrongAddressType();
-        }
         if (
             msg.sender != $.configs[defiAddress].operator &&
             msg.sender != defiAddress
         ) {
             revert Unauthorized();
+        }
+        if ($.defiAccounts.contains(subAccount)) {
+            revert WrongAddressType();
         }
         if (
             (block.timestamp < timestamp) ||
@@ -160,6 +160,29 @@ contract CexRegistry is
         $.accountPerimeter[defiAddress].add(subAccount);
         $.parentDefiAccounts[subAccount] = defiAddress;
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
+    }
+
+    /// @inheritdoc ICexRegistry
+    function removeAccountFromPerimeter(
+        address defiAddress,
+        address subAccount
+    ) external {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        if (!$.defiAccounts.contains(defiAddress)) {
+            revert UnknownDeFiAddress();
+        }
+        if (
+            msg.sender != $.configs[defiAddress].operator &&
+            msg.sender != defiAddress
+        ) {
+            revert Unauthorized();
+        }
+        if ($.parentDefiAccounts[subAccount] != defiAddress) {
+            revert NotSubAccount();
+        }
+        $.accountPerimeter[defiAddress].remove(subAccount);
+        delete $.parentDefiAccounts[subAccount];
+        emit SubAccountRemoved(subAccount, defiAddress);
     }
 
     /// @inheritdoc IOffchainControlledRegistry

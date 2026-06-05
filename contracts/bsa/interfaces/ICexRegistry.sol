@@ -8,6 +8,8 @@ interface ICexRegistry {
         address indexed oldParent
     );
 
+    event SubAccountRemoved(address indexed subAccount, address indexed parent);
+
     /// @dev Add new sub-account to the defiAccount perimeter.
     ///      If sub-accout is in the perimeter of other account, it will be removed from the old
     ///      perimeter automatically.
@@ -20,6 +22,15 @@ interface ICexRegistry {
         address subAccount,
         uint256 timestamp,
         bytes calldata proof
+    ) external;
+
+    /// @dev Removes existing sub-account from the defiAccount perimeter.
+    ///      Reverts is sub-account is not a part of perimeter.
+    /// @param defiAddress The DeFi account that is perimeter owner
+    /// @param subAccount the sub-account to be removed from the perimeter
+    function removeAccountFromPerimeter(
+        address defiAddress,
+        address subAccount
     ) external;
 
     /// @dev Returns a slice of sub-accounts list for some DeFi account.
