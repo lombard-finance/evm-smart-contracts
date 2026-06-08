@@ -48,7 +48,14 @@
       "CLAdapter": "0x4797b507c621226E5FaF0CFAADbDb4acf076c066",
       "LombardTokenPool": "0xaFB9546D2001cB8850e476Ff8BF51104742bFD95",
       "LombardTokenPoolV2_LBTC": "0x8867A40CfF489f0De05AD61731ca8F2c7c0fEb71",
-      "LombardTokenPoolV2_nativeLBTC": "0x0805259E426C87307E08C78cC0A730269762B63e"
+      "LombardTokenPoolV2_nativeLBTC": "0x0805259E426C87307E08C78cC0A730269762B63e",
+      "v2.0": {
+        "VersionedVerifierResolver": "0xB55bCa19C48074a7FA693b8350785fd04034545a",
+        "LombardVerifier": "0x4942D75aC26acedD5AB82460Fbf17Dedc5a10dCA",
+        "AdvancedPoolHooks": "0x689388AA2f3345C9A67B23C3018aF67aA3840C9F",
+        "LombardTokenPool_LBTC": "0xf855c07be77849Ef6723b8bB6ee85496a3A9Dd34",
+        "LombardTokenPool_BTCb": "0x2C62091ab72C6070271738C910d97cb2116D6f2f"
+      }
     }
   },
   "bscTestnet": {
@@ -78,7 +85,13 @@
       "RMN": "0xA8C0c11bf64AF62CDCA6f93D3769B88BdD7cb93D",
       "CLAdapter": "0xdb2973e0Aa5A5D979Ce928716e250Ea10798d5E0",
       "LombardTokenPool": "0x6DD27FfEf860b54C8291856AFDEDB3E5e9D4c68e",
-      "LombardTokenPoolV2_LBTC": "0xc82E470433429F6bC2f2eAa8064C262A1EC627BE"
+      "LombardTokenPoolV2_LBTC": "0xc82E470433429F6bC2f2eAa8064C262A1EC627BE",
+      "v2.0": {
+        "VersionedVerifierResolver": "0xB55bCa19C48074a7FA693b8350785fd04034545a",
+        "LombardVerifier": "0x77Ff75dCCCB417180d61356E050a231de936fE14",
+        "AdvancedPoolHooks": "0x73ab4D092e32706478FAE237E5C477b56c61F084",
+        "LombardTokenPool_LBTC": "0x197978e56Fc3A4afB7a2C6B4e2F41e8fDff0de3B"
+      }
     }
   },
   "baseSepolia": {
@@ -106,7 +119,13 @@
       "RMN": "0x99360767a4705f68CcCb9533195B761648d6d807",
       "CLAdapter": "0x84Ad0dAcD195ebCFB7059Dee1A36903e76919eBa",
       "LombardTokenPool": "0x204ae9A27C2eC4D7B2c0f56447f7e15912B37783",
-      "LombardTokenPoolV2_LBTC": "0x5670d25418Be55c90Df00D2FBF1d66EAa9436A0C"
+      "LombardTokenPoolV2_LBTC": "0x5670d25418Be55c90Df00D2FBF1d66EAa9436A0C",
+      "v2.0": {
+        "VersionedVerifierResolver": "0xB55bCa19C48074a7FA693b8350785fd04034545a",
+        "LombardVerifier": "0x0c579572c23f7Bf1c9F581734acf79c57AfCD3d5",
+        "AdvancedPoolHooks": "0x9A252184e2356Da40958CfCA6938aE2443C7312B",
+        "LombardTokenPool_LBTC": "0x03B7582c65E3eb4dc1bACB9419C32Be3eb27E3B8"
+      }
     }
   },
   "sonicTestnet": {
@@ -209,7 +228,14 @@
       "Router": "0xF694E193200268f9a4868e4Aa017A0118C9a8177",
       "RMN": "0xAc8CFc3762a979628334a0E4C1026244498E821b",
       "BridgeTokenPool": "0x9FcE360a06938931c264C4cA8714a419C73bDD38",
-      "LombardTokenPoolV2_stakedLBTC": "0x5670d25418Be55c90Df00D2FBF1d66EAa9436A0C"
+      "LombardTokenPoolV2_stakedLBTC": "0x5670d25418Be55c90Df00D2FBF1d66EAa9436A0C",
+      "v2.0": {
+        "VersionedVerifierResolver": "0xB55bCa19C48074a7FA693b8350785fd04034545a",
+        "LombardVerifier": "0xcBb82e2b709b69605Ae4ca721251B59b883d546e",
+        "AdvancedPoolHooks": "0x68efBFd8C8A0fA33610CF4C9B133210ddD457848",
+        "LombardTokenPool_LBTC": "0xeDF8970134acb2430a8E93D12438df6E956927a3",
+        "LombardTokenPool_BTCb": "0x6f640a96c83e10dC75182c50663bdAB857dB8752"
+      }
     },
     "stakeAndBake": {
       "StakeAndBakeForNativeToken_Silo": "0xFe1e76D9e065e879A9D1914482f0F13d85F39877",

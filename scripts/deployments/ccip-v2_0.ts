@@ -17,7 +17,7 @@ task('ccip-v2_0-deploy-token-pool', 'Deploys the CCIPv2.0 version of `LombardTok
   .addParam('tokenAdapter', 'The token adapter if presented', ethers.ZeroAddress)
   .addParam('hooks', 'The AdvancedPoolHooks address')
   .addOptionalParam('fallbackDecimals', 'fallback decimals', '8')
-  .addOptionalParam('admin', 'The owner of the proxy')
+  .addOptionalParam('admin', 'The owner of the contract')
   .setAction(async (taskArgs, hre) => {
     const { bridge, token, resolver, rmn, router, tokenAdapter, hooks, fallbackDecimals, admin } = taskArgs;
     const { ethers } = hre;
@@ -50,7 +50,7 @@ task('ccip-v2_0-deploy-verifier', 'Deploys the CCIPv2.0 LombardVerifier contract
   .addParam('feeAggregator', 'The fee aggregator address')
   .addParam('rmn', 'CCIP RMN contract address')
   .addParam('versionTag', `Verifier's 4 bytes version tag`)
-  .addOptionalParam('admin', 'The owner of the proxy')
+  .addOptionalParam('admin', 'The owner of the contract')
   .setAction(async (taskArgs, hre) => {
     const { bridge, feeAggregator, rmn, versionTag, admin } = taskArgs;
     const { ethers } = hre;
@@ -83,7 +83,7 @@ task('ccip-v2_0-deploy-verifier', 'Deploys the CCIPv2.0 LombardVerifier contract
   });
 
 task('ccip-v2_0-deploy-hooks', 'Deploys the CCIPv2.0 AdvancedPoolHooks contract')
-  .addOptionalParam('admin', 'The owner of the proxy')
+  .addOptionalParam('admin', 'The owner of the contract')
   .setAction(async (taskArgs, hre) => {
     const { admin } = taskArgs;
     const { ethers } = hre;
