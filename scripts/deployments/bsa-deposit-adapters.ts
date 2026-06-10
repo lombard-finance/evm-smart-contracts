@@ -22,7 +22,7 @@ task('deploy-defi-adapter', 'Deploys the DeFi contract')
 
     const { contractAddress: adapterAddr } = await deploy(
       adapter,
-      [argsList],
+      argsList,
       `contracts/bsa/adapters/${adapter}.sol:${adapter}`,
       hre
     );

@@ -9,7 +9,7 @@ import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 contract OffchainAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;
-    IOffchainControlledRegistry registry;
+    IOffchainControlledRegistry public immutable registry;
 
     error NotImplemented();
     error ZeroAddress();
