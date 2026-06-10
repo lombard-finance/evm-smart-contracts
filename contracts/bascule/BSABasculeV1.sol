@@ -290,6 +290,7 @@ contract BSABasculeV1 is IBSABascule, Pausable, AccessControlDefaultAdminRules {
             keccak256(
                 abi.encode(
                     block.chainid,
+                    address(this),
                     self.nonce,
                     self.recipient,
                     self.toToken,
