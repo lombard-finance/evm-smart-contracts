@@ -249,14 +249,17 @@ contract ERC4626VaultWrapper is
         if (btcbAmount > shareBalance) {
             btcbAmount = shareBalance;
         }
-        IQueue.AtomicRequest memory request = $.vaultQueue.getUserAtomicRequest(
-            depositor,
-            IERC20($.teller.vault()),
-            $.btcb
-        );
-        btcbAmount =
-            _convertToAssets(btcbAmount, Math.Rounding.Ceil) +
-            request.offerAmount;
+        btcbAmount = _convertToAssets(btcbAmount, Math.Rounding.Ceil);
+        if (address($.vaultQueue) != address(0)) {
+            IQueue.AtomicRequest memory request = $
+                .vaultQueue
+                .getUserAtomicRequest(
+                    depositor,
+                    IERC20($.teller.vault()),
+                    $.btcb
+                );
+            btcbAmount += request.offerAmount;
+        }
         return
             btcbAmount.fullMulDiv(
                 $.teller.accountant().getRateInQuoteSafe($.btcb),
