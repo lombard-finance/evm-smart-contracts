@@ -209,6 +209,17 @@ contract CexRegistry is
     }
 
     /// @inheritdoc ICexRegistry
+    function subAccountsNumber(
+        address defiAddress
+    ) external view returns (uint256) {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        if (!$.defiAccounts.contains(defiAddress)) {
+            revert UnknownDeFiAddress();
+        }
+        return $.accountPerimeter[defiAddress].length();
+    }
+
+    /// @inheritdoc ICexRegistry
     function subAccounts(
         address defiAddress,
         uint256 start,

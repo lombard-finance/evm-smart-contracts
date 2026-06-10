@@ -33,6 +33,12 @@ interface ICexRegistry {
         address subAccount
     ) external;
 
+    /// @dev Returns the number of sub-accounts for some DeFi account.
+    /// @return The number of sub-accounts.
+    function subAccountsNumber(
+        address defiAddress
+    ) external view returns (uint256);
+
     /// @dev Returns a slice of sub-accounts list for some DeFi account.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @param start The index of the first sub-account to include into the slice
