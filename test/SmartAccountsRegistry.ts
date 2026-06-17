@@ -8,7 +8,6 @@ import {
   BSA_LOCK_CONFIRMED_SELECTOR,
   BSA_LOCK_DISCARDED_MSG_SELECTOR,
   BTC_STAKING_MODULE_ADDRESS,
-  calculateStorageSlot,
   CHAIN_ID,
   deployContract,
   deployContractWithExternalLibs,
@@ -24,16 +23,20 @@ import {
   NEW_VALSET,
   randomBigInt,
   Signer,
-  signPayload
+  signPayload,
+  signRegisterCexAccountProof,
+  signRegisterCexBalanceProof
 } from './helpers';
 import {
   BsaAssets,
   BsaDepositAdapterMock,
+  CexRegistry,
   Consortium,
   GMPBasculeV2,
   ISmartAccountRegistry,
   Mailbox,
   NativeLBTC,
+  OffchainAdapter,
   RatioFeedMock,
   SarConfig,
   SmartAccountsRegistry
@@ -101,6 +104,7 @@ describe('SmartAccountsRegistry', function () {
     signer2: Signer,
     rebalancer: Signer,
     defiAdmin: Signer;
+  let recipient: HardhatEthersSigner;
   let nativeLbtc: NativeLBTC & Addressable;
   let snapshot: SnapshotRestorer;
   let snapshotIncompleteConfig: SnapshotRestorer;
@@ -110,7 +114,8 @@ describe('SmartAccountsRegistry', function () {
   let sar: SmartAccountsRegistry & Addressable;
   let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
-  let recipient: HardhatEthersSigner;
+  let cexRegsitry: CexRegistry & Addressable;
+  let offchainAdapter: OffchainAdapter & Addressable;
 
   const initialFee = 1234;
   const nonce = 1;
@@ -119,6 +124,7 @@ describe('SmartAccountsRegistry', function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
     [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2, rebalancer, defiAdmin] =
       await getSignersWithPrivateKeys();
+    recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
 
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
     consortium.address = await consortium.getAddress();
@@ -180,21 +186,24 @@ describe('SmartAccountsRegistry', function () {
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);
 
-    recipient = await impersonateWithEth(RECIPIENT_ADDRESS);
-
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
 
-    await ethers.provider.send('evm_mine');
+    cexRegsitry = await deployContract<CexRegistry & Addressable>(
+      'CexRegistry',
+      [owner.address, 0n, operator.address, owner.address, owner.address],
+      true
+    );
+    cexRegsitry.address = await cexRegsitry.getAddress();
+
+    offchainAdapter = await deployContract<OffchainAdapter & Addressable>(
+      'OffchainAdapter',
+      [sar.address, 'test', cexRegsitry.address],
+      false
+    );
+    offchainAdapter.address = await offchainAdapter.getAddress();
+    await sar.connect(defiAdmin).addDefiProtocol(offchainAdapter.address);
+
     snapshot = await takeSnapshot();
-
-    // Temp
-    const selectorStr = 'StakeAndBakeAdded(address,address)';
-    const selector = ethers.keccak256(ethers.toUtf8Bytes(selectorStr));
-    console.log(`selector for ${selectorStr} is ${selector.substring(0, 10)} (${selector})`);
-
-    const str = 'lombardfinance.storage.SarConfig';
-    const slot = calculateStorageSlot(str);
-    console.log(`storage slot for ${str}: 0x${slot.toString(16)}`);
 
     // await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
     //   console.log({ account, txId, vout, value });
@@ -563,6 +572,10 @@ describe('SmartAccountsRegistry', function () {
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
       });
     });
+
+    it('account utxos', async function () {
+      await sar['getUTXOsForAccount(address)'](owner.address);
+    });
   });
 
   describe('Mint', function () {
@@ -796,6 +809,12 @@ describe('SmartAccountsRegistry', function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
       const balanceBefore = await sar.currentBalance(recipient);
 
+      const network = await ethers.provider.getNetwork();
+      const chainId = network.chainId; // bigint
+      console.log('chainid', chainId.toString(10));
+      console.log(payloadDC);
+      console.log(proofDC);
+
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
       // prettier-ignore
       await expect(tx)
@@ -861,59 +880,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
     });
 
-    it('deliverAndHandle() defi protocol rejects deposit', async function () {
-      await snapshot.restore();
-      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
-      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
-      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
-      const adapterAddress = await mockAdapter.getAddress();
-      const amount = randomBigInt(6);
-      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
-        txId,
-        vout,
-        timestamp,
-        amount,
-        dstAddress,
-        tweak,
-        signatures3,
-        unlockAddressScript,
-        adapterAddress
-      );
-      await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: adapterAddress,
-        tweak,
-        operatorUnlockSig: signatures3[0],
-        unlockingChallengeResolutionSig: signatures3[1],
-        rebalanceChallengeResolutionSig: signatures3[2],
-        unlockAddressScript
-      });
-
-      //Defi adapter address is stored
-      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
-      expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
-
-      //Set the adapter's capacity below the amount
-      await mockAdapter.setCapacity(amount - 1n);
-
-      const err = mockAdapter.interface.encodeErrorResult('CapacityExceeded', [amount, amount - 1n]);
-      const totalSupplyBefore = await nativeLbtc.totalSupply();
-      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(sar, 'LockActivatedDepositSkipped')
-        .withArgs(recipient.address, adapterAddress, amount, err);
-
-      await expect(tx).to.changeTokenBalance(nativeLbtc, mockAdapter, 0n);
-      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
-      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
-    });
-
-    it('deliverAndHandle() LockConfirmed with defiProtocol adapter mints to SAR and deposits via adapter', async function () {
+    it('deliverAndHandle() stake and bake to defi protocol', async function () {
       await snapshot.restore();
       const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
       const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
@@ -1014,6 +981,58 @@ describe('SmartAccountsRegistry', function () {
       expect(await nativeLbtc.balanceOf(mockAdapter)).to.be.equal(amount1 + amount2);
       expect(await sar.currentBalance(recipient)).to.be.equal(amount1 + amount2);
       expect(await sar.isImbalanced(recipient)).to.be.false;
+    });
+
+    it('deliverAndHandle() defi protocol rejects deposit', async function () {
+      await snapshot.restore();
+      const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
+      const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
+      await sar.connect(defiAdmin).addDefiProtocol(mockAdapter);
+      const adapterAddress = await mockAdapter.getAddress();
+      const amount = randomBigInt(6);
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        tweak,
+        signatures3,
+        unlockAddressScript,
+        adapterAddress
+      );
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: amount,
+        defiAddress: dstAddress,
+        defiAdapterAddress: adapterAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      });
+
+      //Defi adapter address is stored
+      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
+      expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
+
+      //Set the adapter's capacity below the amount
+      await mockAdapter.setCapacity(amount - 1n);
+
+      const err = mockAdapter.interface.encodeErrorResult('CapacityExceeded', [amount, amount - 1n]);
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockActivatedDepositSkipped')
+        .withArgs(recipient.address, adapterAddress, amount, err);
+
+      await expect(tx).to.changeTokenBalance(nativeLbtc, mockAdapter, 0n);
+      await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
     });
 
     it('adapter withdraw reduces SAR currentBalance and imbalances account', async function () {
@@ -2261,7 +2280,6 @@ describe('SmartAccountsRegistry', function () {
       const gas: Array<bigint> = [];
       for (let i = 0; i < numberOfUtxos; i++) {
         const index = Math.floor(Math.random() * (numberOfUtxos - i));
-        console.log(index);
         const utxosBefore = await sar['getUTXOsForAccount(address,uint256,uint256)'](
           RECIPIENT_ADDRESS,
           index,
@@ -2283,6 +2301,8 @@ describe('SmartAccountsRegistry', function () {
           LEDGER_CALLER,
           rBody
         );
+
+        console.log(await sarConfig.getCooperativeUnlockFee(1));
 
         const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([index], utxo.value, true);
         const receipt = await tx.wait();
@@ -2856,6 +2876,93 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([], true, { value: fee }))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
+    });
+  });
+
+  describe('Cex registry', function () {
+    before(async () => {
+      await snapshot.restore();
+    });
+
+    it('register reporter', async () => {
+      const ts = (await ethers.provider.getBlock('latest'))!.timestamp - 1;
+      const proof = await signRegisterCexAccountProof(cexRegsitry, signer1, owner.address, ts);
+
+      await cexRegsitry.connect(owner).registerReporter(signer1.address, owner.address, ts, proof);
+
+      expect(await cexRegsitry.authorizedReporter(signer1.address)).to.be.equal(owner.address);
+    });
+
+    const totalAmount = randomBigInt(8);
+    it('deposit', async function () {
+      console.log('amount', totalAmount);
+      const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        totalAmount,
+        signer1.address,
+        tweak,
+        signatures3,
+        unlockAddressScript
+      );
+      await sar.connect(operator).verifyAndStoreLockData({
+        txId,
+        vout,
+        timestamp,
+        value: totalAmount,
+        defiAddress: signer1.address,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      });
+
+      const recipientNativeBalanceBefore = await nativeLbtc.balanceOf(signer1.address);
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
+
+      expect((await nativeLbtc.balanceOf(signer1.address)) - recipientNativeBalanceBefore).to.be.eq(totalAmount);
+      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(totalAmount);
+    });
+
+    it('can not get current balance before it is reported', async () => {
+      await expect(sar.currentBalance(signer1.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+    });
+
+    const subAccountBalance = randomBigInt(6);
+    it('transfer to subaccount', async function () {
+      await nativeLbtc.connect(signer1).transfer(signer2, subAccountBalance);
+      expect(await nativeLbtc.balanceOf(signer2)).to.be.eq(subAccountBalance);
+    });
+
+    it('update balances', async function () {
+      const ts = (await ethers.provider.getBlock('latest'))!.timestamp - 1;
+      const proof = await signRegisterCexBalanceProof(cexRegsitry, owner, signer1.address, ts, subAccountBalance);
+
+      const tx = await cexRegsitry.updateBalance(signer1, subAccountBalance, ts, proof);
+      // prettier-ignore
+      await expect(tx).to.emit(cexRegsitry, 'BalanceUpdated').withArgs(signer1.address, subAccountBalance, ts);
+
+      console.log('curBalance', await sar.currentBalance(signer1.address));
+      expect(await sar.currentBalance(signer1.address)).to.be.eq(totalAmount);
+    });
+
+    it('add account to perimeter', async () => {
+      const ts = (await ethers.provider.getBlock('latest'))!.timestamp - 1;
+      const proof = await signRegisterCexAccountProof(cexRegsitry, signer2, signer1.address, ts);
+
+      await cexRegsitry.connect(signer1).addAccountToPerimeter(signer1.address, signer2.address, ts, proof);
+
+      let accounts = await cexRegsitry.subAccounts(signer1, 0, 10);
+      expect([...accounts]).to.contain.members([signer2.address]);
+    });
+
+    it('getImbalance', async () => {
+      let res = await sar.getImbalances([signer2.address]);
+      expect([...res]).to.contain.members([0n]);
     });
   });
 

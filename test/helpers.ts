@@ -1,7 +1,16 @@
 import { config, ethers, upgrades } from 'hardhat';
 import { impersonateAccount } from '@nomicfoundation/hardhat-network-helpers';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import { AddressLike, BaseContract, BigNumberish, ContractMethodArgs, randomBytes, Signature } from 'ethers';
+import {
+  AddressLike,
+  BaseContract,
+  BigNumberish,
+  ContractMethodArgs,
+  HDNodeWallet,
+  randomBytes,
+  Signature,
+  Wallet
+} from 'ethers';
 import { Consortium, NativeLBTC, StakedLBTC } from '../typechain-types';
 import { BytesLike } from 'ethers/lib.commonjs/utils/data';
 import { Libraries } from '@nomicfoundation/hardhat-ethers/types';
@@ -70,11 +79,30 @@ export function getPayloadForAction(data: any[], action: string) {
   return ACTIONS_IFACE.encodeFunctionData(action, data);
 }
 
-export function rawSign(signer: Signer, message: string): string {
-  const signingKey = new ethers.SigningKey(signer.privateKey);
+export function rawSign(signer: Signer | HardhatEthersSigner | Wallet | HDNodeWallet, message: string): string {
+  const signingKey = new ethers.SigningKey(resolvePrivateKey(signer));
   const signature = signingKey.sign(message);
 
   return signature.serialized;
+}
+
+// Returns the signer's private key, either from the attached `privateKey`
+// field (see `getSignersWithPrivateKeys`) or by deriving it from the hardhat
+// mnemonic when given a plain HardhatEthersSigner.
+function resolvePrivateKey(signer: Signer | HardhatEthersSigner | Wallet | HDNodeWallet): string {
+  if ('privateKey' in signer && signer.privateKey) {
+    return signer.privateKey;
+  }
+
+  const mnemonic = ethers.Mnemonic.fromPhrase(config.networks.hardhat.accounts.mnemonic);
+  for (let i = 0; i < 20; i++) {
+    const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonic, `m/44'/60'/0'/0/${i}`);
+    if (wallet.address.toLowerCase() === signer.address.toLowerCase()) {
+      return wallet.privateKey;
+    }
+  }
+
+  throw new Error(`rawSign: cannot resolve private key for signer ${signer.address}`);
 }
 
 export const DEFAULT_DUST_FEE_RATE = 3000;
@@ -598,4 +626,42 @@ export async function impersonateWithEth(address: string, amount: bigint = e18):
 
   console.log(`Account impersonated at address: ${account.address}`);
   return account;
+}
+/**
+ * Builds and signs a valid proof for CexRegistry.registerReporter.
+ * The contract recovers the signer of keccak256(abi.encode(chainid, registry, timestamp, reporter))
+ * directly (no EIP-191 prefix) and requires it to equal `defiAddress`, so the proof must be
+ * produced by the defi account's key over that raw digest.
+ */
+export async function signRegisterCexAccountProof(
+  registry: Addressable,
+  defiSigner: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  reporter: string,
+  timestamp: number | bigint
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['uint256', 'address', 'uint256', 'address'],
+      [chainId, registry.address, timestamp, reporter]
+    )
+  );
+  return rawSign(defiSigner, data);
+}
+
+export async function signRegisterCexBalanceProof(
+  registry: Addressable,
+  reporter: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  defiAddress: string,
+  timestamp: number | bigint,
+  amount: number | bigint
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['uint256', 'address', 'uint256', 'address', 'uint256'],
+      [chainId, registry.address, timestamp, defiAddress, amount]
+    )
+  );
+  return rawSign(reporter, data);
 }

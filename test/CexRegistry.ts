@@ -1,104 +1,120 @@
 import { ethers, network } from 'hardhat';
+import { takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import { expect } from 'chai';
-import { takeSnapshot } from '@nomicfoundation/hardhat-toolbox/network-helpers';
-import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
 import {
   Addressable,
   ASSETS_MODULE_ADDRESS,
   BSA_LOCK_CONFIRMED_SELECTOR,
-  BSA_LOCK_DISCARDED_MSG_SELECTOR,
-  BTC_STAKING_MODULE_ADDRESS,
-  calculateStorageSlot,
-  CHAIN_ID,
   deployContract,
   deployContractWithExternalLibs,
-  e18,
   encode,
   getGMPPayload,
   getPayloadForAction,
   getSignersWithPrivateKeys,
-  impersonateWithEth,
-  LEDGER_CALLER,
   LEDGER_CHAIN_ID,
   LEDGER_MAILBOX,
   NEW_VALSET,
   randomBigInt,
-  Signer,
-  signPayload
+  signPayload,
+  signRegisterCexAccountProof,
+  signRegisterCexBalanceProof,
+  Signer
 } from './helpers';
 import {
   BsaAssets,
-  BsaDepositAdapterMock,
+  CexRegistry,
   Consortium,
   Mailbox,
   NativeLBTC,
+  OffchainAdapter,
   SarConfig,
-  TeeCexRegistry
+  SmartAccountsRegistry
 } from '../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
-import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import {
-  GMPUtils,
-  SmartAccountsRegistry,
-  SpentOnRebalanceEvent
-} from '../typechain-types/contracts/bsa/SmartAccountsRegistry';
-import { CexRegistry } from '../typechain-types/contracts/bsa/adapters/CexRegistry';
-// import UTXOshortStruct = ISmartAccountRegistry.UTXOshortStruct;
 
-// const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
-// const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
-// const WRONG_UTXO_AMOUNT_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoValue()')).substring(0, 10);
-// const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
+const initialFee = 1234;
+const nonce = 1;
 
-// ISmartAccountRegistry.LockDiscardedAction enum values
-const LOCK_DISCARDED_SPENT_ON_REBALANCE = 1;
-const LOCK_DISCARDED_UNLOCKED_COOPERATIVE = 2;
-const LOCK_DISCARDED_UNLOCKED_UNILATERAL = 3;
-const LOCK_DISCARDED_REJECTED = 4;
-const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
-  .keccak256(ethers.toUtf8Bytes('BsaAssets_UnexpectedSigArrayLength()'))
-  .substring(0, 10);
-const STAGING_APPROVER_ADDRESS = '0x8b959955Aebb7cDFf15545B20fdA44BeA5A00f8F';
-const ARBITER_VERSION_PAYLOAD = {
-  semver: '0x0000000000019f86d08100000000000000000000000000000000000000000000',
-  pcr0: '0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000',
-  expiration: 1780562540n,
-  signature:
-    '0x8c7704b18b99a43dade03025cd05d877252e95348a070a2cab55bef9d14d99f961ea1dd8677b01ac6da4756f9af4ada6d38fa958f198194f961d58fea28d631f1b'
-};
+// BTC deposit fixtures (copied from test/cexRegistryE2E.ts).
+const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; // reversed byte order
+const depositTimestamp = Math.round(Date.now() / 1000) - 1;
+const tweak =
+  '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
+  'ef0123456789abcdef0123456789abcdef';
+const signatures3 = [
+  '0x' +
+    'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+    '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731',
+  '0x' +
+    'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+    '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732',
+  '0x' +
+    'a60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656' +
+    '1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733'
+];
+const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
 
-describe('TeeCexRegistry', function () {
-  let _: Signer,
-    owner: Signer,
-    treasury: Signer,
-    minter: Signer,
-    claimer: Signer,
-    operator: Signer,
-    pauser: Signer,
-    notary1: Signer,
-    notary2: Signer,
-    signer1: Signer,
-    signer2: Signer,
-    defiAdmin: Signer;
-  let consortium: Consortium & Addressable;
-  let mailbox: Mailbox & Addressable;
-  let nativeLbtc: NativeLBTC & Addressable;
-  let sar: SmartAccountsRegistry & Addressable;
-  let sarConfig: SarConfig & Addressable;
-  let cexRegistry: CexRegistry & Addressable;
-  let snapshot: SnapshotRestorer;
-  let snapshotIncompleteConfig: SnapshotRestorer;
+function buildLockConfirmedPayload(txid: string, voutN: number | bigint, amount: number | bigint): string {
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, voutN, amount]);
+  return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
+}
+
+describe('CexRegistry', () => {
+  let _: Signer;
+  let anotherReporter: Signer;
+  let defiAccount: Signer;
+  let defiAccount2: Signer;
+  let notary1: Signer;
+  let notary2: Signer;
+  let operator: Signer;
+  let owner: Signer;
+  let reporter: Signer;
+  let reporterAdmin: Signer;
+  let reporterSetter: Signer;
+  let signer1: Signer;
+  let subAccount: Signer;
+
   let sarBytes: string;
-  let approver: HardhatEthersSigner;
+  let CHAIN_ID: string;
 
-  const initialFee = 1234;
-  const nonce = 1;
+  let consortium: Consortium & Addressable;
+  let btcb: NativeLBTC & Addressable;
+  let mailbox: Mailbox & Addressable;
+  let sarConfig: SarConfig & Addressable;
+  let sar: SmartAccountsRegistry & Addressable;
+  let cexRegistry: CexRegistry & Addressable;
+  let offchainAdapter: OffchainAdapter & Addressable;
 
-  before(async function () {
+  let validityTimeframe: bigint; // BALANCE_VALIDITY_TIMEFRAME, the reportValidityTimeframe set on registration
+
+  let snapshot: SnapshotRestorer;
+
+  before(async () => {
+    // Fresh chain => deterministic deployment addresses.
     await network.provider.request({ method: 'hardhat_reset', params: [] });
-    [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2, defiAdmin] =
-      await getSignersWithPrivateKeys();
 
+    const { chainId } = await ethers.provider.getNetwork();
+    CHAIN_ID = encode(['uint256'], [chainId]);
+
+    [
+      _,
+      anotherReporter,
+      defiAccount,
+      defiAccount2,
+      notary1,
+      notary2,
+      operator,
+      owner,
+      reporter,
+      reporterAdmin,
+      reporterSetter,
+      signer1,
+      subAccount
+    ] = await getSignersWithPrivateKeys();
+
+    // 1. Consortium with known (mnemonic-derived) notary keys.
     consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
     consortium.address = await consortium.getAddress();
     await consortium
@@ -107,42 +123,32 @@ describe('TeeCexRegistry', function () {
         getPayloadForAction([1, [notary1.publicKey, notary2.publicKey], [1, 1], 2, 1], NEW_VALSET)
       );
 
-    nativeLbtc = await deployContract<NativeLBTC & Addressable>('NativeLBTC', [
-      await consortium.getAddress(),
-      treasury.address,
-      'Native LBTC name',
-      'nativeLbtcSymbol',
+    // 2. NativeLBTC (named btcb here).
+    btcb = await deployContract<NativeLBTC & Addressable>('NativeLBTC', [
+      consortium.address,
       owner.address,
-      0n //owner delay
+      'Native LBTC name',
+      'BTCb',
+      owner.address,
+      0n // owner delay
     ]);
-    nativeLbtc.address = await nativeLbtc.getAddress();
+    btcb.address = await btcb.getAddress();
 
-    // Minter
-    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), minter);
-    // Claimer
-    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.CLAIMER_ROLE(), claimer);
-    // Pauser
-    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.PAUSER_ROLE(), pauser);
-
-    // Mailbox
+    // 3. Mailbox.
     mailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
     mailbox.address = await mailbox.getAddress();
-    await mailbox.connect(owner).grantRole(await mailbox.TREASURER_ROLE(), treasury);
-    await mailbox.connect(owner).grantRole(await mailbox.PAUSER_ROLE(), pauser);
     await mailbox.connect(owner).enableMessagePath(LEDGER_CHAIN_ID, LEDGER_MAILBOX, 3);
 
-    // SmartAccountsRegistry
+    // 4. BsaAssets library + SarConfig + SmartAccountsRegistry.
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-    sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-      'SarConfig',
-      [owner.address, 0n, STAGING_APPROVER_ADDRESS],
-      true
-    );
+
+    sarConfig = await deployContract<SarConfig & Addressable>('SarConfig', [owner.address, 0n, owner.address], true);
     sarConfig.address = await sarConfig.getAddress();
+
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
+      [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address],
       true,
       { BsaAssets: bsaAssetLibAddress }
     );
@@ -150,388 +156,773 @@ describe('TeeCexRegistry', function () {
     sarBytes = encode(['address'], [sar.address]);
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
-    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
-    await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
-
+    await btcb.connect(owner).grantRole(await btcb.MINTER_ROLE(), sar.address);
+    await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), owner.address);
+    await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), owner.address);
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
 
-    cexRegistry = await deployContract<CexRegistry & Addressable>('CexRegistry', [
-      owner.address,
-      3600 * 24 * 3,
-      operator.address,
-      owner.address,
-      owner.address
-    ]);
+    // 5. CexRegistry + OffchainAdapter wiring it into the SAR. reporterSetter holds
+    cexRegistry = await deployContract<CexRegistry & Addressable>(
+      'CexRegistry',
+      [owner.address, 0n, operator.address, reporterSetter.address, reporterAdmin.address],
+      true
+    );
     cexRegistry.address = await cexRegistry.getAddress();
 
-    approver = await impersonateWithEth(STAGING_APPROVER_ADDRESS);
-    await sarConfig.connect(operator).setArbiterVersion(ARBITER_VERSION_PAYLOAD);
+    offchainAdapter = await deployContract<OffchainAdapter & Addressable>(
+      'OffchainAdapter',
+      [sar.address, 'test', cexRegistry.address],
+      false
+    );
+    offchainAdapter.address = await offchainAdapter.getAddress();
+    await sar.connect(owner).addDefiProtocol(offchainAdapter.address);
 
-    await ethers.provider.send('evm_mine');
+    validityTimeframe = await cexRegistry.BALANCE_VALIDITY_TIMEFRAME();
+
     snapshot = await takeSnapshot();
   });
 
-  describe.skip('Deployment', function () {
+  // --- helpers -------------------------------------------------------------
+
+  // Registers `reporterAddr` as the reporter for `defiSigner` (proof signed by
+  // the DeFi account itself). Sent by `reporterSetter` (REPORTER_SETTER_ROLE).
+  async function registerReporter(defiSigner: Signer, reporterAddr: string) {
+    const ts = (await time.latest()) - 1;
+    const proof = await signRegisterCexAccountProof(cexRegistry, defiSigner, reporterAddr, ts);
+    return cexRegistry.connect(reporterSetter).registerReporter(defiSigner.address, reporterAddr, ts, proof);
+  }
+
+  // Adds `subSigner` to `defiSigner`'s perimeter (proof signed by the sub-account).
+  async function addToPerimeter(defiSigner: Signer, subSigner: Signer, sender: Signer = defiSigner) {
+    const ts = (await time.latest()) - 1;
+    const proof = await signRegisterCexAccountProof(cexRegistry, subSigner, defiSigner.address, ts);
+    return cexRegistry.connect(sender).addAccountToPerimeter(defiSigner.address, subSigner.address, ts, proof);
+  }
+
+  // Builds and consortium-signs a LockConfirmed GMP message for a deposit.
+  async function prepareLockConfirmed(amount: bigint, vout: bigint): Promise<{ payloadDC: string; proofDC: string }> {
+    const msgNonce = Number(randomBigInt(8));
+    const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
+    const payloadDC = getGMPPayload(
+      LEDGER_MAILBOX,
+      LEDGER_CHAIN_ID,
+      CHAIN_ID,
+      msgNonce,
+      ASSETS_MODULE_ADDRESS,
+      sarBytes,
+      encode(['address'], [ethers.ZeroAddress]),
+      bodyDC
+    );
+    const { proof: proofDC } = await signPayload([notary1, notary2], [true, true], payloadDC);
+    return { payloadDC, proofDC };
+  }
+
+  // Deposits `amount` of btcb to `defiAddr` via the SAR lock flow.
+  async function depositToDefi(defiAddr: string, amount: bigint, vout: bigint) {
+    await sar.connect(owner).verifyAndStoreLockData({
+      txId,
+      vout,
+      timestamp: depositTimestamp,
+      value: amount,
+      defiAddress: defiAddr,
+      defiAdapterAddress: ethers.ZeroAddress,
+      tweak,
+      operatorUnlockSig: signatures3[0],
+      unlockingChallengeResolutionSig: signatures3[1],
+      rebalanceChallengeResolutionSig: signatures3[2],
+      unlockAddressScript
+    });
+    const { payloadDC, proofDC } = await prepareLockConfirmed(amount, vout);
+    await mailbox.connect(defiAccount).deliverAndHandle(payloadDC, proofDC);
+    expect(await sar.getUTXOStatus(txId, vout)).to.equal(2);
+  }
+
+  describe('Deployment', () => {
     before(async () => {
       await snapshot.restore();
     });
 
-    it('mailbox()', async function () {
-      expect(await sar.mailbox()).to.be.equal(mailbox.address);
+    it('PROOF_TIMESTAMP_VALIDITY_THRESHOLD', async () => {
+      expect(await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD()).to.equal(10n * 60n);
     });
 
-    it('token()', async function () {
-      expect(await sar.token()).to.be.equal(nativeLbtc.address);
+    it('BALANCE_VALIDITY_TIMEFRAME', async () => {
+      expect(await cexRegistry.BALANCE_VALIDITY_TIMEFRAME()).to.equal(600n * 60n);
     });
 
-    it('sarConfig()', async function () {
-      expect(await sar.sarConfig()).to.be.equal(sarConfig.address);
+    it('REPORT_DELIVERY_EXPECTED_TIMEFRAME', async () => {
+      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(3600n * 60n);
     });
 
-    it('getDefiProtocol() - not set yet', async function () {
+    it('OPERATOR_ROLE', async () => {
+      expect(await cexRegistry.OPERATOR_ROLE()).to.equal(ethers.id('OPERATOR_ROLE'));
+    });
+
+    it('REPORTER_SETTER_ROLE', async () => {
+      expect(await cexRegistry.REPORTER_SETTER_ROLE()).to.equal(ethers.id('REPORTER_SETTER_ROLE'));
+    });
+
+    it('REPORTER_ADMIN_ROLE', async () => {
+      expect(await cexRegistry.REPORTER_ADMIN_ROLE()).to.equal(ethers.id('REPORTER_ADMIN_ROLE'));
+    });
+
+    it('grants DEFAULT_ADMIN_ROLE to the default admin', async () => {
+      expect(await cexRegistry.hasRole(await cexRegistry.DEFAULT_ADMIN_ROLE(), owner.address)).to.be.true;
+    });
+
+    it('grants OPERATOR_ROLE to the lombard operator', async () => {
+      expect(await cexRegistry.hasRole(await cexRegistry.OPERATOR_ROLE(), operator.address)).to.be.true;
+    });
+
+    it('grants REPORTER_SETTER_ROLE to the reporter setter', async () => {
+      expect(await cexRegistry.hasRole(await cexRegistry.REPORTER_SETTER_ROLE(), reporterSetter.address)).to.be.true;
+    });
+
+    it('grants REPORTER_ADMIN_ROLE to the reporter admin', async () => {
+      expect(await cexRegistry.hasRole(await cexRegistry.REPORTER_ADMIN_ROLE(), reporterAdmin.address)).to.be.true;
+    });
+
+    it('reverts when initialize is called twice', async () => {
       // prettier-ignore
-      await expect(sar.getDefiProtocol(0))
-        .to.be.revertedWithCustomError(sar, 'InvalidIndex');
-    });
-
-    it('ledgerChainId()', async function () {
-      expect(await sar.ledgerChainId()).to.be.equal(LEDGER_CHAIN_ID);
-    });
-
-    it('OPERATOR_ROLE()', async function () {
-      expect(await sar.OPERATOR_ROLE()).to.be.equal(ethers.keccak256(ethers.toUtf8Bytes('OPERATOR_ROLE')));
-    });
-
-    it('DEFI_ADMIN_ROLE()', async function () {
-      expect(await sar.DEFI_ADMIN_ROLE()).to.be.equal(ethers.keccak256(ethers.toUtf8Bytes('DEFI_ADMIN_ROLE')));
-    });
-
-    it('supportsInterface()', async function () {
-      expect(await sar.supportsInterface('0x01ffc9a7')).to.be.true;
-      expect(await sar.supportsInterface('0xffffffff')).to.be.false;
-    });
-
-    it('getCurrentFee()', async function () {
-      const currentFee = await sar.getCurrentFee();
-      expect(currentFee).to.deep.equal(await sarConfig.getCurrentFee());
-      expect(currentFee.fee).to.be.eq(initialFee);
-      expect(currentFee.nonce).to.be.eq(nonce);
-    });
-
-    it('treasury() - set at initialization', async function () {
-      expect(await sar.treasury()).to.be.equal(treasury.address);
-    });
-
-    it('getCooperativeUnlockFee() - initially zero', async function () {
-      expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(0n);
+      await expect(cexRegistry.initialize(owner.address, 0n, operator.address, reporterSetter.address, reporterAdmin.address))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidInitialization');
     });
   });
 
-  describe.skip('Setters', function () {
+  describe('Reporter', () => {
+    describe('Add reporter for defiAccount', () => {
+      before(async () => {
+        await snapshot.restore();
+      });
+
+      it('authorizedReporter() reverts when reporter is not set', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.authorizedReporter(defiAccount.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+
+        const config = await cexRegistry.reporterConfig(defiAccount.address);
+        expect(config.reporter).to.equal(ethers.ZeroAddress);
+      });
+
+      it('registerReporter() reporterSetter can set for defiAccount', async () => {
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
+          .to.emit(cexRegistry, 'ReporterConfigUpdated')
+          .withArgs(defiAccount.address, reporter.address, validityTimeframe);
+      });
+
+      it('authorizedReporter() returns the registered reporter', async () => {
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(reporter.address);
+      });
+
+      it('reporterConfig contains reporter', async () => {
+        const config = await cexRegistry.reporterConfig(defiAccount.address);
+        expect(config.reporter).to.equal(reporter.address);
+        expect(config.reportValidityTimeframe).to.equal(validityTimeframe);
+        expect(config.operator).to.equal(ethers.ZeroAddress);
+      });
+
+      // A config holds a single `reporter` slot, so a DeFi account cannot have
+      // two reporters at once: registering a second one overwrites the first.
+      it('registerReporter() replaces existing reporter', async () => {
+        await registerReporter(defiAccount, anotherReporter.address);
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(anotherReporter.address);
+      });
+
+      // The reporter address is not unique across accounts, so one reporter can
+      // service multiple DeFi accounts simultaneously.
+      it('one reporter can service two DeFi accounts', async () => {
+        await registerReporter(defiAccount2, anotherReporter.address);
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(anotherReporter.address);
+        expect(await cexRegistry.authorizedReporter(defiAccount2.address)).to.equal(anotherReporter.address);
+      });
+
+      describe('registerReporter() invalid inputs', () => {
+        beforeEach(async () => {
+          await snapshot.restore();
+        });
+
+        it('reverts when the timestamp older than the validity threshold', async () => {
+          const validityThreshold = Number(await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD());
+          const ts = (await time.latest()) - validityThreshold - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        });
+
+        it('reverts when the timestamp is in the future', async () => {
+          const ts = (await time.latest()) + 2;
+          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        });
+
+        it('reverts when the proof is signed by a different account', async () => {
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, signer1, reporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+        });
+
+        it('reverts when the proof signs a different reporter than the one passed', async () => {
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, anotherReporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+        });
+
+        it('reverts when the proof is invalid', async () => {
+          const ts = (await time.latest()) - 1;
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, '0x01'))
+            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+        });
+
+        it('reverts when called without REPORTER_SETTER_ROLE', async () => {
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(signer1).registerReporter(defiAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
+            .withArgs(signer1.address, await cexRegistry.REPORTER_SETTER_ROLE());
+        });
+
+        it('reverts when the DeFi address is already a sub-account', async () => {
+          // Register a parent and put `subAccount` into its perimeter, then try to
+          // register `subAccount` itself as a DeFi account.
+          await registerReporter(defiAccount, reporter.address);
+          await addToPerimeter(defiAccount, subAccount);
+
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, reporter.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(reporterSetter).registerReporter(subAccount.address, reporter.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'WrongAddressType');
+        });
+
+        // TODO: should allow?
+        it('currently allows registering the zero address as reporter', async () => {
+          const ts = (await time.latest()) - 1;
+          let proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, ethers.ZeroAddress, ts);
+          await cexRegistry
+            .connect(reporterSetter)
+            .registerReporter(defiAccount.address, ethers.ZeroAddress, ts, proof);
+          expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(ethers.ZeroAddress);
+        });
+      });
+    });
+
+    describe('Remove reporter', () => {
+      beforeEach(async () => {
+        await snapshot.restore();
+        await registerReporter(defiAccount, reporter.address);
+      });
+
+      it('unregisterReporter() reporterAdmin can remove', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterAdmin).unregisterReporter(defiAccount.address))
+          .to.emit(cexRegistry, 'ReporterConfigUpdated')
+          .withArgs(defiAccount.address, ethers.ZeroAddress, validityTimeframe);
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(ethers.ZeroAddress);
+
+        const config = await cexRegistry.reporterConfig(defiAccount.address);
+        expect(config.reporter).to.equal(ethers.ZeroAddress);
+      });
+
+      it('can register a new reporter after unregisterReporter()', async () => {
+        await cexRegistry.connect(reporterAdmin).unregisterReporter(defiAccount.address);
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(ethers.ZeroAddress);
+
+        await registerReporter(defiAccount, anotherReporter.address);
+        expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(anotherReporter.address);
+      });
+
+      it('unregisterReporter() reverts for an unknown DeFi account', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterAdmin).unregisterReporter(signer1.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+      });
+
+      it(' unregisterReporter() reverts when called without REPORTER_ADMIN_ROLE', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).unregisterReporter(defiAccount.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await cexRegistry.REPORTER_ADMIN_ROLE());
+      });
+    });
+  });
+
+  describe('Subaccount', () => {
+    describe('Add account to a perimeter', () => {
+      beforeEach(async () => {
+        await snapshot.restore();
+        await registerReporter(defiAccount, reporter.address);
+      });
+
+      it('addAccountToPerimeter() defiAccount can add subaccount', async () => {
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+          .to.emit(cexRegistry, 'SubAccountAdded')
+          .withArgs(subAccount.address, defiAccount.address, ethers.ZeroAddress);
+
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(1n);
+        expect([...(await cexRegistry.subAccounts(defiAccount.address, 0, 10))]).to.contain.members([
+          subAccount.address
+        ]);
+      });
+
+      it('handles multiple sub-accounts in the perimeter', async () => {
+        const SUBACCOUNT_COUNT = 5;
+        const subAddresses: string[] = [];
+        for (let i = 0; i < SUBACCOUNT_COUNT; i++) {
+          const sa = ethers.Wallet.createRandom();
+          subAddresses.push(sa.address);
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, sa, defiAccount.address, ts);
+          await cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, sa.address, ts, proof);
+        }
+
+        ethers.Wallet.createRandom();
+
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(BigInt(SUBACCOUNT_COUNT));
+        expect([...(await cexRegistry.subAccounts(defiAccount.address, 0, 100))]).to.have.members(subAddresses);
+
+        // removing one leaves the others in the perimeter
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAddresses[0]);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(BigInt(SUBACCOUNT_COUNT - 1));
+        const remaining = [...(await cexRegistry.subAccounts(defiAccount.address, 0, 100))];
+        expect(remaining).to.not.contain(subAddresses[0]);
+        expect(remaining).to.have.members(subAddresses.slice(1));
+      });
+
+      it('subAccountsNumber() default is 0', async () => {
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+      });
+
+      it('subAccountsNumber() reverts for a non-DeFi account', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.subAccountsNumber(signer1.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+      });
+
+      describe('addAccountToPerimeter() invalid params', () => {
+        it('reverts for an unknown DeFi account', async () => {
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, signer1.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(signer1).addAccountToPerimeter(signer1.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+        });
+
+        it('reverts when the caller is neither the operator nor the DeFi account', async () => {
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(signer1).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+        });
+
+        it('reverts when the sub-account is itself a DeFi account', async () => {
+          await registerReporter(defiAccount2, reporter.address);
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount2, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, defiAccount2.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'WrongAddressType');
+        });
+
+        it('reverts when the timestamp is expired', async () => {
+          const proofThreshold = Number(await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD());
+          const ts = (await time.latest()) - proofThreshold - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        });
+
+        it('reverts when the timestamp is in the future', async () => {
+          const ts = (await time.latest()) + 2;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        });
+
+        it('reverts when the proof is signed by the wrong account', async () => {
+          const ts = (await time.latest()) - 1;
+          // proof signed by `signer1`, not by the sub-account being added
+          const proof = await signRegisterCexAccountProof(cexRegistry, signer1, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+        });
+
+        it('reverts when the proof is empty', async () => {
+          const ts = (await time.latest()) - 1;
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, '0x'))
+            .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+        });
+
+        it('reverts when re-adding the same sub-account to the same parent', async () => {
+          await addToPerimeter(defiAccount, subAccount);
+          const ts = (await time.latest()) - 1;
+          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, ts);
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+            .to.be.revertedWithCustomError(cexRegistry, 'NothingToDo');
+        });
+      });
+    });
+
+    describe('removeAccountFromPerimeter', () => {
+      beforeEach(async () => {
+        await snapshot.restore();
+        await registerReporter(defiAccount, reporter.address);
+        await addToPerimeter(defiAccount, subAccount);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(1n);
+      });
+
+      it('removes a sub-account: subAccountsNumber == 0 and subAccounts == []', async () => {
+        await expect(
+          cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address)
+        )
+          .to.emit(cexRegistry, 'SubAccountRemoved')
+          .withArgs(subAccount.address, defiAccount.address);
+
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+        expect([...(await cexRegistry.subAccounts(defiAccount.address, 0, 10))]).to.deep.equal([]);
+      });
+
+      describe('invalid params', () => {
+        it('reverts for an unknown DeFi account', async () => {
+          // prettier-ignore
+          await expect(cexRegistry.connect(signer1).removeAccountFromPerimeter(signer1.address, subAccount.address))
+            .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+        });
+
+        it('reverts when the caller is neither the operator nor the DeFi account', async () => {
+          // prettier-ignore
+          await expect(cexRegistry.connect(signer1).removeAccountFromPerimeter(defiAccount.address, subAccount.address))
+            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+        });
+
+        it('reverts when the account is not in the perimeter', async () => {
+          // prettier-ignore
+          await expect(cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, signer1.address))
+            .to.be.revertedWithCustomError(cexRegistry, 'NotSubAccount');
+        });
+      });
+    });
+  });
+
+  describe('setOperator', () => {
     beforeEach(async () => {
       await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
     });
 
-    describe('Defi protocol', function () {
-      it('addDefiProtocol() DeFi admin can', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
-        expect(await sar.getDefiProtocol(0)).to.be.equal(adapterAddress);
-      });
-
-      it('addDefiProtocol() rejects when called by not an DeFi admin', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        // prettier-ignore
-        await expect(sar.connect(signer1).addDefiProtocol(adapterAddress))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFI_ADMIN_ROLE());
-      });
-
-      it('addDefiProtocol() rejects when already added', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
-        // prettier-ignore
-        await expect(sar.connect(defiAdmin).addDefiProtocol(adapterAddress))
-          .to.be.revertedWithCustomError(sar, 'DefiProtocolAlreadyAdded');
-      });
-
-      it('addDefiProtocol() rejects when set to zero address', async function () {
-        const adapterAddress = ethers.ZeroAddress;
-        // prettier-ignore
-        await expect(sar.connect(defiAdmin).addDefiProtocol(adapterAddress))
-          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
-      });
-
-      it('removeDefiProtocol() owner can', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
-
-        await sar.connect(owner).removeDefiProtocol(adapterAddress);
-        // prettier-ignore
-        await expect(sar.getDefiProtocol(0))
-          .to.be.revertedWithCustomError(sar, 'InvalidIndex');
-      });
-
-      it('removeDefiProtocol() rejects when called by not an owner', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
-        // prettier-ignore
-        await expect(sar.connect(signer1).removeDefiProtocol(adapterAddress))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
-      });
-
-      it('removeDefiProtocol() rejects when does not exist', async function () {
-        const mockAdapter = await deployContract<BsaDepositAdapterMock>(
-          'BsaDepositAdapterMock',
-          [await nativeLbtc.getAddress(), 'test'],
-          false
-        );
-        const adapterAddress = await mockAdapter.getAddress();
-        // prettier-ignore
-        await expect(sar.connect(owner).removeDefiProtocol(adapterAddress))
-          .to.be.revertedWithCustomError(sar, 'DefiProtocolNotFound');
-      });
-
-      it('removeDefiProtocol() rejects when set to zero address', async function () {
-        const adapterAddress = ethers.ZeroAddress;
-        // prettier-ignore
-        await expect(sar.connect(owner).removeDefiProtocol(adapterAddress)).to.be.revertedWithCustomError(sar, 'ZeroAddress');
-      });
+    it('the DeFi account can set its operator', async () => {
+      await expect(cexRegistry.connect(defiAccount).setOperator(signer1.address))
+        .to.emit(cexRegistry, 'OperatorChanged')
+        .withArgs(defiAccount.address, signer1.address, ethers.ZeroAddress);
+      expect((await cexRegistry.reporterConfig(defiAccount.address)).operator).to.equal(signer1.address);
     });
 
-    describe('Mailbox', function () {
-      it('changeMailbox() owner can', async function () {
-        const newMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-          owner.address,
-          consortium.address,
-          0n,
-          0n
-        ]);
-        const newMailboxAddress = await newMailbox.getAddress();
+    it('reverts when called by a non-DeFi account', async () => {
+      // prettier-ignore
+      await expect(cexRegistry.connect(signer1).setOperator(signer1.address))
+        .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+    });
 
-        await sar.connect(owner).changeMailbox(newMailboxAddress);
-        expect(await sar.mailbox()).to.be.equal(newMailboxAddress);
-      });
+    it('can change the operator to another address', async () => {
+      await cexRegistry.connect(defiAccount).setOperator(signer1.address);
 
-      it('changeMailbox() rejects when called by not an owner', async function () {
-        const newMailboxAddress = ethers.Wallet.createRandom().address;
-        // prettier-ignore
-        await expect(sar.connect(signer1).changeMailbox(newMailboxAddress))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
-      });
+      await expect(cexRegistry.connect(defiAccount).setOperator(anotherReporter.address))
+        .to.emit(cexRegistry, 'OperatorChanged')
+        .withArgs(defiAccount.address, anotherReporter.address, signer1.address);
+      expect((await cexRegistry.reporterConfig(defiAccount.address)).operator).to.equal(anotherReporter.address);
+    });
 
-      it('changeMailbox() rejects when set to zero address', async function () {
-        // prettier-ignore
-        await expect(sar.connect(owner).changeMailbox(ethers.ZeroAddress))
-          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
-      });
+    it('can set the operator to the zero address to remove it', async () => {
+      await cexRegistry.connect(defiAccount).setOperator(signer1.address);
 
-      it('changeSarConfig() owner can', async function () {
-        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-          'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
+      await expect(cexRegistry.connect(defiAccount).setOperator(ethers.ZeroAddress))
+        .to.emit(cexRegistry, 'OperatorChanged')
+        .withArgs(defiAccount.address, ethers.ZeroAddress, signer1.address);
+      expect((await cexRegistry.reporterConfig(defiAccount.address)).operator).to.equal(ethers.ZeroAddress);
+    });
+  });
+
+  describe('reportValidityTimeframe', () => {
+    beforeEach(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+    });
+
+    it('returns the configured timeframe and matches reporterConfig', async () => {
+      expect(await cexRegistry.reportValidityTimeframe(defiAccount.address)).to.equal(validityTimeframe);
+      expect(await cexRegistry.reportValidityTimeframe(defiAccount.address)).to.equal(
+        (await cexRegistry.reporterConfig(defiAccount.address)).reportValidityTimeframe
+      );
+    });
+
+    it('accepts a report aged validityTimeframe - 1 (within the window)', async () => {
+      const balance = randomBigInt(6);
+      const execTs = (await time.latest()) + 100;
+      const ts = execTs - (Number(validityTimeframe) - 1);
+      const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+
+      await time.setNextBlockTimestamp(execTs);
+      // prettier-ignore
+      await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+        .to.emit(cexRegistry, 'BalanceUpdated')
+        .withArgs(defiAccount.address, balance, ts);
+    });
+
+    it('reverts for a non-DeFi account', async () => {
+      // prettier-ignore
+      await expect(cexRegistry.reportValidityTimeframe(signer1.address))
+        .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+    });
+  });
+
+  describe('updateBalance', () => {
+    beforeEach(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+      await addToPerimeter(defiAccount, subAccount);
+    });
+
+    it('reverts reading currentBalance before any report', async () => {
+      // prettier-ignore
+      await expect(sar.currentBalance(defiAccount.address))
+        .to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+    });
+
+    const cases: { name: string; defiAccountBalance: bigint; subAccountBalance: bigint }[] = [
+      {
+        name: 'split between defi and subaccount',
+        defiAccountBalance: randomBigInt(8),
+        subAccountBalance: randomBigInt(6)
+      },
+      { name: 'zero subaccount balance', defiAccountBalance: randomBigInt(8), subAccountBalance: 0n },
+      { name: 'all tokens on subaccount, defi balance 0', defiAccountBalance: 0n, subAccountBalance: randomBigInt(8) }
+    ];
+
+    cases.forEach(({ name, defiAccountBalance, subAccountBalance }) => {
+      it(name, async () => {
+        const lockAmount = defiAccountBalance + subAccountBalance;
+        const vout = randomBigInt(6);
+
+        // Deposit the full amount to the defi account.
+        await depositToDefi(defiAccount.address, lockAmount, vout);
+        expect(await btcb.balanceOf(defiAccount.address)).to.equal(lockAmount);
+
+        // Move subAccountBalance off the defi account onto the sub-account.
+        await btcb.connect(defiAccount).transfer(subAccount.address, subAccountBalance);
+        expect(await btcb.balanceOf(subAccount.address)).to.equal(subAccountBalance);
+        expect(await btcb.balanceOf(defiAccount.address)).to.equal(defiAccountBalance);
+
+        // The local reporter signs and submits the off-chain (sub-account) balance.
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          ts,
+          subAccountBalance
         );
-        const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
-
-        await sar.connect(owner).changeSarConfig(newSarConfigAddress);
-        expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
-      });
-
-      it('changeSarConfig() rejects when called by not an owner', async function () {
-        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-          'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
-        );
-        const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
+        const tx = await cexRegistry.connect(signer1).updateBalance(defiAccount.address, subAccountBalance, ts, proof);
         // prettier-ignore
-        await expect(sar.connect(signer1).changeSarConfig(newSarConfigAddress))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
-      });
+        await expect(tx).to.emit(cexRegistry, 'BalanceUpdated')
+          .withArgs(defiAccount.address, subAccountBalance, ts);
 
-      it('changeSarConfig() rejects when set to zero address', async function () {
-        // prettier-ignore
-        await expect(sar.connect(owner).changeSarConfig(ethers.ZeroAddress))
-          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
+        // currentBalance = on-chain defi balance + reported off-chain balance.
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(lockAmount);
       });
     });
 
-    describe('Ledger chain id', function () {
-      it('changeLedgerChainId() owner can', async function () {
-        const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('test-ledger-chain'));
+    it('balanceStatus() reflects the latest report', async () => {
+      const balance = randomBigInt(6);
+      const ts = (await time.latest()) - 1;
+      const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+      await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
 
-        await sar.connect(owner).changeLedgerChainId(newLedgerChainId);
-        expect(await sar.ledgerChainId()).to.be.equal(newLedgerChainId);
-      });
-
-      it('changeLedgerChainId() rejects when called by not an owner', async function () {
-        const newLedgerChainId = ethers.keccak256(ethers.toUtf8Bytes('other-ledger-chain'));
-        // prettier-ignore
-        await expect(sar.connect(signer1).changeLedgerChainId(newLedgerChainId))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
-      });
-
-      it('changeLedgerChainId() rejects when set to zero value', async function () {
-        // prettier-ignore
-        await expect(sar.connect(owner).changeLedgerChainId(ethers.ZeroHash))
-          .to.be.revertedWithCustomError(sar, 'ZeroValue');
-      });
+      const status = await cexRegistry.balanceStatus(defiAccount.address);
+      expect(status.reportedBalance).to.equal(balance);
+      expect(status.reportedTimestamp).to.equal(ts);
     });
 
-    describe('Bascule', function () {
-      it('changeBascule() owner can', async function () {
-        const newBascule = ethers.Wallet.createRandom().address;
-        await sar.connect(owner).changeBascule(newBascule);
-        expect(await sar.bascule()).to.be.equal(newBascule);
-      });
-
-      it('changeBascule() rejects when called by not an owner', async function () {
-        const newBascule = ethers.Wallet.createRandom().address;
+    describe('updateBalance() invalid inputs', () => {
+      it('reverts when the proof is signed by a non-reporter', async () => {
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) - 1;
+        // signed by `signer1`, not the registered reporter
+        const proof = await signRegisterCexBalanceProof(cexRegistry, signer1, defiAccount.address, ts, balance);
         // prettier-ignore
-        await expect(sar.connect(signer1).changeBascule(newBascule))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
       });
 
-      it('changeBascule() can set to 0 to disable', async function () {
-        const newBascule = ethers.ZeroAddress;
-        await sar.connect(owner).changeBascule(newBascule);
-        expect(await sar.bascule()).to.be.equal(newBascule);
+      it('reverts when the reported balance differs from the signed one', async () => {
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, 100n);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, 101n, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+      });
+
+      it('reverts for an account with no configured reporter', async () => {
+        // `signer1` is not registered, so its configured reporter is address(0).
+        // The proof check runs first and fails (it recovers to `reporter` != 0),
+        // so the call reverts Unauthorized before reaching the UnknownDeFiAddress
+        // check inside _updateBalance.
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, signer1.address, ts, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(signer1.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+      });
+
+      it('reverts when the timestamp is in the future', async () => {
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) + 2;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+      });
+
+      it('reverts when proof expired', async () => {
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) - Number(await cexRegistry.BALANCE_VALIDITY_TIMEFRAME());
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+      });
+
+      it('reverts when the report is older than a stored one', async () => {
+        const balance = randomBigInt(6);
+        const tsNew = (await time.latest()) - 1;
+        const proofNew = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, tsNew, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, tsNew, proofNew);
+
+        const tsOld = tsNew - 1;
+        const proofOld = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, tsOld, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, tsOld, proofOld))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
       });
     });
+  });
 
-    describe('Treasury', function () {
-      it('changeTreasury() owner can', async function () {
-        const newTreasury = signer1.address;
-        await sar.connect(owner).changeTreasury(newTreasury);
-        expect(await sar.treasury()).to.be.equal(newTreasury);
+  describe('Report deadline', () => {
+    describe('Request report', () => {
+      const reportedBalance = randomBigInt(6);
+      let validity: number;
+      let deadlineTimeframe: number;
+      let reportedTs: number;
+      let deadline: number;
+
+      before(async () => {
+        await snapshot.restore();
+        await registerReporter(defiAccount, reporter.address);
+        validity = Number(await cexRegistry.BALANCE_VALIDITY_TIMEFRAME());
+        deadlineTimeframe = Number(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME());
       });
 
-      it('changeTreasury() rejects when called by not an owner', async function () {
+      it('operator requests a balance update', async () => {
+        const execTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(execTs);
+        const expectedTs = execTs + deadlineTimeframe;
+
         // prettier-ignore
-        await expect(sar.connect(signer1).changeTreasury(treasury.address))
-          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+        await expect(cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address))
+          .to.emit(cexRegistry, 'BalanceUpdateRequested')
+          .withArgs(defiAccount.address, expectedTs);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(expectedTs);
       });
 
-      it('changeTreasury() rejects when set to zero address', async function () {
+      it('requestBalanceUpdate() reverts when called without OPERATOR_ROLE', async () => {
         // prettier-ignore
-        await expect(sar.connect(owner).changeTreasury(ethers.ZeroAddress))
-          .to.be.revertedWithCustomError(sar, 'ZeroAddress');
+        await expect(cexRegistry.connect(signer1).requestBalanceUpdate(defiAccount.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
+          .withArgs(signer1.address, await cexRegistry.OPERATOR_ROLE());
       });
 
-      it('changeTreasury() emits TreasuryChanged', async function () {
-        const newTreasury = signer1.address;
+      it('operator can request again while one is already pending (overwrites the deadline)', async () => {
+        const previous = (await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp;
+        const execTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(execTs);
+        const expectedTs = execTs + deadlineTimeframe;
+
+        await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+        const current = (await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp;
+        expect(current).to.equal(expectedTs);
+        expect(current).to.be.gt(previous);
+      });
+
+      it('reporter updates the balance within the timeframe and clears the deadline', async () => {
+        reportedTs = (await time.latest()) - 1;
         // prettier-ignore
-        await expect(sar.connect(owner).changeTreasury(newTreasury))
-          .to.emit(sar, 'TreasuryChanged')
-          .withArgs(treasury.address, newTreasury);
-      });
-    });
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, reportedTs, reportedBalance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reportedBalance, reportedTs, proof);
 
-    describe('CooperativeUnlockFee', function () {
-      it('changeCooperativeUnlockFee() fee manager can', async function () {
-        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
-        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(150n);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(0n);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(reportedBalance);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(reportedBalance);
       });
 
-      it('changeCooperativeUnlockFee() rejects when called by not a fee manager', async function () {
+      it('operator requests another update', async () => {
+        const execTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(execTs);
+        deadline = execTs + deadlineTimeframe;
+
+        await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+      });
+
+      it('balance goes stale before the deadline: deposited is uint256.max and currentBalance reverts', async () => {
+        await time.increaseTo(reportedTs + validity + 1);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(ethers.MaxUint256);
         // prettier-ignore
-        await expect(sarConfig.connect(signer1).changeCooperativeUnlockFee(100n, 10n))
-          .to.be.revertedWithCustomError(sarConfig, 'AccessControlUnauthorizedAccount')
-          .withArgs(signer1.address, await sarConfig.FEE_MANAGER_ROLE());
+        await expect(sar.currentBalance(defiAccount.address))
+          .to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
       });
 
-      it('changeCooperativeUnlockFee() emits SarConfig_CooperativeUnlockFeeChanged', async function () {
-        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
+      it('deadline expires: deposited and currentBalance drop to 0', async () => {
+        await time.increaseTo(deadline + 1);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
+      });
+
+      it('reporter can still update the balance after the deadline and heal the account', async () => {
+        const newBalance = randomBigInt(6);
+        const ts = (await time.latest()) - 1;
         // prettier-ignore
-        await expect(sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n))
-          .to.emit(sarConfig, 'SarConfig_CooperativeUnlockFeeChanged')
-          .withArgs(100n, 10n);
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, newBalance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, newBalance, ts, proof);
+
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(0n);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(newBalance);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(newBalance);
       });
 
-      it('getCooperativeUnlockFee() calculates constantFee + perDepositFee * count', async function () {
-        await sarConfig.connect(owner).grantRole(await sarConfig.FEE_MANAGER_ROLE(), operator.address);
-        await sarConfig.connect(operator).changeCooperativeUnlockFee(100n, 10n);
-        expect(await sarConfig.getCooperativeUnlockFee(0)).to.be.equal(100n);
-        expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(110n);
-        expect(await sarConfig.getCooperativeUnlockFee(10)).to.be.equal(200n);
-      });
-    });
-
-    describe('Miner fees', function () {
-      it('setInitialFee() owner can', async function () {
-        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-
-        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-          'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
-        );
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
-      });
-
-      it('setInitialFee() can not set twice', async function () {
-        const from = Math.round(Date.now() / 1000 - 10000);
-        await expect(sarConfig.connect(owner).setInitialFee(from + 1, initialFee, 0)).to.be.revertedWithCustomError(
-          sarConfig,
-          'SarConfig_NotInitialFee'
-        );
-      });
-
-      //TODO: looks strange. Is that ok?
-      it('setInitialFee() nonce can start from any height', async function () {
-        const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-        const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
-
-        const newSarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
-          'SarConfig',
-          [owner.address, 0n, consortium.address, operator.address],
-          true,
-          { BsaAssets: bsaAssetLibAddress }
-        );
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
+      it('requestBalanceUpdate() reverts for an unknown DeFi account', async () => {
+        // prettier-ignore
+        await expect(cexRegistry.connect(operator).requestBalanceUpdate(signer1.address))
+          .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
       });
     });
   });
