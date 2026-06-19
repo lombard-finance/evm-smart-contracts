@@ -188,21 +188,6 @@ describe('SmartAccountsRegistry', function () {
 
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
 
-    cexRegsitry = await deployContract<CexRegistry & Addressable>(
-      'CexRegistry',
-      [owner.address, 0n, operator.address, owner.address, owner.address],
-      true
-    );
-    cexRegsitry.address = await cexRegsitry.getAddress();
-
-    offchainAdapter = await deployContract<OffchainAdapter & Addressable>(
-      'OffchainAdapter',
-      [sar.address, 'test', cexRegsitry.address],
-      false
-    );
-    offchainAdapter.address = await offchainAdapter.getAddress();
-    await sar.connect(defiAdmin).addDefiProtocol(offchainAdapter.address);
-
     snapshot = await takeSnapshot();
 
     // await sar.on(sar.getEvent('SpentOnRebalance'), (account, txId, vout, value) => {
@@ -2882,6 +2867,20 @@ describe('SmartAccountsRegistry', function () {
   describe('Cex registry', function () {
     before(async () => {
       await snapshot.restore();
+      cexRegsitry = await deployContract<CexRegistry & Addressable>(
+        'CexRegistry',
+        [owner.address, 0n, operator.address, owner.address, owner.address],
+        true
+      );
+      cexRegsitry.address = await cexRegsitry.getAddress();
+
+      offchainAdapter = await deployContract<OffchainAdapter & Addressable>(
+        'OffchainAdapter',
+        [sar.address, 'test', cexRegsitry.address],
+        false
+      );
+      offchainAdapter.address = await offchainAdapter.getAddress();
+      await sar.connect(defiAdmin).addDefiProtocol(offchainAdapter.address);
     });
 
     it('register reporter', async () => {
@@ -2962,7 +2961,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('getImbalance', async () => {
       let res = await sar.getImbalances([signer2.address]);
-      expect([...res]).to.contain.members([0n]);
+      expect([...res]).to.contain.members([-subAccountBalance]);
     });
   });
 
