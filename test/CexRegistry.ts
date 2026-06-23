@@ -75,6 +75,7 @@ describe('CexRegistry', () => {
   let reporterSetter: Signer;
   let signer1: Signer;
   let subAccount: Signer;
+  let treasury: Signer;
 
   let sarBytes: string;
   let CHAIN_ID: string;
@@ -111,11 +112,15 @@ describe('CexRegistry', () => {
       reporterAdmin,
       reporterSetter,
       signer1,
-      subAccount
+      subAccount,
+      treasury
     ] = await getSignersWithPrivateKeys();
 
     // 1. Consortium with known (mnemonic-derived) notary keys.
-    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address], true, {
+      initializer: 'initialize',
+      unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order']
+    });
     consortium.address = await consortium.getAddress();
     await consortium
       .connect(owner)
@@ -124,18 +129,28 @@ describe('CexRegistry', () => {
       );
 
     // 2. NativeLBTC (named btcb here).
-    btcb = await deployContract<NativeLBTC & Addressable>('NativeLBTC', [
-      consortium.address,
-      owner.address,
-      'Native LBTC name',
-      'BTCb',
-      owner.address,
-      0n // owner delay
-    ]);
+    btcb = await deployContract<NativeLBTC & Addressable>(
+      'NativeLBTC',
+      [
+        await consortium.getAddress(),
+        treasury.address,
+        'Native LBTC name',
+        'nativeLbtcSymbol',
+        owner.address,
+        0n //owner delay
+      ],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
     btcb.address = await btcb.getAddress();
 
     // 3. Mailbox.
-    mailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+    mailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, 0n, 0n],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
     mailbox.address = await mailbox.getAddress();
     await mailbox.connect(owner).enableMessagePath(LEDGER_CHAIN_ID, LEDGER_MAILBOX, 3);
 
@@ -143,13 +158,19 @@ describe('CexRegistry', () => {
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
 
-    sarConfig = await deployContract<SarConfig & Addressable>('SarConfig', [owner.address, 0n, owner.address], true);
+    sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+      'SarConfig',
+      [owner.address, 0n, operator.address],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
     sarConfig.address = await sarConfig.getAddress();
 
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
       [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address],
       true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
     );
     sar.address = await sar.getAddress();
@@ -165,7 +186,8 @@ describe('CexRegistry', () => {
     cexRegistry = await deployContract<CexRegistry & Addressable>(
       'CexRegistry',
       [owner.address, 0n, operator.address, reporterSetter.address, reporterAdmin.address],
-      true
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
     );
     cexRegistry.address = await cexRegistry.getAddress();
 
