@@ -9,7 +9,7 @@ import 'hardhat-preprocessor';
 import './scripts';
 import './tasks';
 
-const importRewrites = [['@solarity/libs', '@solarity/solidity-lib/libs']];
+const importRewrites: string[][] = [];
 
 const config: HardhatUserConfig = {
   preprocess: {
