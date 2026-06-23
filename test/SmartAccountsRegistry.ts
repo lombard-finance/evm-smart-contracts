@@ -118,7 +118,10 @@ describe('SmartAccountsRegistry', function () {
     [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, signer2] =
       await getSignersWithPrivateKeys();
 
-    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address], true, {
+      initializer: 'initialize',
+      unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order']
+    });
     consortium.address = await consortium.getAddress();
     await consortium
       .connect(owner)
@@ -126,14 +129,19 @@ describe('SmartAccountsRegistry', function () {
         getPayloadForAction([1, [notary1.publicKey, notary2.publicKey], [1, 1], 2, 1], NEW_VALSET)
       );
 
-    nativeLbtc = await deployContract<NativeLBTC & Addressable>('NativeLBTC', [
-      await consortium.getAddress(),
-      treasury.address,
-      'Native LBTC name',
-      'nativeLbtcSymbol',
-      owner.address,
-      0n //owner delay
-    ]);
+    nativeLbtc = await deployContract<NativeLBTC & Addressable>(
+      'NativeLBTC',
+      [
+        await consortium.getAddress(),
+        treasury.address,
+        'Native LBTC name',
+        'nativeLbtcSymbol',
+        owner.address,
+        0n //owner delay
+      ],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
     nativeLbtc.address = await nativeLbtc.getAddress();
 
     // Minter
@@ -144,7 +152,12 @@ describe('SmartAccountsRegistry', function () {
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.PAUSER_ROLE(), pauser);
 
     // Mailbox
-    mailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+    mailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, 0n, 0n],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
     mailbox.address = await mailbox.getAddress();
     await mailbox.connect(owner).grantRole(await mailbox.TREASURER_ROLE(), treasury);
     await mailbox.connect(owner).grantRole(await mailbox.PAUSER_ROLE(), pauser);
@@ -161,6 +174,7 @@ describe('SmartAccountsRegistry', function () {
       'SarConfig',
       [owner.address, 0n, consortium.address, operator.address],
       true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
     );
     sarConfig.address = await sarConfig.getAddress();
@@ -168,6 +182,7 @@ describe('SmartAccountsRegistry', function () {
       'SmartAccountsRegistry',
       [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
       true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
     );
     sar.address = await sar.getAddress();
@@ -353,12 +368,12 @@ describe('SmartAccountsRegistry', function () {
 
     describe('Mailbox', function () {
       it('changeMailbox() owner can', async function () {
-        const newMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-          owner.address,
-          consortium.address,
-          0n,
-          0n
-        ]);
+        const newMailbox = await deployContract<Mailbox & Addressable>(
+          'Mailbox',
+          [owner.address, consortium.address, 0n, 0n],
+          true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+        );
         const newMailboxAddress = await newMailbox.getAddress();
 
         await sar.connect(owner).changeMailbox(newMailboxAddress);
@@ -386,6 +401,7 @@ describe('SmartAccountsRegistry', function () {
           'SarConfig',
           [owner.address, 0n, consortium.address, operator.address],
           true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
           { BsaAssets: bsaAssetLibAddress }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
@@ -402,6 +418,7 @@ describe('SmartAccountsRegistry', function () {
           'SarConfig',
           [owner.address, 0n, consortium.address, operator.address],
           true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
           { BsaAssets: bsaAssetLibAddress }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
@@ -533,6 +550,7 @@ describe('SmartAccountsRegistry', function () {
           'SarConfig',
           [owner.address, 0n, consortium.address, operator.address],
           true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
           { BsaAssets: bsaAssetLibAddress }
         );
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
@@ -555,6 +573,7 @@ describe('SmartAccountsRegistry', function () {
           'SarConfig',
           [owner.address, 0n, consortium.address, operator.address],
           true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
           { BsaAssets: bsaAssetLibAddress }
         );
         await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
