@@ -16,4 +16,8 @@ contract MockStrategyForShard is IStrategy {
     function requestFunding(IERC20 token, uint256 amount) external override {
         token.safeTransfer(msg.sender, amount);
     }
+
+    function asset() external pure override returns (IERC20) {
+        return IERC20(address(0));
+    }
 }
