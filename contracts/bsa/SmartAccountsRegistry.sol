@@ -46,6 +46,7 @@ contract SmartAccountsRegistry is
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event SarConfigChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
+    event RebalanceThresholdChanged(uint256 prevVal, uint256 newVal);
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION =
@@ -230,6 +231,27 @@ contract SmartAccountsRegistry is
     }
 
     /**
+     * Change the rebalnce threshold.
+     * This threshold is maximum allowed deviation about user's actual balance
+     * vs expected balance.
+     * @param newVal the new rebalance threshold in wei.
+     *
+     * Emits a {RebalanceThresholdChanged} event.
+     */
+    function changeRebalanceThreshold(
+        uint256 newVal
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        _changeRebalanceThreshold(newVal);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function rebalanceThreshold() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().rebalanceThreshold;
+    }
+
+    /**
      * @inheritdoc ISmartAccountRegistry
      */
     function getArbiterVersion(
@@ -285,7 +307,7 @@ contract SmartAccountsRegistry is
         uint256 expectedBalance_ = accountInfo_.expectedBalance;
         uint256 currentBalance_ = _currentBalance(account_, true);
 
-        if (expectedBalance_ <= currentBalance_) {
+        if (expectedBalance_ <= currentBalance_ + $.rebalanceThreshold) {
             revert NoImbalance();
         }
 
@@ -405,10 +427,11 @@ contract SmartAccountsRegistry is
     function isImbalanced(
         address account_
     ) external view override returns (bool) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
         return
-            _getSmartAccountsRegistryStorage()
-                .accountInfo[account_]
-                .expectedBalance > _currentBalance(account_, true);
+            $.accountInfo[account_].expectedBalance >
+            _currentBalance(account_, true) + $.rebalanceThreshold;
     }
 
     /**
@@ -890,6 +913,13 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit LedgerChainIdChanged($.ledgerChainId, newVal);
         $.ledgerChainId = newVal;
+    }
+
+    function _changeRebalanceThreshold(uint256 newVal) internal {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit RebalanceThresholdChanged($.rebalanceThreshold, newVal);
+        $.rebalanceThreshold = newVal;
     }
 
     function _getUTXOsForAccount(
