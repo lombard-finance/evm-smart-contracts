@@ -8,6 +8,12 @@ interface IDeFiProtocolAdapter {
     function name() external view returns (string memory);
 
     /// @dev Collateral token is fixed per adapter (set from SmartAccountsRegistry at deployment).
+    ///      This function returns the total amount of token if collected (redeemed) from destinatio
+    ///      right now. In some cases this amount will be less that amount deposited due to the
+    ///      rounding in math calculations. Ex. user deposits token to the vault and gets shares.
+    ///      If immedeately after deposit user triggers redeem the token amount returned mmight be
+    ///      a bit less because of rounding to floor in converting token amount to shares amount and
+    ///      then back to token amount.
     function deposited(address depositor) external view returns (uint256);
 
     /// @dev Pulls tokens from msg.sender. Implementations may restrict `msg.sender` to SmartAccountsRegistry.

@@ -28,4 +28,5 @@ struct SmartAccountsRegistryStorage {
     ISarConfig config;
     IBSABascule bascule;
     address payable treasury;
+    uint256 rebalanceThreshold;
 }

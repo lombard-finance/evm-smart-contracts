@@ -181,6 +181,8 @@ interface ISmartAccountRegistry {
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
      * based on the rebalance strategy. Can be called by onyone.
+     * This function allows current balance to be less that expected balance by amount of rebalance
+     * threshold configured by contract admin.
      *
      * @param account_ the account to rebalance
      * @param utxoLimit_ the max number of UTXO to be the target for rebalance
@@ -401,4 +403,11 @@ interface ISmartAccountRegistry {
      * @dev The address of SAR config.
      */
     function sarConfig() external view returns (ISarConfig);
+
+    /**
+     * Rebalnce threshold getter.
+     * @dev This threshold is maximum allowed deviation about user's actual balance
+     *      vs expected balance.
+     */
+    function rebalanceThreshold() external view returns (uint256);
 }
