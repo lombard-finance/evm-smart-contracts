@@ -8,7 +8,7 @@ import {
   impersonateWithEth,
   LEDGER_CHAIN_ID,
   Signer
-} from './helpers';
+} from '../helpers';
 import {
   AAVEv3ProtocolAdapter,
   AAVEv4ProtocolAdapter,
@@ -20,8 +20,9 @@ import {
   ISpokeConfig,
   MintableERC20,
   MorphoProtocolAdapter,
+  SarConfig,
   SmartAccountsRegistry
-} from '../typechain-types';
+} from '../../typechain-types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
 /**
@@ -90,6 +91,13 @@ describe('BsaDefiAdapters', () => {
 
     const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
     const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    const sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+      'SarConfig',
+      [deployer.address, 0n, deployer.address],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+    );
+    sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
       [
@@ -98,10 +106,11 @@ describe('BsaDefiAdapters', () => {
         ethers.Wallet.createRandom().address,
         wrappedBtcAddress,
         LEDGER_CHAIN_ID,
-        ethers.Wallet.createRandom().address,
-        ethers.Wallet.createRandom().address
+        sarConfig.address,
+        deployer.address
       ],
       true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
     );
     sar.address = await sar.getAddress();

@@ -19,7 +19,7 @@ import {
   signRegisterCexAccountProof,
   signRegisterCexBalanceProof,
   Signer
-} from './helpers';
+} from '../helpers';
 import {
   BsaAssets,
   CexRegistry,
@@ -29,7 +29,7 @@ import {
   OffchainAdapter,
   SarConfig,
   SmartAccountsRegistry
-} from '../typechain-types';
+} from '../../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
 
 const initialFee = 1234;
@@ -770,6 +770,8 @@ describe('CexRegistry', () => {
 
         // currentBalance = on-chain defi balance + reported off-chain balance.
         expect(await sar.currentBalance(defiAccount.address)).to.equal(lockAmount);
+        // The sub-account holds funds it never locked, so it reads as a surplus (negative imbalance).
+        expect((await sar.getImbalances([subAccount.address]))[0]).to.equal(-subAccountBalance);
       });
     });
 

@@ -1,7 +1,7 @@
 import { ethers } from 'hardhat';
 import { expect } from 'chai';
-import { deployContract } from './helpers';
-import { MintableERC20, MockSmartAccountRegistry, MorphoProtocolAdapter } from '../typechain-types';
+import { deployContract } from '../helpers';
+import { MintableERC20, MockSmartAccountRegistry, MorphoProtocolAdapter } from '../../typechain-types';
 import { Addressable } from 'ethers';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
