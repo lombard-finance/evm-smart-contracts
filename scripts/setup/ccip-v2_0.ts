@@ -334,16 +334,23 @@ task('ccip-v2_0-hooks-update-ccv-configs', 'Applies CCV config updates')
     const ccvConfigs: AdvancedPoolHooks.CCVConfigArgStruct[] = [];
 
     for (let i = 0; i < chainSelectors.length; i++) {
+      // ccvConfigs.push({
+      //   remoteChainSelector: chainSelectors[i],
+      //   outboundCCVs: requiredCCVs,
+      //   thresholdOutboundCCVs: [],
+      //   inboundCCVs: [],
+      //   thresholdInboundCCVs: []
+      // });
+      // ccvConfigs.push({
+      //   remoteChainSelector: chainSelectors[i],
+      //   outboundCCVs: [],
+      //   thresholdOutboundCCVs: [],
+      //   inboundCCVs: requiredCCVs,
+      //   thresholdInboundCCVs: []
+      // });
       ccvConfigs.push({
         remoteChainSelector: chainSelectors[i],
         outboundCCVs: requiredCCVs,
-        thresholdOutboundCCVs: [],
-        inboundCCVs: [],
-        thresholdInboundCCVs: []
-      });
-      ccvConfigs.push({
-        remoteChainSelector: chainSelectors[i],
-        outboundCCVs: [],
         thresholdOutboundCCVs: [],
         inboundCCVs: requiredCCVs,
         thresholdInboundCCVs: []
@@ -365,6 +372,7 @@ task('ccip-v2_0-pool-apply-chain-updates', 'Applies token pool chain updates')
   .addParam('chainSelectors', 'The remote chain selectors')
   .addParam('remoteTokens', 'The list of remote token addresses')
   .addParam('remotePools', 'The list of remote pool addresses')
+  .addFlag('overwrite', 'Old cahin configs for the same chain selectors will be deleted if true')
   .addFlag('populate', 'Show transaction data and do not broadcast')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
@@ -375,12 +383,14 @@ task('ccip-v2_0-pool-apply-chain-updates', 'Applies token pool chain updates')
       chainSelectors: chainSelectorsStr,
       remoteTokens: remoteTokensStr,
       remotePools: remotePoolsStr,
+      overwrite,
       populate
     } = taskArgs;
 
     const chainSelectors = chainSelectorsStr.split(',');
     const remoteTokens = remoteTokensStr.split(',');
     const remotePools = remotePoolsStr.split(',');
+    const toDelete = overwrite ? chainSelectors : [];
 
     if (chainSelectors.length != remoteTokens.length) {
       throw new Error('list of remoteTokens malformed');
@@ -395,8 +405,8 @@ task('ccip-v2_0-pool-apply-chain-updates', 'Applies token pool chain updates')
 
     for (let i = 0; i < chainSelectors.length; i++) {
       const rpbs: string[] = remotePools[i].split('|');
-      rpbs.forEach((element: string) => {
-        element.length != 42 ? element : encoder.encode(['address'], [element]);
+      rpbs.forEach((element: string, i) => {
+        rpbs[i] = element.length != 42 ? element : encoder.encode(['address'], [element]);
       });
       chainUpdates.push({
         remoteChainSelector: chainSelectors[i],
@@ -416,10 +426,10 @@ task('ccip-v2_0-pool-apply-chain-updates', 'Applies token pool chain updates')
       });
     }
     if (populate) {
-      const txData = await pool.applyChainUpdates.populateTransaction([], chainUpdates);
+      const txData = await pool.applyChainUpdates.populateTransaction(toDelete, chainUpdates);
       console.log(`applyChainUpdates: ${JSON.stringify(txData, null, 2)}`);
     } else {
-      const tx = await pool.applyChainUpdates([], chainUpdates);
+      const tx = await pool.applyChainUpdates(toDelete, chainUpdates);
       await tx.wait(2);
     }
 
