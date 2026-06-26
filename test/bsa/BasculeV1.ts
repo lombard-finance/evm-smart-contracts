@@ -15,8 +15,8 @@ import {
   randomBigInt,
   rawSign,
   Signer
-} from './helpers';
-import { BSABasculeV1, IBSABascule } from '../typechain-types';
+} from '../helpers';
+import { BSABasculeV1, IBSABascule } from '../../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-toolbox/network-helpers/src/helpers/takeSnapshot';
 import { randomBytes } from 'ethers';
 
