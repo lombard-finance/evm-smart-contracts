@@ -9,6 +9,10 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
+/// @title DeFi vault adapter
+/// @author Lombard.Finance
+/// @dev Adapter to check user balance on DeFiVaultWrapper
+/// @custom:security-contact security@lombard.finance
 contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 

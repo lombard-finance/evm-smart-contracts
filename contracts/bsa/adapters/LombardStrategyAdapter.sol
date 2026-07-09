@@ -11,6 +11,10 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
+/// @title Lombard Strategy adapter
+/// @author Lombard.Finance
+/// @dev Adapter to check user balance on Lombard Strategy
+/// @custom:security-contact security@lombard.finance
 contract LombardStrategyAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 

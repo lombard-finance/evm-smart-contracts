@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
+/// @title ISarConfig
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface ISarConfig {
     struct ArbiterVersion {
         bytes32 semver; // semantic version of the arbiter major (2 bytes) || minor (2 bytes) || patch (2 bytes) || bytes4(sha256(prereleasetag)) || bytes4(sha256(buildtag)) || 00...00 (18 bytes)

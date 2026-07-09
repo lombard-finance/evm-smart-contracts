@@ -7,6 +7,8 @@ import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+/// @title AAVE v4 ProtocolAdapter
+/// @author Lombard.Finance
 /// @dev One Aave v4 hub + one spoke reserve per adapter.
 ///
 ///      Aave v4 `Spoke.supply` only allows callers that are a **position manager** for `onBehalfOf`.
@@ -18,6 +20,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 ///      That is separate from ERC-20 approvals: SAR mints/pulls the same asset as this reserve’s
 ///      `underlying` (exposed as `token`). The position-manager step is per-user on the Spoke and
 ///      must succeed or `supply` reverts (unauthorized).
+/// @custom:security-contact security@lombard.finance
 contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 

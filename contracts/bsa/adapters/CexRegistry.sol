@@ -9,6 +9,10 @@ import {ICexRegistry} from "../interfaces/ICexRegistry.sol";
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {ISarConfig} from "../interfaces/ISarConfig.sol";
 
+/// @title CEX Registry
+/// @author Lombard.Finance
+/// @dev Registry that keeps track of CEX master account and their perimeters
+/// @custom:security-contact security@lombard.finance
 contract CexRegistry is
     IOffchainControlledRegistry,
     ICexRegistry,

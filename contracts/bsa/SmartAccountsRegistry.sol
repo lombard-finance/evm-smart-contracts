@@ -20,6 +20,9 @@ import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
 
+/// @title Smart Accounts Registry
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
     ISmartAccountRegistry,

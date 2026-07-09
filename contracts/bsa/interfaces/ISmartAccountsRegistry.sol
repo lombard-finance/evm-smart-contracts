@@ -5,6 +5,9 @@ import "./ISarConfig.sol";
 import "./IDeFiProtocolAdapter.sol";
 import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
+/// @title ISmartAccountRegistry
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface ISmartAccountRegistry {
     error Unauthorized();
     error NoImbalance();

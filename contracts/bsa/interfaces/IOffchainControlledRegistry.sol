@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+/// @title IOffchainControlledRegistry
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface IOffchainControlledRegistry {
     struct AuthorizationConfig {
         address reporter;

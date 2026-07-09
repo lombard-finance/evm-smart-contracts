@@ -8,6 +8,9 @@ import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {INotaryConsortium} from "../consortium/INotaryConsortium.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
 
+/// @title SarConfig
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SarConfig is
     ISarConfig,

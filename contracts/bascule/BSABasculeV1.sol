@@ -13,7 +13,7 @@ import {IBSABascule} from "./interfaces/IBSABascule.sol";
 /// The mint reporter submits those mints here; `validateMint` lets the AssetRouter confirm
 /// a mint was reported before executing it.
 ///
-/// @custom:security-contact legal@lombard.finance
+/// @custom:security-contact security@lombard.finance
 contract BSABasculeV1 is IBSABascule, Pausable, AccessControlDefaultAdminRules {
     // Describes the state of a mint in the mintHistory.
     enum MintState {

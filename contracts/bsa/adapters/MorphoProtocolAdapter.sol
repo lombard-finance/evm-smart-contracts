@@ -10,8 +10,11 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 
+/// @title Morpho Protocol adapter
+/// @author Lombard.Finance
 /// @dev One Morpho Blue market per adapter instance. Collateral asset is `market.collateralToken`;
 ///      SAR should use the same asset when minting / approving this adapter.
+/// @custom:security-contact security@lombard.finance
 contract MorphoProtocolAdapter is
     IDeFiProtocolAdapter,
     IMorphoSupplyCallback,

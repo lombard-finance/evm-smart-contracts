@@ -4,8 +4,14 @@ pragma solidity ^0.8.24;
 import {IPool} from "@aave-dao/aave-v3-origin/src/contracts/interfaces/IPool.sol";
 import {IPoolDataProvider} from "@aave-dao/aave-v3-origin/src/contracts/interfaces/IPoolDataProvider.sol";
 
+/// @title IAAVEPool
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface IAAVEPool is IPool {}
 
+/// @title IHub
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface IHub {
     /// @notice Asset position and configuration data.
     /// @dev liquidity The liquidity available to be accessed, expressed in asset units.
@@ -98,6 +104,9 @@ interface IHub {
 
 type ReserveFlags is uint8;
 
+/// @title ISpoke
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface ISpoke {
     /// @notice Reserve level data.
     /// @dev underlying The address of the underlying asset.
@@ -206,6 +215,9 @@ interface ISpoke {
     function getReserveCount() external view returns (uint256);
 }
 
+/// @title ISpokeConfig
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface ISpokeConfig {
     /// @notice Updates the active flag of a spoke's position manager.
     /// @param spoke The address of the Spoke.

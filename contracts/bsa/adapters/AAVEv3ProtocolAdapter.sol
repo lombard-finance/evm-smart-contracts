@@ -7,8 +7,11 @@ import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+/// @title AAVE v3 ProtocolAdapter
+/// @author Lombard.Finance
 /// @dev `aaveLendingPool` is Aave’s `IPoolDataProvider` (same address used for `getUserReserveData`).
 ///      The actual `IPool` used for `supply` is read once from `POOL()`.
+/// @custom:security-contact security@lombard.finance
 contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 

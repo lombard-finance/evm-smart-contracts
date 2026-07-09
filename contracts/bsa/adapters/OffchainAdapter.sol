@@ -6,6 +6,11 @@ import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegi
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 
+/// @title Offchain adapter
+/// @author Lombard.Finance
+/// @dev Adapter to check user balance on CEX and similar registries
+///      that are trusted to return correct user balanc ewithout on-chain proof
+/// @custom:security-contact security@lombard.finance
 contract OffchainAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;

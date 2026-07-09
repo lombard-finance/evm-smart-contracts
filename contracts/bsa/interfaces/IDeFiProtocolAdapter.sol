@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+/// @title IDeFiProtocolAdapter
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 interface IDeFiProtocolAdapter {
     error UnexpectedToken();
 

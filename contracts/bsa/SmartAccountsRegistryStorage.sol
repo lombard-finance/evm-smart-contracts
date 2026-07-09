@@ -7,6 +7,8 @@ import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
 import {ISmartAccountRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 
+/// @title Smart Accounts Registry
+/// @author Lombard.Finance
 /// @notice ERC-7201 namespaced storage for `SmartAccountsRegistry`, hoisted to a free
 /// struct so externally-linked libraries (e.g. `BsaAssets`) can take a single
 /// `SmartAccountsRegistryStorage storage $` parameter and access fields via slot offsets.
@@ -15,6 +17,8 @@ import {ISmartAccountRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 /// verification, which Solidity disallows in interfaces. Field order is part of the
 /// on-chain storage layout and MUST NOT change without bumping the namespace string.
 /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
+/// @custom:security-contact security@lombard.finance
+/// @custom:oz-upgrades-unsafe-allow external-library-linking
 struct SmartAccountsRegistryStorage {
     IMailbox mailbox;
     address token;

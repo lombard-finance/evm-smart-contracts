@@ -14,6 +14,9 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
 import {BytesArrays} from "./Arrays.sol";
 import {Assets} from "../../LBTC/libraries/Assets.sol";
 
+/// @title BsaAssets
+/// @author Lombard.Finance
+/// @custom:security-contact security@lombard.finance
 library BsaAssets {
     using SafeERC20 for IERC20;
     using EnumerableSet for EnumerableSet.AddressSet;
