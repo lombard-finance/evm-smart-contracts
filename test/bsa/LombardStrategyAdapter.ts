@@ -15,7 +15,8 @@ import {
   LEDGER_MAILBOX,
   NEW_VALSET,
   randomBigInt,
-  Signer
+  Signer,
+  UNLIMITED_MINTER_CONFIG
 } from '../helpers';
 import {
   deliverUtxoData,
@@ -113,9 +114,16 @@ describe('LombardStrategyAdapter', function () {
 
     nativeLbtc = await deployContract<NativeLBTC & Addressable>(
       'NativeLBTC',
-      [consortium.address, treasury.address, 'Native LBTC', 'nLBTC', owner.address, 0n],
+      [
+        await consortium.getAddress(),
+        treasury.address,
+        'Native LBTC name',
+        'nativeLbtcSymbol',
+        owner.address,
+        0n //owner delay
+      ],
       true,
-      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+      true
     );
     nativeLbtc.address = await nativeLbtc.getAddress();
 
@@ -153,7 +161,9 @@ describe('LombardStrategyAdapter', function () {
     sarBytes = encode(['address'], [sar.address]);
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
+    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MANAGER_ROLE(), owner);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
+    await nativeLbtc.connect(owner).setMinterLimit(sar.address, UNLIMITED_MINTER_CONFIG);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 0, 1);
@@ -451,7 +461,7 @@ describe('LombardStrategyAdapter', function () {
 
     it('when recipient is blocklisted', async function () {
       const oracle = await ethers.getContractAt('BlocklistOracle', await strategy.blocklistOracle());
-      await oracle.connect(owner).blockAccount(recipient.address);
+      await oracle.connect(owner).blockAccount([recipient.address]);
 
       // prettier-ignore
       await expect(depositThroughBsa(txId, ONE_SHARE, adapter.address))

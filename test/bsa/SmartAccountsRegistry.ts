@@ -23,7 +23,8 @@ import {
   NEW_VALSET,
   randomBigInt,
   Signer,
-  signPayload
+  signPayload,
+  UNLIMITED_MINTER_CONFIG
 } from '../helpers';
 import {
   BsaAssets,
@@ -120,13 +121,15 @@ describe('SmartAccountsRegistry', function () {
         0n //owner delay
       ],
       true,
-      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+      true
     );
     nativeLbtc.address = await nativeLbtc.getAddress();
 
+    await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MANAGER_ROLE(), owner);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), minter);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.CLAIMER_ROLE(), claimer);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.PAUSER_ROLE(), pauser);
+    await nativeLbtc.connect(owner).setMinterLimit(minter.address, UNLIMITED_MINTER_CONFIG);
 
     // Mailbox
     mailbox = await deployContract<Mailbox & Addressable>(
@@ -167,6 +170,7 @@ describe('SmartAccountsRegistry', function () {
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await nativeLbtc.connect(owner).grantRole(await nativeLbtc.MINTER_ROLE(), sar.address);
+    await nativeLbtc.connect(owner).setMinterLimit(sar.address, UNLIMITED_MINTER_CONFIG);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);

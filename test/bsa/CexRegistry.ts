@@ -18,7 +18,8 @@ import {
   signPayload,
   signRegisterCexAccountProof,
   signRegisterCexBalanceProof,
-  Signer
+  Signer,
+  UNLIMITED_MINTER_CONFIG
 } from '../helpers';
 import {
   BsaAssets,
@@ -140,7 +141,7 @@ describe('CexRegistry', () => {
         0n //owner delay
       ],
       true,
-      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+      true
     );
     btcb.address = await btcb.getAddress();
 
@@ -177,7 +178,9 @@ describe('CexRegistry', () => {
     sarBytes = encode(['address'], [sar.address]);
 
     await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
+    await btcb.connect(owner).grantRole(await btcb.MANAGER_ROLE(), owner);
     await btcb.connect(owner).grantRole(await btcb.MINTER_ROLE(), sar.address);
+    await btcb.connect(owner).setMinterLimit(sar.address, UNLIMITED_MINTER_CONFIG);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), owner.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), owner.address);
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);

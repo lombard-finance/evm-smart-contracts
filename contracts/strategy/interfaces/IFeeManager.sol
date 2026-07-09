@@ -7,7 +7,7 @@ pragma solidity 0.8.24;
 ///      posted `pricePerShare`; `totalAssets()` may overstate economic NAV until the next `postPricePerShare`
 ///      reconciles fee-minted supply against operator NAV.
 ///      Management fee share math uses full `totalSupply()`; treasury-held fee shares compound into later accruals.
-/// @custom:security-contact legal@lombard.finance
+/// @custom:security-contact security@lombard.finance
 interface IFeeManager {
     /// @notice Annual management fee rate was updated (bps).
     event ManagementFeeBpsSet(address indexed account, uint16 bps);
@@ -40,10 +40,10 @@ interface IFeeManager {
         uint256 newHighWaterMark
     );
 
-    /// @param bps The management fee rate that failed validation (must be < 10_000).
-    error FeeManager_ManagementFeeBpsTooHigh(uint16 bps);
-    /// @param bps The performance fee rate that failed validation (must be < 10_000).
-    error FeeManager_PerformanceFeeBpsTooHigh(uint16 bps);
+    /// @dev The management fee rate failed validation (must be < 10_000).
+    error FeeManager_ManagementFeeBpsTooHigh();
+    /// @dev The performance fee rate failed validation (must be < 10_000).
+    error FeeManager_PerformanceFeeBpsTooHigh();
     /// @dev Accrued fee shares require a non-zero recipient when settling via fee `bps` setters.
     error FeeManager_FeeRecipientRequired();
     /// @param pricePerShare Current `pricePerShare` when the harvest was attempted.

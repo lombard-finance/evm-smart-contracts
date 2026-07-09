@@ -13,7 +13,7 @@ import {StrategyBaseUpgradeable} from "./StrategyBaseUpgradeable.sol";
 ///      `managementFeeTreasury` compound into later accruals (intended; treasury balance is not excluded).
 ///      Fee mints dilute holders by increasing `totalSupply` without asset inflow; posted `pricePerShare` is unchanged,
 ///      so `totalAssets()` may overstate backing until the next `postPricePerShare` reconciles against operator NAV.
-/// @custom:security-contact legal@lombard.finance
+/// @custom:security-contact security@lombard.finance
 abstract contract FeeManagerUpgradeable is
     StrategyBaseUpgradeable,
     IFeeManager
@@ -76,7 +76,7 @@ abstract contract FeeManagerUpgradeable is
         uint16 bps
     ) external onlyRole(DEFAULT_ADMIN_ROLE) nonReentrant {
         if (bps >= _BPS_DENOMINATOR)
-            revert FeeManager_ManagementFeeBpsTooHigh(bps);
+            revert FeeManager_ManagementFeeBpsTooHigh();
         _accrueManagementFee();
         _getFeeManagerStorage().managementFeeBps = bps;
         emit ManagementFeeBpsSet(_msgSender(), bps);
@@ -112,7 +112,7 @@ abstract contract FeeManagerUpgradeable is
         bool forfeitAccrued
     ) external onlyRole(DEFAULT_ADMIN_ROLE) nonReentrant {
         if (bps >= _BPS_DENOMINATOR)
-            revert FeeManager_PerformanceFeeBpsTooHigh(bps);
+            revert FeeManager_PerformanceFeeBpsTooHigh();
         FeeManagerStorage storage $ = _getFeeManagerStorage();
         _harvestPerformanceFee($, feeRecipient, forfeitAccrued);
         $.performanceFeeBps = bps;

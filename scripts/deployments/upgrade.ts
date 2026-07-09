@@ -1,7 +1,7 @@
 import { task } from 'hardhat/config';
 import { CustomRuntimeEnvironment } from '../cre';
 import { populateSchedule, schedule } from '../helpers';
-import { Libraries } from '@nomicfoundation/hardhat-ethers/types';
+import { parseLibrariesArg } from '../helpers/linkedLibraries';
 
 task('upgrade-proxy', 'Upgrades proxy contract')
   .addParam('proxy', 'The address of the proxy contract')
@@ -9,6 +9,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
   .addOptionalParam('timelock', 'The address of timelock contract')
   .addOptionalParam('timelockDelay', 'The timelock delay in seconds')
   .addOptionalParam('timelockSalt', 'The salt to use for the upgrade')
+  .addOptionalParam('libraries', 'Comma-separated linked libraries as LibraryName:address', '')
   .addParam('calldata', 'The calldata to execute during upgrade', '0x')
   .addOptionalParam('externalLibs', 'The external libs to be linked to the contract')
   .addFlag('populate', 'Show tx data to execute later')
@@ -21,16 +22,14 @@ task('upgrade-proxy', 'Upgrades proxy contract')
       timelock: timelockArg,
       timelockDelay: timelockDelayArg,
       timelockSalt: timelockSaltArg,
-      externalLibs
+      libraries
     } = taskArgs;
 
     const cre = new CustomRuntimeEnvironment(hre);
 
     const proxyAdmin = await cre.getProxyAdmin(proxy);
 
-    let extLibs = externalLibs && JSON.parse(externalLibs);
-
-    const impl = await cre.deployImplementation(contractName, extLibs);
+    const impl = await cre.deployImplementation(contractName, parseLibrariesArg(libraries));
 
     if (!populate && !timelockArg) {
       const upgradeTx = await proxyAdmin.upgradeAndCall(proxy, impl, calldata);

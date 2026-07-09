@@ -4,7 +4,7 @@ pragma solidity 0.8.24;
 /// @title IAsyncRedemption
 /// @notice Asynchronous redemption: optional redeem fee in shares, pending requests, and operator-settled fulfillment.
 /// @dev This implementation does not use ERC-4626 `withdraw` / `redeem` for settlement; underlying is paid on `fulfillRedeemRequests`.
-/// @custom:security-contact legal@lombard.finance
+/// @custom:security-contact security@lombard.finance
 interface IAsyncRedemption {
     /// @dev Per `requestRedeem` ticket; global totals mirror open requests.
     /// @dev `owner` and `requestBlock` pack into a single storage slot (160 + 96 bits).
@@ -59,24 +59,16 @@ interface IAsyncRedemption {
     /// @notice Fee shares sent to treasury on a redemption request.
     event RedeemFeeCharged(address indexed treasury, uint256 feeShares);
 
-    /// @param bps The redeem fee rate that failed validation (must be < 10_000).
-    error AsyncRedemption_RedeemFeeBpsTooHigh(uint16 bps);
+    /// @dev The redeem fee rate failed validation (must be < 10_000).
+    error AsyncRedemption_RedeemFeeBpsTooHigh();
 
     error AsyncRedemption_NothingToFulfill(uint256 requestId);
 
-    /// @param feeShares The redeem fee shares that failed validation (must be < shares).
-    error AsyncRedemption_FeeSharesGreaterThanShares(
-        uint256 feeShares,
-        uint256 shares
-    );
+    /// @dev The redeem fee shares failed validation (must be < shares).
+    error AsyncRedemption_FeeSharesGreaterThanShares();
 
-    error AsyncRedemption_ZeroAssets(uint256 shares);
+    error AsyncRedemption_ZeroAssets();
 
     /// @notice A request cannot be fulfilled in the same block it was created in.
-    /// @param requestId The request whose fulfillment was attempted too early.
-    /// @param requestBlock Block in which the request was created.
-    error AsyncRedemption_FulfillTooEarly(
-        uint256 requestId,
-        uint256 requestBlock
-    );
+    error AsyncRedemption_FulfillTooEarly(uint256 requestId);
 }
