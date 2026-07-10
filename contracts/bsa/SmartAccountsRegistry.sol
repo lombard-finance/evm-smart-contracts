@@ -603,6 +603,22 @@ contract SmartAccountsRegistry is
         BsaAssets.verifyAndStoreLockData($, lockPendingMsg);
     }
 
+    /**
+     * Restricted method to register UTXO lock data on chain.
+     * This function does not presume any data validation to be enforced.
+     * It trusts the caller.
+     * The behaviour is the similar to the version for one UTXO
+     * @param lockPendingSet information about a set of UTXOs
+     *
+     */
+    function verifyAndStoreLockDataBatch(
+        BsaAssets.LockPendingSet calldata lockPendingSet
+    ) external onlyRole(OPERATOR_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        BsaAssets.verifyAndStoreLockData($, lockPendingSet);
+    }
+
     /* internal functions */
 
     function __SmartAccountsRegistry_init(
