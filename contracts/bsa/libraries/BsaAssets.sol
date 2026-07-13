@@ -326,15 +326,19 @@ library BsaAssets {
     }
 
     /// @notice This is a variant of verifyAndStoreLockData that can process
-    /// a set of UTXOs for the same defiAddress (the same depositor). 
+    /// a set of UTXOs for the same defiAddress (the same depositor).
     /// This function presumes that all UTXO in the set should be handled the same way.
     function verifyAndStoreLockData(
         SmartAccountsRegistryStorage storage $,
         LockPendingSet memory lockSet
     ) external {
         for (uint256 i; i < lockSet.elements.length; i++) {
-            bytes32 utxoId = keccak256(abi.encode(lockSet.txId, lockSet.elements[i].vout));
-            if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
+            bytes32 utxoId = keccak256(
+                abi.encode(lockSet.txId, lockSet.elements[i].vout)
+            );
+            if (
+                $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
+            ) {
                 revert ISmartAccountRegistry.UTXOAlreadyUsed();
             }
 
@@ -345,7 +349,9 @@ library BsaAssets {
             // skip re-hashing the mapping slot.
             ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
             if (td.unlockAddressScript.length == 0) {
-                td.unlockAddressScript = lockSet.elements[i].unlockAddressScript;
+                td.unlockAddressScript = lockSet
+                    .elements[i]
+                    .unlockAddressScript;
             } else if (
                 !BytesArrays.Same(
                     td.unlockAddressScript,
