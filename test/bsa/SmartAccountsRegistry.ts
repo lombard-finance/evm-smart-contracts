@@ -939,13 +939,12 @@ describe('SmartAccountsRegistry', function () {
   describe('Mint batch', function () {
     // Builds a lock element with the shared dummy sigs; tests vary only what matters
     // (vout, and — for the mismatch case — the unlock script).
-    const lockElement = (vout: bigint, script: string = unlockAddressScript) => ({
+    const lockElement = (vout: bigint) => ({
       vout,
       value: amount,
       operatorUnlockSig: signature1,
       unlockingChallengeResolutionSig: signature2,
-      rebalanceChallengeResolutionSig: signature3,
-      unlockAddressScript: script
+      rebalanceChallengeResolutionSig: signature3
     });
 
     before(async () => {
@@ -962,6 +961,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
+        unlockAddressScript,
         elements: [lockElement(vout)]
       });
       // prettier-ignore
@@ -985,6 +985,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
+        unlockAddressScript,
         elements: [lockElement(firstVout)]
       });
       await sar.connect(operator).verifyAndStoreLockDataBatch({
@@ -993,6 +994,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
+        unlockAddressScript,
         elements: [lockElement(secondVout)]
       });
 
@@ -1012,6 +1014,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
+        unlockAddressScript,
         elements: vouts.map(vout => lockElement(vout))
       });
       await expect(tx).to.emit(sar, 'LockPending');
@@ -1034,6 +1037,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
+        unlockAddressScript,
         elements: vouts.map(vout => lockElement(vout))
       });
 
@@ -1072,6 +1076,7 @@ describe('SmartAccountsRegistry', function () {
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
+          unlockAddressScript,
           elements: [lockElement(vout), lockElement(vout)]
         })
       ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
@@ -1085,6 +1090,7 @@ describe('SmartAccountsRegistry', function () {
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak: randomHex(112),
+        unlockAddressScript,
         elements: []
       });
       await expect(tx).to.not.emit(sar, 'LockPending');
@@ -1092,6 +1098,16 @@ describe('SmartAccountsRegistry', function () {
     });
 
     it('verifyAndStoreLockDataBatch() rejects a mismatched unlock script in the set', async function () {
+      const tweakLocal = randomHex(112);
+      await sar.connect(operator).verifyAndStoreLockDataBatch({
+        txId,
+        timestamp,
+        defiAddress: dstAddress,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak: tweakLocal,
+        unlockAddressScript,
+        elements: [lockElement(randomBigInt(6))]
+      });
       // Every element in a batch shares one tweak key, so their unlock scripts must match.
       await expect(
         sar.connect(operator).verifyAndStoreLockDataBatch({
@@ -1099,8 +1115,9 @@ describe('SmartAccountsRegistry', function () {
           timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
-          tweak: randomHex(112),
-          elements: [lockElement(randomBigInt(6)), lockElement(randomBigInt(6), unlockAddressScript1)]
+          tweak: tweakLocal,
+          unlockAddressScript: unlockAddressScript1,
+          elements: [lockElement(randomBigInt(6)), lockElement(randomBigInt(6))]
         })
       ).to.be.revertedWithCustomError(sar, 'WrongUnlockScriptAddress');
     });
@@ -1114,6 +1131,7 @@ describe('SmartAccountsRegistry', function () {
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
+          unlockAddressScript,
           elements: [lockElement(randomBigInt(6))]
         })
       )
