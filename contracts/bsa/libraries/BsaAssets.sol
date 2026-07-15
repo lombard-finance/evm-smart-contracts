@@ -56,6 +56,7 @@ library BsaAssets {
         address defiAdapterAddress;
         bytes tweak;
         LockPendingElement[] elements;
+        bytes unlockAddressScript;
     }
 
     struct LockPendingElement {
@@ -64,7 +65,6 @@ library BsaAssets {
         bytes operatorUnlockSig;
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
-        bytes unlockAddressScript;
     }
 
     struct LockConfirmedMsg {
@@ -332,6 +332,27 @@ library BsaAssets {
         SmartAccountsRegistryStorage storage $,
         LockPendingSet memory lockSet
     ) external {
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
+        );
+        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
+        // skip re-hashing the mapping slot.
+        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
+        if (td.unlockAddressScript.length == 0) {
+            td.unlockAddressScript = lockSet.unlockAddressScript;
+        } else if (
+            !BytesArrays.Same(
+                td.unlockAddressScript,
+                lockSet.unlockAddressScript
+            )
+        ) {
+            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
+        }
+
+        if (td.tweak.length == 0) {
+            td.tweak = lockSet.tweak;
+        }
+
         for (uint256 i; i < lockSet.elements.length; i++) {
             bytes32 utxoId = keccak256(
                 abi.encode(lockSet.txId, lockSet.elements[i].vout)
@@ -340,29 +361,6 @@ library BsaAssets {
                 $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
             ) {
                 revert ISmartAccountRegistry.UTXOAlreadyUsed();
-            }
-
-            bytes32 tweakKey = keccak256(
-                abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
-            );
-            // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
-            // skip re-hashing the mapping slot.
-            ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
-            if (td.unlockAddressScript.length == 0) {
-                td.unlockAddressScript = lockSet
-                    .elements[i]
-                    .unlockAddressScript;
-            } else if (
-                !BytesArrays.Same(
-                    td.unlockAddressScript,
-                    lockSet.elements[i].unlockAddressScript
-                )
-            ) {
-                revert ISmartAccountRegistry.WrongUnlockScriptAddress();
-            }
-
-            if (td.tweak.length == 0) {
-                td.tweak = lockSet.tweak;
             }
 
             $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
