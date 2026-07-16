@@ -87,8 +87,8 @@ interface ISmartAccountRegistry {
         bytes32 txId;
         uint32 vout;
         uint64 timestamp;
-        bytes32 tweakKey;
         address dstAddress;
+        bytes32 tweakKey;
         bytes unlockingChallengeResolutionSig;
         bytes rebalanceChallengeResolutionSig;
         bytes operatorUnlockSig;
