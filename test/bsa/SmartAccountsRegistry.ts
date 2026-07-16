@@ -599,9 +599,18 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.vout).to.be.equal(0n);
       expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal('0x');
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal('0x');
-      expect(details.utxo.operatorUnlockSig).to.be.equal('0x');
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal([
+        '0x0000000000000000000000000000000000000000000000000000000000000000',
+        '0x0000000000000000000000000000000000000000000000000000000000000000'
+      ]);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal([
+        '0x0000000000000000000000000000000000000000000000000000000000000000',
+        '0x0000000000000000000000000000000000000000000000000000000000000000'
+      ]);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.equal([
+        '0x0000000000000000000000000000000000000000000000000000000000000000',
+        '0x0000000000000000000000000000000000000000000000000000000000000000'
+      ]);
       expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal('0x');
@@ -646,9 +655,9 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
       expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
@@ -757,9 +766,9 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
       expect(details.utxo.dstAddress).to.be.equal(dstAddress);
-      expect(details.utxo.operatorUnlockSig).to.be.equal(signature1);
-      expect(details.utxo.unlockingChallengeResolutionSig).to.be.equal(signature2);
-      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.equal(signature3);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
       expect(details.utxo.defiAdapterAddress).to.be.equal(ethers.ZeroAddress);
 
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);

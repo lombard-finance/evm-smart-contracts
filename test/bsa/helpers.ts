@@ -49,12 +49,18 @@ export const tweak =
   'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
   'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
   'ef0123456789abcdef0123456789abcdef';
-export const signature1 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731';
-export const signature2 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732';
-export const signature3 =
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a56561b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733';
+export const signature1: [string, string] = [
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
+  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731'
+];
+export const signature2: [string, string] = [
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
+  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732'
+];
+export const signature3: [string, string] = [
+  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
+  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733'
+];
 export const signatures3 = [signature1, signature2, signature3];
 export const signatures1 = [signature1];
 export const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
@@ -83,7 +89,7 @@ export async function deliverUtxoData(
   dstAddress: string,
   defiAdapterAddress: string,
   tweak: string,
-  signatures: string[],
+  signatures: string[][],
   unlockAddressScript: string,
   sarBytes: string,
   notaries: Signer[],
@@ -104,6 +110,10 @@ export async function deliverUtxoData(
   );
   const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
 
+  if (signatures.length < 3 || signatures[0].length != 2 || signatures[1].length != 2 || signatures[2].length != 2) {
+    throw new Error('wrong signature array');
+  }
+
   await sar.connect(operator).verifyAndStoreLockData({
     txId,
     vout,
@@ -112,9 +122,9 @@ export async function deliverUtxoData(
     defiAddress: dstAddress,
     defiAdapterAddress,
     tweak,
-    operatorUnlockSig: signatures[0],
-    unlockingChallengeResolutionSig: signatures[1],
-    rebalanceChallengeResolutionSig: signatures[2],
+    operatorUnlockSig: signatures[0] as [string, string],
+    unlockingChallengeResolutionSig: signatures[1] as [string, string],
+    rebalanceChallengeResolutionSig: signatures[2] as [string, string],
     unlockAddressScript
   });
   return mailbox.connect(signer).deliverAndHandle(payloadDC, proofDC);
@@ -134,7 +144,7 @@ export interface BsaDepositKit {
     amount: number | bigint,
     dstAddress: string,
     tweak: string,
-    signatures: string[],
+    signatures: string[][],
     unlockAddressScript: string,
     defiAdapterAddress?: string,
     sendLockPending?: boolean
@@ -191,9 +201,9 @@ export function createBsaDepositKit(ctx: {
           defiAddress: dstAddress,
           defiAdapterAddress,
           tweak,
-          operatorUnlockSig: signatures[0],
-          unlockingChallengeResolutionSig: signatures[1],
-          rebalanceChallengeResolutionSig: signatures[2],
+          operatorUnlockSig: signatures[0] as [string, string],
+          unlockingChallengeResolutionSig: signatures[1] as [string, string],
+          rebalanceChallengeResolutionSig: signatures[2] as [string, string],
           unlockAddressScript
         });
       }
