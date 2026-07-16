@@ -42,9 +42,9 @@ library BsaAssets {
         /// @dev Not part of tweak data; lock-related only (zero if not set).
         address defiAdapterAddress;
         bytes tweak;
-        bytes operatorUnlockSig;
-        bytes unlockingChallengeResolutionSig;
-        bytes rebalanceChallengeResolutionSig;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
         bytes unlockAddressScript;
     }
 
@@ -62,9 +62,9 @@ library BsaAssets {
     struct LockPendingElement {
         uint32 vout;
         uint256 value;
-        bytes operatorUnlockSig;
-        bytes unlockingChallengeResolutionSig;
-        bytes rebalanceChallengeResolutionSig;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
     }
 
     struct LockConfirmedMsg {

@@ -89,9 +89,9 @@ interface ISmartAccountRegistry {
         uint64 timestamp;
         address dstAddress;
         bytes32 tweakKey;
-        bytes unlockingChallengeResolutionSig;
-        bytes rebalanceChallengeResolutionSig;
-        bytes operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
+        bytes32[2] operatorUnlockSig;
         /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of dstAddress.
         address defiAdapterAddress;
     }
