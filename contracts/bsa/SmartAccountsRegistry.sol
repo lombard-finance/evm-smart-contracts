@@ -19,6 +19,7 @@ import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
+import {LChainId} from "../libs/LChainId.sol";
 
 /// @title Smart Accounts Registry
 /// @author Lombard.Finance
@@ -584,6 +585,13 @@ contract SmartAccountsRegistry is
             _getSmartAccountsRegistryStorage().config.getFee(
                 uint64(block.timestamp)
             );
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function defiChainId() external view returns (bytes32) {
+        return LChainId.get();
     }
 
     /**

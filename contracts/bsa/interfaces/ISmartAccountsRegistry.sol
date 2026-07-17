@@ -413,4 +413,10 @@ interface ISmartAccountRegistry {
      *      vs expected balance.
      */
     function rebalanceThreshold() external view returns (uint256);
+
+    /**
+     * Getter for DeFiChainID
+     * @dev  DeFiChainID is 32 bytes representation of chainId in case of EVM chain.
+     */
+    function defiChainId() external view returns (bytes32);
 }
