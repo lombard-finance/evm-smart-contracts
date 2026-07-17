@@ -9,6 +9,7 @@ import {
   LEDGER_CHAIN_ID,
   LEDGER_MAILBOX,
   randomBigInt,
+  randomHex,
   Signer,
   signPayload
 } from '../helpers';
@@ -49,18 +50,9 @@ export const tweak =
   'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
   'ef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd' +
   'ef0123456789abcdef0123456789abcdef';
-export const signature1: [string, string] = [
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
-  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff731'
-];
-export const signature2: [string, string] = [
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
-  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff732'
-];
-export const signature3: [string, string] = [
-  '0xa60686714f636459799c018eae4270900659efdb5c8958a5c96f77d76c0a5656',
-  '0x1b7f54523ccd2492a134a578af3e3a4912a4c09561f7f97a4ec4538e9c9ff733'
-];
+export const signature1: [string, string] = [randomHex(32), randomHex(32)];
+export const signature2: [string, string] = [randomHex(32), randomHex(32)];
+export const signature3: [string, string] = [randomHex(32), randomHex(32)];
 export const signatures3 = [signature1, signature2, signature3];
 export const signatures1 = [signature1];
 export const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';

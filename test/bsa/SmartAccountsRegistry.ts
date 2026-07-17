@@ -1,6 +1,6 @@
 import { ethers, network } from 'hardhat';
 import { expect } from 'chai';
-import { takeSnapshot } from '@nomicfoundation/hardhat-toolbox/network-helpers';
+import { takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
 import {
   Addressable,
@@ -66,6 +66,8 @@ import {
   vout,
   WRONG_UTXO_STATUS_ERROR
 } from './helpers';
+type LockPendingElementStruct =
+  import('../../typechain-types/contracts/bsa/SmartAccountsRegistry').BsaAssets.LockPendingElementStruct;
 
 describe('SmartAccountsRegistry', function () {
   let _: Signer,
@@ -948,12 +950,12 @@ describe('SmartAccountsRegistry', function () {
   describe('Mint batch', function () {
     // Builds a lock element with the shared dummy sigs; tests vary only what matters
     // (vout, and — for the mismatch case — the unlock script).
-    const lockElement = (vout: bigint) => ({
+    const lockElement = (vout: bigint): LockPendingElementStruct => ({
       vout,
       value: amount,
-      operatorUnlockSig: signature1,
-      unlockingChallengeResolutionSig: signature2,
-      rebalanceChallengeResolutionSig: signature3
+      unlockingChallengeResolutionSig: [randomHex(32), randomHex(32)],
+      rebalanceChallengeResolutionSig: [randomHex(32), randomHex(32)],
+      operatorUnlockSig: [randomHex(32), randomHex(32)]
     });
 
     before(async () => {
@@ -963,6 +965,7 @@ describe('SmartAccountsRegistry', function () {
     it('verifyAndStoreLockDataBatch() reports a single utxo', async function () {
       const tweak = randomHex(112);
       const vout = randomBigInt(6);
+      const lock = lockElement(vout);
 
       const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
         txId,
@@ -971,7 +974,7 @@ describe('SmartAccountsRegistry', function () {
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
         unlockAddressScript,
-        elements: [lockElement(vout)]
+        elements: [lock]
       });
       // prettier-ignore
       await expect(tx)
@@ -980,7 +983,40 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
       const details = await sar.getUTXODetails(txId, vout);
+
+      expect(details.utxo.value).to.be.eq(lock.value);
+      expect(details.utxo.txId).to.be.eq(txId);
+      expect(details.utxo.vout).to.be.eq(lock.vout);
+      expect(details.utxo.timestamp).to.be.eq(timestamp);
+      expect(details.utxo.dstAddress).to.be.eq(dstAddress);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(lock.unlockingChallengeResolutionSig);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(lock.rebalanceChallengeResolutionSig);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.eq(lock.operatorUnlockSig);
+
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+    });
+
+    it('verifyAndStoreLockDataBatch() reports several utxos under one tweak', async function () {
+      const tweak = randomHex(112);
+      const vouts = [randomBigInt(6), randomBigInt(6)];
+
+      const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
+        txId,
+        timestamp,
+        defiAddress: dstAddress,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        unlockAddressScript,
+        elements: vouts.map(vout => lockElement(vout))
+      });
+      await expect(tx).to.emit(sar, 'LockPending');
+
+      const firstKey = (await sar.getUTXODetails(txId, vouts[0])).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(txId, vouts[1])).utxo.tweakKey;
+      expect(await sar.getUTXOStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
+      expect(await sar.getUTXOStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
+      expect(secondKey).to.be.equal(firstKey);
+      expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
 
     it('verifyAndStoreLockDataBatch() can report more utxos to existing tweak', async function () {
@@ -1009,29 +1045,6 @@ describe('SmartAccountsRegistry', function () {
 
       const firstKey = (await sar.getUTXODetails(txId, firstVout)).utxo.tweakKey;
       const secondKey = (await sar.getUTXODetails(txId, secondVout)).utxo.tweakKey;
-      expect(secondKey).to.be.equal(firstKey);
-      expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
-    });
-
-    it('verifyAndStoreLockDataBatch() reports several utxos under one tweak', async function () {
-      const tweak = randomHex(112);
-      const vouts = [randomBigInt(6), randomBigInt(6)];
-
-      const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
-        txId,
-        timestamp,
-        defiAddress: dstAddress,
-        defiAdapterAddress: ethers.ZeroAddress,
-        tweak,
-        unlockAddressScript,
-        elements: vouts.map(vout => lockElement(vout))
-      });
-      await expect(tx).to.emit(sar, 'LockPending');
-
-      const firstKey = (await sar.getUTXODetails(txId, vouts[0])).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(txId, vouts[1])).utxo.tweakKey;
-      expect(await sar.getUTXOStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
-      expect(await sar.getUTXOStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
