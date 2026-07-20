@@ -103,5 +103,10 @@ interface ISarConfig {
      * @param anchorValue The anchor output value for CPFP fee bumping
      * @param nonce The nonce should be exactly the nonce of the latest fee + 1
      */
-    function addNewFee(uint64 timestamp, uint32 fee, uint32 anchorValue, uint16 nonce) external;
+    function addNewFee(
+        uint64 timestamp,
+        uint32 fee,
+        uint32 anchorValue,
+        uint16 nonce
+    ) external;
 }
