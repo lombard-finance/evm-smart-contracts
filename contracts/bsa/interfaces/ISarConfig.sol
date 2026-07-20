@@ -15,6 +15,7 @@ interface ISarConfig {
     struct Fee {
         uint64 timestamp; // timestamp when fee is becomes applicable
         uint32 fee; // The fee amount in satoshis
+        uint32 anchorValue; // The value of the anchor output in satoshis
         uint16 nonce; // The fee update nonce
     }
 
@@ -93,12 +94,19 @@ interface ISarConfig {
     ) external view returns (uint256);
 
     /**
-     * Set new miner fee applicable from the timestam.
+     * Set new miner fee applicable from the timestamp. The anchor output value is also provided
+     * in case Child Pays For Parent fee mechanism is required because of network conditions.
      * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
      *
      * @param timestamp The timestamp of the memont when fee becomes applicable.
      * @param fee The fee amount.
+     * @param anchorValue The anchor output value for CPFP fee bumping
      * @param nonce The nonce should be exactly the nonce of the latest fee + 1
      */
-    function addNewFee(uint64 timestamp, uint32 fee, uint16 nonce) external;
+    function addNewFee(
+        uint64 timestamp,
+        uint32 fee,
+        uint32 anchorValue,
+        uint16 nonce
+    ) external;
 }
