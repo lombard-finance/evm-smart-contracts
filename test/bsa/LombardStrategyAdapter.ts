@@ -166,7 +166,7 @@ describe('LombardStrategyAdapter', function () {
     await nativeLbtc.connect(owner).setMinterLimit(sar.address, UNLIMITED_MINTER_CONFIG);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
-    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 0, 1);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), 0, 0, 1);
 
     // Strategy accounted in LBTC: asset == sar.token(), DirectConverter (1:1) for LBTC deposits.
     const blocklistFactory = await ethers.getContractFactory('BlocklistOracle');
