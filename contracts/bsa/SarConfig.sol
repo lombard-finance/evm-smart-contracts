@@ -238,7 +238,7 @@ contract SarConfig is
                 nonce
             );
         }
-        $.feeList.push(Fee(timestamp, fee, anchorValue, nonce));
+        $.feeList.push(Fee(timestamp, fee, nonce, anchorValue));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);
     }
 

@@ -15,8 +15,8 @@ interface ISarConfig {
     struct Fee {
         uint64 timestamp; // timestamp when fee is becomes applicable
         uint32 fee; // The fee amount in satoshis
-        uint32 anchorValue; // The value of the anchor output in satoshis
         uint16 nonce; // The fee update nonce
+        uint32 anchorValue; // The value of the anchor output in satoshis
     }
 
     event SarConfig_ArbiterVersionSet(
