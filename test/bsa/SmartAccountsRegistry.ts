@@ -2295,7 +2295,7 @@ describe('SmartAccountsRegistry', function () {
 
         console.log(await sarConfig.getCooperativeUnlockFee(1));
 
-        const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([index], utxo.value, true);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([index], utxo.value);
         const receipt = await tx.wait();
         // @ts-ignore
         gas.push(receipt?.gasUsed);
@@ -2335,9 +2335,7 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        const tx = await sar
-          .connect(recipient)
-          ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: i }], true);
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: i }]);
         const receipt = await tx.wait();
         // @ts-ignore
         gas.push(receipt?.gasUsed);
@@ -2409,7 +2407,7 @@ describe('SmartAccountsRegistry', function () {
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)'](arg.unlockedUtxos, totalAmount, true);
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)'](arg.unlockedUtxos, totalAmount);
         const receipt = await tx.wait();
         console.log('Tx Gas', receipt?.gasUsed);
 
@@ -2469,7 +2467,7 @@ describe('SmartAccountsRegistry', function () {
           expectedGmpMessages.push(regex);
         });
 
-        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[],bool)'](utxosToUnlock, true);
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])'](utxosToUnlock);
         const receipt = await tx.wait();
         console.log('Tx Gas', receipt?.gasUsed);
 
@@ -2504,13 +2502,13 @@ describe('SmartAccountsRegistry', function () {
 
       const indexes = [...Array(numberOfUtxos).keys()];
       await expect(
-        sar.connect(recipient)['unlock(uint256[],uint256,bool)'](indexes, balanceBefore, true)
+        sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, balanceBefore)
       ).to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
     });
 
     it('unlock rejects when the list is empty', async function () {
       // prettier-ignore
-      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([],true))
+      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[])']([]))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
 
@@ -2530,9 +2528,7 @@ describe('SmartAccountsRegistry', function () {
         expect(await sarConfig.getCooperativeUnlockFee(1)).to.equal(expectedFee);
 
         const utxo = utxos[0];
-        const tx = await sar
-          .connect(recipient)
-          ['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: expectedFee });
+        const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
@@ -2548,7 +2544,7 @@ describe('SmartAccountsRegistry', function () {
         const totalValue = utxos[0].value + utxos[1].value + utxos[2].value;
         const tx = await sar
           .connect(recipient)
-          ['unlock(uint256[],uint256,bool)'](indexes, totalValue, true, { value: expectedFee });
+          ['unlock(uint256[],uint256)'](indexes, totalValue, { value: expectedFee });
 
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -totalValue);
         await expect(tx).to.changeEtherBalance(treasury, expectedFee);
@@ -2565,7 +2561,7 @@ describe('SmartAccountsRegistry', function () {
         const correctFee = await sarConfig.getCooperativeUnlockFee(1);
         // prettier-ignore
         await expect(
-          sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxos[0].value, true, { value: correctFee - 1n })
+          sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value, { value: correctFee - 1n })
         ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
       });
 
@@ -2573,7 +2569,7 @@ describe('SmartAccountsRegistry', function () {
         // Sending just the constant part is not enough for 1 UTXO
         // prettier-ignore
         await expect(
-          sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxos[0].value, true, { value: CONSTANT_FEE })
+          sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value, { value: CONSTANT_FEE })
         ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
       });
 
@@ -2582,7 +2578,7 @@ describe('SmartAccountsRegistry', function () {
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE;
         const tx = await sar
           .connect(recipient)
-          ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], true, { value: expectedFee });
+          ['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx).to.changeEtherBalance(treasury, expectedFee);
@@ -2643,7 +2639,7 @@ describe('SmartAccountsRegistry', function () {
       );
       const regex = new RegExp(rPayload.replace('75bcd15', '[0-9a-f]{7}'));
 
-      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, false);
+      const tx = await sar.connect(recipient)['unilateralUnlock(uint256[],uint256)']([0], utxo.value);
       // prettier-ignore
       await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
       // prettier-ignore
@@ -2674,7 +2670,7 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar
         .connect(recipient)
-        ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], false);
+        ['unilateralUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }]);
       // prettier-ignore
       await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
       // prettier-ignore
@@ -2690,7 +2686,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         recipient.sendTransaction({
           to: await sar.getAddress(),
-          data: sar.interface.encodeFunctionData('unlock(uint256[],uint256,bool)', [[0n], utxo.value, false]),
+          data: sar.interface.encodeFunctionData('unilateralUnlock(uint256[],uint256)', [[0n], utxo.value]),
           value: 1n
         })
       ).to.be.reverted;
@@ -2698,7 +2694,7 @@ describe('SmartAccountsRegistry', function () {
 
     it('unilateralUnlock rejects when the list is empty', async function () {
       // prettier-ignore
-      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([],false))
+      await expect(sar.connect(recipient)['unilateralUnlock((bytes32,uint32)[])']([]))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
   });
@@ -2767,7 +2763,7 @@ describe('SmartAccountsRegistry', function () {
       );
       const regex = new RegExp(rPayload.replace('75bcd15', '[0-9a-f]{7}'));
 
-      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: fee });
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: fee });
 
       // prettier-ignore
       await expect(tx)
@@ -2803,7 +2799,7 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar
         .connect(recipient)
-        ['unlock((bytes32,uint32)[],bool)']([{ txId: utxo.txId, vout: utxo.vout }], true, { value: fee });
+        ['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: fee });
 
       // prettier-ignore
       await expect(tx)
@@ -2822,9 +2818,7 @@ describe('SmartAccountsRegistry', function () {
       expect(fee).to.be.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * BigInt(coopUtxoCount));
 
       const indexes = [...Array(coopUtxoCount).keys()];
-      const tx = await sar
-        .connect(recipient)
-        ['unlock(uint256[],uint256,bool)'](indexes, coopTotalDeposited, true, { value: fee });
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, coopTotalDeposited, { value: fee });
 
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -coopTotalDeposited);
       await expect(tx).to.changeEtherBalance(treasury, fee);
@@ -2834,7 +2828,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
-        sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee - 1n })
+        sar.connect(recipient)['unlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee - 1n })
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
     });
 
@@ -2842,7 +2836,7 @@ describe('SmartAccountsRegistry', function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
       // prettier-ignore
       await expect(
-        sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], coopUtxos[0].value, true, { value: fee + 1n })
+        sar.connect(recipient)['unlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n })
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
     });
 
@@ -2852,7 +2846,7 @@ describe('SmartAccountsRegistry', function () {
       expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(0n);
 
       const utxo = coopUtxos[0];
-      const tx = await sar.connect(recipient)['unlock(uint256[],uint256,bool)']([0], utxo.value, true, { value: 0n });
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: 0n });
 
       // prettier-ignore
       await expect(tx)
@@ -2865,7 +2859,7 @@ describe('SmartAccountsRegistry', function () {
       // Fee for 0 UTXOs is just the constant fee; must pass fee gate to reach EmptyArray check
       const fee = await sarConfig.getCooperativeUnlockFee(0);
       // prettier-ignore
-      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[],bool)']([], true, { value: fee }))
+      await expect(sar.connect(recipient)['unlock((bytes32,uint32)[])']([], { value: fee }))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
   });

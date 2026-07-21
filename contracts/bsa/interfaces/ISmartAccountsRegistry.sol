@@ -193,32 +193,46 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * Cooperatively unlocks the specified utxos from the account, paying a fee (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
      */
     function unlock(
         uint256[] calldata utxoIndexes_,
-        uint256 amount_,
-        bool cooperative_
+        uint256 amount_
     ) external payable;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * Cooperatively unlocks the specified utxos from the account, paying a fee (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side.
      *
      * @param utxos_ the the utxos to withdraw
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
      */
-    function unlock(
-        UTXOshort[] calldata utxos_,
-        bool cooperative_
-    ) external payable;
+    function unlock(UTXOshort[] calldata utxos_) external payable;
+
+    /**
+     * Unilaterally unlocks the specified utxos from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for pulling the corresponding BTC from the vault
+     * on the Bitcoin side.
+     *
+     * @param utxoIndexes_ the indexes of the utxos to withdraw
+     * @param amount_ the total amount of BTC caller is willing to unlock
+     */
+    function unilateralUnlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
+    ) external;
+
+    /**
+     * Unilaterally unlocks the specified utxos from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for pulling the corresponding BTC from the vault
+     * on the Bitcoin side.
+     *
+     * @param utxos_ the the utxos to withdraw
+     */
+    function unilateralUnlock(UTXOshort[] calldata utxos_) external;
 
     /**
      * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
