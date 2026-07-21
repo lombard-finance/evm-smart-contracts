@@ -94,6 +94,7 @@ describe('SmartAccountsRegistry', function () {
   let depositKit: BsaDepositKit;
 
   const initialFee = 1234;
+  const anchorValue = 330;
   const nonce = 1;
 
   before(async function () {
@@ -178,7 +179,7 @@ describe('SmartAccountsRegistry', function () {
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);
 
-    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, nonce);
 
     snapshot = await takeSnapshot();
 
@@ -234,6 +235,7 @@ describe('SmartAccountsRegistry', function () {
       const currentFee = await sar.getCurrentFee();
       expect(currentFee).to.deep.equal(await sarConfig.getCurrentFee());
       expect(currentFee.fee).to.be.eq(initialFee);
+      expect(currentFee.anchorValue).to.be.eq(anchorValue);
       expect(currentFee.nonce).to.be.eq(nonce);
     });
 
@@ -382,7 +384,9 @@ describe('SmartAccountsRegistry', function () {
           { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
+        await newSarConfig
+          .connect(owner)
+          .setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, 0);
 
         await sar.connect(owner).changeSarConfig(newSarConfigAddress);
         expect(await sar.sarConfig()).to.be.equal(newSarConfigAddress);
@@ -398,7 +402,9 @@ describe('SmartAccountsRegistry', function () {
           { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
         );
         const newSarConfigAddress = await newSarConfig.getAddress();
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
+        await newSarConfig
+          .connect(owner)
+          .setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, 0);
         // prettier-ignore
         await expect(sar.connect(signer1).changeSarConfig(newSarConfigAddress))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
@@ -547,15 +553,16 @@ describe('SmartAccountsRegistry', function () {
           true,
           { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
         );
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 0);
+        await newSarConfig
+          .connect(owner)
+          .setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, 0);
       });
 
       it('setInitialFee() can not set twice', async function () {
         const from = Math.round(Date.now() / 1000 - 10000);
-        await expect(sarConfig.connect(owner).setInitialFee(from + 1, initialFee, 0)).to.be.revertedWithCustomError(
-          sarConfig,
-          'SarConfig_NotInitialFee'
-        );
+        await expect(
+          sarConfig.connect(owner).setInitialFee(from + 1, initialFee, anchorValue, 0)
+        ).to.be.revertedWithCustomError(sarConfig, 'SarConfig_NotInitialFee');
       });
 
       it('setInitialFee() nonce can start from any height', async function () {
@@ -568,7 +575,9 @@ describe('SmartAccountsRegistry', function () {
           true,
           { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
         );
-        await newSarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, 1000);
+        await newSarConfig
+          .connect(owner)
+          .setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, 1000);
       });
     });
   });

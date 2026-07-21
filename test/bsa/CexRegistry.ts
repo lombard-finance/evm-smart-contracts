@@ -34,6 +34,7 @@ import {
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
 
 const initialFee = 1234;
+const anchorValue = 330;
 const nonce = 1;
 
 // BTC deposit fixtures (copied from test/cexRegistryE2E.ts).
@@ -186,7 +187,7 @@ describe('CexRegistry', () => {
     await btcb.connect(owner).setMinterLimit(sar.address, UNLIMITED_MINTER_CONFIG);
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), owner.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), owner.address);
-    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, nonce);
+    await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, nonce);
 
     // 5. CexRegistry + OffchainAdapter wiring it into the SAR. reporterSetter holds
     cexRegistry = await deployContract<CexRegistry & Addressable>(

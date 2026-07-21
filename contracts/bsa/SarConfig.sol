@@ -97,13 +97,14 @@ contract SarConfig is
     function setInitialFee(
         uint64 timestamp_,
         uint32 fee_,
+        uint32 anchorValue_,
         uint16 nonce_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         SarConfigStorage storage $ = _getSarConfigStorage();
         if ($.feeList.length != 0) {
             revert SarConfig_NotInitialFee();
         }
-        _addNewFee($, timestamp_, fee_, nonce_);
+        _addNewFee($, timestamp_, fee_, anchorValue_, nonce_);
     }
 
     /**
@@ -135,10 +136,11 @@ contract SarConfig is
     function addNewFee(
         uint64 timestamp,
         uint32 fee,
+        uint32 anchorValue,
         uint16 nonce
     ) external override onlyRole(FEE_MANAGER_ROLE) {
         SarConfigStorage storage $ = _getSarConfigStorage();
-        _addNewFee($, timestamp, fee, nonce);
+        _addNewFee($, timestamp, fee, anchorValue, nonce);
     }
 
     function getArbiterVersion(
@@ -209,7 +211,7 @@ contract SarConfig is
             }
         }
         if (timestamp == 0) {
-            return Fee(0, 0, 0);
+            return Fee(0, 0, 0, 0);
         }
         revert SarConfig_FeeNotSet();
     }
@@ -218,6 +220,7 @@ contract SarConfig is
         SarConfigStorage storage $,
         uint64 timestamp,
         uint32 fee,
+        uint32 anchorValue,
         uint16 nonce
     ) internal {
         if (
@@ -235,7 +238,7 @@ contract SarConfig is
                 nonce
             );
         }
-        $.feeList.push(Fee(timestamp, fee, nonce));
+        $.feeList.push(Fee(timestamp, fee, anchorValue, nonce));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);
     }
 
