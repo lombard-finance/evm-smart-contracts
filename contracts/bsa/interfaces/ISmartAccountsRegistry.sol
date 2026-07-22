@@ -12,7 +12,7 @@ interface ISmartAccountRegistry {
     error Unauthorized();
     error NoImbalance();
     error InvalidIndex();
-    error UTXOAlreadyUsed();
+    error UTXOAlreadyUsed(bytes32 id);
     error WrongUtxoStatus();
     error WrongUtxoValue();
     error WrongUnlockScriptAddress();
@@ -87,11 +87,11 @@ interface ISmartAccountRegistry {
         bytes32 txId;
         uint32 vout;
         uint64 timestamp;
-        bytes32 tweakKey;
         address dstAddress;
-        bytes unlockingChallengeResolutionSig;
-        bytes rebalanceChallengeResolutionSig;
-        bytes operatorUnlockSig;
+        bytes32 tweakKey;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
+        bytes32[2] operatorUnlockSig;
         /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of dstAddress.
         address defiAdapterAddress;
     }
@@ -413,4 +413,10 @@ interface ISmartAccountRegistry {
      *      vs expected balance.
      */
     function rebalanceThreshold() external view returns (uint256);
+
+    /**
+     * Getter for DeFiChainID
+     * @dev  DeFiChainID is 32 bytes representation of chainId in case of EVM chain.
+     */
+    function defiChainId() external view returns (bytes32);
 }

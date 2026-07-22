@@ -499,6 +499,10 @@ export function randomAddress(): AddressLike {
   return ethers.hexlify(randomBytes(20));
 }
 
+export function randomHex(byteLength: number): string {
+  return ethers.hexlify(randomBytes(byteLength));
+}
+
 /**
  * address target,
  * uint256 value,

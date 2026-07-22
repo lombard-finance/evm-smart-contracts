@@ -42,10 +42,29 @@ library BsaAssets {
         /// @dev Not part of tweak data; lock-related only (zero if not set).
         address defiAdapterAddress;
         bytes tweak;
-        bytes operatorUnlockSig;
-        bytes unlockingChallengeResolutionSig;
-        bytes rebalanceChallengeResolutionSig;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
         bytes unlockAddressScript;
+    }
+
+    struct LockPendingSet {
+        bytes32 txId;
+        uint64 timestamp;
+        address defiAddress;
+        /// @dev Not part of tweak data; lock-related only (zero if not set).
+        address defiAdapterAddress;
+        bytes tweak;
+        LockPendingElement[] elements;
+        bytes unlockAddressScript;
+    }
+
+    struct LockPendingElement {
+        uint32 vout;
+        uint256 value;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
     }
 
     struct LockConfirmedMsg {
@@ -257,7 +276,7 @@ library BsaAssets {
     ) external {
         bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
         if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
-            revert ISmartAccountRegistry.UTXOAlreadyUsed();
+            revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
         }
 
         bytes32 tweakKey = keccak256(
@@ -286,8 +305,8 @@ library BsaAssets {
             lockMsg.txId,
             lockMsg.vout,
             lockMsg.timestamp,
-            tweakKey,
             lockMsg.defiAddress,
+            tweakKey,
             lockMsg.unlockingChallengeResolutionSig,
             lockMsg.rebalanceChallengeResolutionSig,
             lockMsg.operatorUnlockSig,
@@ -304,6 +323,70 @@ library BsaAssets {
             lockMsg.value,
             lockMsg.defiAdapterAddress
         );
+    }
+
+    /// @notice This is a variant of verifyAndStoreLockData that can process
+    /// a set of UTXOs for the same defiAddress (the same depositor).
+    /// This function presumes that all UTXO in the set should be handled the same way.
+    function verifyAndStoreLockData(
+        SmartAccountsRegistryStorage storage $,
+        LockPendingSet memory lockSet
+    ) external {
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
+        );
+        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
+        // skip re-hashing the mapping slot.
+        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
+        if (td.unlockAddressScript.length == 0) {
+            td.unlockAddressScript = lockSet.unlockAddressScript;
+        } else if (
+            !BytesArrays.Same(
+                td.unlockAddressScript,
+                lockSet.unlockAddressScript
+            )
+        ) {
+            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
+        }
+
+        if (td.tweak.length == 0) {
+            td.tweak = lockSet.tweak;
+        }
+
+        for (uint256 i; i < lockSet.elements.length; i++) {
+            bytes32 utxoId = keccak256(
+                abi.encode(lockSet.txId, lockSet.elements[i].vout)
+            );
+            if (
+                $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
+            ) {
+                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+            }
+
+            $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
+                lockSet.elements[i].value,
+                lockSet.txId,
+                lockSet.elements[i].vout,
+                lockSet.timestamp,
+                lockSet.defiAddress,
+                tweakKey,
+                lockSet.elements[i].unlockingChallengeResolutionSig,
+                lockSet.elements[i].rebalanceChallengeResolutionSig,
+                lockSet.elements[i].operatorUnlockSig,
+                lockSet.defiAdapterAddress
+            );
+            $.utxoStatus[utxoId] = ISmartAccountRegistry
+                .UTXOStatus
+                .CollateralPending;
+
+            emit ISmartAccountRegistry.LockPending(
+                lockSet.defiAddress,
+                lockSet.txId,
+                lockSet.elements[i].vout,
+                lockSet.elements[i].value,
+                lockSet.defiAdapterAddress
+            );
+        }
     }
 
     /// @notice Body of SmartAccountsRegistry._verifyAndMint, lifted to a linked external

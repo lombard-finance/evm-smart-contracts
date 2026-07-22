@@ -19,6 +19,7 @@ import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
+import {LChainId} from "../libs/LChainId.sol";
 
 /// @title Smart Accounts Registry
 /// @author Lombard.Finance
@@ -587,6 +588,13 @@ contract SmartAccountsRegistry is
     }
 
     /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function defiChainId() external view returns (bytes32) {
+        return LChainId.get();
+    }
+
+    /**
      * Restricted method to register UTXO lock data on chain.
      * This function does not presume any data validation to be enforced.
      * It trusts the caller.
@@ -601,6 +609,22 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         BsaAssets.verifyAndStoreLockData($, lockPendingMsg);
+    }
+
+    /**
+     * Restricted method to register UTXO lock data on chain.
+     * This function does not presume any data validation to be enforced.
+     * It trusts the caller.
+     * The behaviour is the similar to the version for one UTXO
+     * @param lockPendingSet information about a set of UTXOs
+     *
+     */
+    function verifyAndStoreLockDataBatch(
+        BsaAssets.LockPendingSet calldata lockPendingSet
+    ) external onlyRole(OPERATOR_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        BsaAssets.verifyAndStoreLockData($, lockPendingSet);
     }
 
     /* internal functions */
@@ -669,7 +693,7 @@ contract SmartAccountsRegistry is
             UTXOshort calldata utxo_ = utxos_[i];
             bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
             if ($.utxoStatus[utxoIdentifier_] > UTXOStatus.CollateralPending) {
-                revert UTXOAlreadyUsed();
+                revert UTXOAlreadyUsed(utxoIdentifier_);
             }
             if (_isRejected(account_, utxoIdentifier_, $)) {
                 revert UTXORejected();
