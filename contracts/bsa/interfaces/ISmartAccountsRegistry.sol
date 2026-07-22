@@ -12,7 +12,7 @@ interface ISmartAccountRegistry {
     error Unauthorized();
     error NoImbalance();
     error InvalidIndex();
-    error UTXOAlreadyUsed();
+    error UTXOAlreadyUsed(bytes32 id);
     error WrongUtxoStatus();
     error WrongUtxoValue();
     error WrongUnlockScriptAddress();

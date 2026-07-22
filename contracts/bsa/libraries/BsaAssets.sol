@@ -276,7 +276,7 @@ library BsaAssets {
     ) external {
         bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
         if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
-            revert ISmartAccountRegistry.UTXOAlreadyUsed();
+            revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
         }
 
         bytes32 tweakKey = keccak256(
@@ -360,7 +360,7 @@ library BsaAssets {
             if (
                 $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
             ) {
-                revert ISmartAccountRegistry.UTXOAlreadyUsed();
+                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
             }
 
             $.utxos[utxoId] = ISmartAccountRegistry.UTXO(

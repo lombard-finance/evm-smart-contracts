@@ -693,7 +693,7 @@ contract SmartAccountsRegistry is
             UTXOshort calldata utxo_ = utxos_[i];
             bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
             if ($.utxoStatus[utxoIdentifier_] > UTXOStatus.CollateralPending) {
-                revert UTXOAlreadyUsed();
+                revert UTXOAlreadyUsed(utxoIdentifier_);
             }
             if (_isRejected(account_, utxoIdentifier_, $)) {
                 revert UTXORejected();
