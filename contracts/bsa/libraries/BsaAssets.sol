@@ -67,6 +67,39 @@ library BsaAssets {
         bytes32[2] rebalanceChallengeResolutionSig;
     }
 
+    /// @notice Depositor-supplied variant of {LockPendingSet}: carries the same
+    /// registration data except the three operator signatures, which the Token
+    /// Operator adds later via {completeLockData}.
+    struct DepositorLockPendingSet {
+        bytes32 txId;
+        uint64 timestamp;
+        address defiAddress;
+        /// @dev Not part of tweak data; lock-related only (zero if not set).
+        address defiAdapterAddress;
+        bytes tweak;
+        DepositorLockPendingElement[] elements;
+        bytes unlockAddressScript;
+    }
+
+    struct DepositorLockPendingElement {
+        uint32 vout;
+        uint256 value;
+    }
+
+    /// @notice Operator-supplied completion of a depositor-registered set:
+    /// only the signatures missing from {DepositorLockPendingSet}.
+    struct LockCompletionSet {
+        bytes32 txId;
+        LockCompletionElement[] elements;
+    }
+
+    struct LockCompletionElement {
+        uint32 vout;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
+    }
+
     struct LockConfirmedMsg {
         bytes32 txId;
         uint256 value;
@@ -389,6 +422,324 @@ library BsaAssets {
         }
     }
 
+    /// @notice Depositor half of the two-step registration flow (paid variant of
+    /// {verifyAndStoreLockData}). Stores everything the single-step batch version
+    /// does except the three operator signatures, and parks the UTXOs in
+    /// `SignaturesPending` — not mintable — until the Token Operator finalizes
+    /// them via {completeLockData}. The per-UTXO fee is escrowed in the registry:
+    /// it becomes claimable by the operator once the lock reaches
+    /// `CollateralActive`, or is refunded to the depositor on discard/reject
+    /// after the registration time limit. Fee amount validation and caller
+    /// authorization are enforced by the registry wrapper.
+    function storeLockData(
+        SmartAccountsRegistryStorage storage $,
+        DepositorLockPendingSet memory lockSet
+    ) external {
+        bytes32 tweakKey = keccak256(
+            abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
+        );
+        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
+        // skip re-hashing the mapping slot.
+        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
+        if (td.unlockAddressScript.length == 0) {
+            td.unlockAddressScript = lockSet.unlockAddressScript;
+        } else if (
+            !BytesArrays.Same(
+                td.unlockAddressScript,
+                lockSet.unlockAddressScript
+            )
+        ) {
+            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
+        }
+
+        if (td.tweak.length == 0) {
+            td.tweak = lockSet.tweak;
+        }
+
+        bytes32[2] memory emptySig;
+        uint192 feePerUtxo = uint192($.utxoRegistrationFee);
+        for (uint256 i; i < lockSet.elements.length; i++) {
+            bytes32 utxoId = keccak256(
+                abi.encode(lockSet.txId, lockSet.elements[i].vout)
+            );
+            if (
+                $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
+            ) {
+                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+            }
+
+            $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
+                lockSet.elements[i].value,
+                lockSet.txId,
+                lockSet.elements[i].vout,
+                lockSet.timestamp,
+                lockSet.defiAddress,
+                tweakKey,
+                emptySig,
+                emptySig,
+                emptySig,
+                lockSet.defiAdapterAddress
+            );
+            $.utxoStatus[utxoId] = ISmartAccountRegistry
+                .UTXOStatus
+                .SignaturesPending;
+            // Escrow the fee paid for this UTXO. The record also timestamps the
+            // registration for the discard/reject time limit.
+            $.utxoRegistrationFees[utxoId] = ISmartAccountRegistry
+                .UtxoRegistrationFee(feePerUtxo, uint64(block.number));
+
+            emit ISmartAccountRegistry.LockDataStored(
+                lockSet.defiAddress,
+                lockSet.txId,
+                lockSet.elements[i].vout,
+                lockSet.elements[i].value,
+                lockSet.defiAdapterAddress
+            );
+        }
+    }
+
+    /// @notice Operator half of the two-step registration flow: attaches the three
+    /// signatures to UTXOs pre-registered by the depositor via {storeLockData} and
+    /// promotes them to `CollateralPending`, emitting the same {LockPending} event
+    /// the single-step registration emits so downstream consumers observe an
+    /// identical lifecycle from this point on.
+    function completeLockData(
+        SmartAccountsRegistryStorage storage $,
+        LockCompletionSet memory completionSet
+    ) external {
+        for (uint256 i; i < completionSet.elements.length; i++) {
+            LockCompletionElement memory element = completionSet.elements[i];
+            bytes32 utxoId = keccak256(
+                abi.encode(completionSet.txId, element.vout)
+            );
+            if (
+                $.utxoStatus[utxoId] !=
+                ISmartAccountRegistry.UTXOStatus.SignaturesPending
+            ) {
+                revert ISmartAccountRegistry.WrongUtxoStatus();
+            }
+
+            ISmartAccountRegistry.UTXO storage utxo = $.utxos[utxoId];
+            utxo.operatorUnlockSig = element.operatorUnlockSig;
+            utxo.unlockingChallengeResolutionSig = element
+                .unlockingChallengeResolutionSig;
+            utxo.rebalanceChallengeResolutionSig = element
+                .rebalanceChallengeResolutionSig;
+
+            $.utxoStatus[utxoId] = ISmartAccountRegistry
+                .UTXOStatus
+                .CollateralPending;
+
+            emit ISmartAccountRegistry.LockPending(
+                utxo.dstAddress,
+                completionSet.txId,
+                element.vout,
+                utxo.value,
+                utxo.defiAdapterAddress
+            );
+        }
+    }
+
+    /// @notice Body of SmartAccountsRegistry._reject, lifted here to keep the
+    /// registry under the bytecode size limit. Marks the UTXOs as rejected by
+    /// `account` so a later LockConfirmed refuses the mint. When `account` is
+    /// the depositor of a fee-paid pre-registered UTXO, the escrowed fee is
+    /// refunded — but only after the registration time limit, giving the operator
+    /// time to complete and mint first. The accumulated refund is returned for
+    /// the registry wrapper to transfer.
+    function reject(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external returns (uint256 refund) {
+        for (uint256 i = 0; i < utxos.length; ) {
+            bytes32 utxoId = keccak256(
+                abi.encode(utxos[i].txId, utxos[i].vout)
+            );
+            ISmartAccountRegistry.UTXOStatus status = $.utxoStatus[utxoId];
+            // Rejection is only meaningful before the UTXO becomes collateral:
+            // Unknown, CollateralPending or depositor-registered SignaturesPending.
+            if (
+                status > ISmartAccountRegistry.UTXOStatus.CollateralPending &&
+                status != ISmartAccountRegistry.UTXOStatus.SignaturesPending
+            ) {
+                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+            }
+            if ($.rejectedUtxos[account][utxoId]) {
+                revert ISmartAccountRegistry.UTXORejected();
+            }
+            if ($.utxos[utxoId].dstAddress == account) {
+                ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
+                    .utxoRegistrationFees[utxoId];
+                if (feeRecord.storedAtBlock != 0) {
+                    if (
+                        block.number <
+                        feeRecord.storedAtBlock + $.utxoRegistrationTimeLimit
+                    ) {
+                        revert ISmartAccountRegistry.TimeLimitNotExpired();
+                    }
+                    delete $.utxoRegistrationFees[utxoId];
+                    if (feeRecord.amount > 0) {
+                        refund += feeRecord.amount;
+                        emit ISmartAccountRegistry.UtxoRegistrationFeeRefunded(
+                            account,
+                            utxos[i].txId,
+                            utxos[i].vout,
+                            feeRecord.amount
+                        );
+                    }
+                }
+            }
+            $.rejectedUtxos[account][utxoId] = true;
+            emit ISmartAccountRegistry.LockRejected(
+                account,
+                utxos[i].txId,
+                utxos[i].vout
+            );
+            unchecked {
+                i++;
+            }
+        }
+    }
+
+    /// @notice Lets the depositor delete their own pre-registered UTXOs that the
+    /// Token Operator has not completed within the registration time limit,
+    /// returning their ids to `Unknown` so they can be registered again. The
+    /// escrowed registration fee is refunded; the accumulated refund is returned
+    /// for the registry wrapper to transfer.
+    function discardLockData(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external returns (uint256 refund) {
+        uint256 timeLimit = $.utxoRegistrationTimeLimit;
+        for (uint256 i; i < utxos.length; i++) {
+            bytes32 utxoId = keccak256(
+                abi.encode(utxos[i].txId, utxos[i].vout)
+            );
+            if (
+                $.utxoStatus[utxoId] !=
+                ISmartAccountRegistry.UTXOStatus.SignaturesPending
+            ) {
+                revert ISmartAccountRegistry.WrongUtxoStatus();
+            }
+            if ($.utxos[utxoId].dstAddress != account) {
+                revert ISmartAccountRegistry.Unauthorized();
+            }
+            ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
+                .utxoRegistrationFees[utxoId];
+            if (block.number < feeRecord.storedAtBlock + timeLimit) {
+                revert ISmartAccountRegistry.TimeLimitNotExpired();
+            }
+
+            delete $.utxoRegistrationFees[utxoId];
+            delete $.utxos[utxoId];
+            delete $.utxoStatus[utxoId];
+
+            emit ISmartAccountRegistry.LockDataDiscarded(
+                utxos[i].txId,
+                utxos[i].vout
+            );
+            if (feeRecord.amount > 0) {
+                refund += feeRecord.amount;
+                emit ISmartAccountRegistry.UtxoRegistrationFeeRefunded(
+                    account,
+                    utxos[i].txId,
+                    utxos[i].vout,
+                    feeRecord.amount
+                );
+            }
+        }
+    }
+
+    /// @notice Search-and-sort half of the UTXOshort-based unlock, lifted here to
+    /// keep the registry under the bytecode size limit. Resolves each UTXO to its
+    /// index in the account's list and returns the indexes sorted ascending, as
+    /// required by the index-based unlock.
+    function findAndSortUtxoIndexes(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external view returns (uint256[] memory utxoIndexes) {
+        utxoIndexes = new uint256[](utxos.length);
+        bytes32[] storage utxoIds = $.accountInfo[account].utxoIds;
+        bool found;
+        for (uint256 i; i < utxos.length; i++) {
+            found = false;
+            bytes32 utxoId = keccak256(
+                abi.encode(utxos[i].txId, utxos[i].vout)
+            );
+            for (uint256 j; j < utxoIds.length; j++) {
+                if (utxoIds[j] == utxoId) {
+                    utxoIndexes[i] = j;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                revert ISmartAccountRegistry.UTXOUnknown(
+                    utxos[i].txId,
+                    utxos[i].vout
+                );
+            }
+        }
+        // Insertion sort ascending — smaller bytecode than Arrays.sort, fine for
+        // typical unlock batch sizes.
+        for (uint256 i = 1; i < utxoIndexes.length; i++) {
+            uint256 v = utxoIndexes[i];
+            uint256 j = i;
+            while (j > 0 && utxoIndexes[j - 1] > v) {
+                utxoIndexes[j] = utxoIndexes[j - 1];
+                unchecked {
+                    j--;
+                }
+            }
+            utxoIndexes[j] = v;
+        }
+    }
+
+    /// @notice Body of SmartAccountsRegistry._setPreferredRebalanceOrder, lifted
+    /// here to keep the registry under the bytecode size limit. Moves the given
+    /// UTXOs to the tail of the account's list (rebalance consumes from the end),
+    /// first listed first to be rebalanced.
+    function setPreferredRebalanceOrder(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external {
+        bool found;
+        bytes32[] storage utxoIds = $.accountInfo[account].utxoIds;
+        if (utxos.length > utxoIds.length) {
+            revert ISmartAccountRegistry.UnexpectedUtxoList();
+        }
+        for (uint256 i; i < utxos.length; i++) {
+            found = false;
+            bytes32 utxoId = keccak256(
+                abi.encode(utxos[i].txId, utxos[i].vout)
+            );
+            uint256 targetPosition = utxoIds.length - 1 - i;
+            for (uint256 j = targetPosition; j < type(uint256).max; ) {
+                if (utxoIds[j] == utxoId) {
+                    if (j < targetPosition) {
+                        utxoIds[j] = utxoIds[targetPosition];
+                        utxoIds[targetPosition] = utxoId;
+                    }
+                    found = true;
+                    break;
+                }
+                unchecked {
+                    j--;
+                }
+            }
+            if (!found) {
+                revert ISmartAccountRegistry.UTXOUnknown(
+                    utxos[i].txId,
+                    utxos[i].vout
+                );
+            }
+        }
+    }
+
     /// @notice Body of SmartAccountsRegistry._verifyAndMint, lifted to a linked external
     /// library function for the same reason as verifyAndStoreLockData. The rejection-check
     /// path is inlined to avoid a second DELEGATECALL hop. Emits ISmartAccountRegistry events
@@ -410,6 +761,19 @@ library BsaAssets {
         // Cache repeated storage fields. dstAddress is read 3× on the happy path
         // (rejected check, bascule call, accountInfo lookup).
         address dstAddress = utxo.dstAddress;
+        // Settle any registration fee escrowed by the depositor for this UTXO.
+        // It is credited to the operator on both branches: LockConfirmed comes
+        // from the consortium we rely upon, so a value mismatch means the
+        // depositor stored (or sent) a wrong amount — the fee is forfeited,
+        // not refunded, and still compensates the operator's processing costs.
+        ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
+            .utxoRegistrationFees[utxoId];
+        if (feeRecord.storedAtBlock != 0) {
+            delete $.utxoRegistrationFees[utxoId];
+            if (feeRecord.amount > 0) {
+                $.claimableUtxoRegistrationFees += feeRecord.amount;
+            }
+        }
         if (utxo.value != lockMsg.value) {
             $.rejectedUtxos[dstAddress][utxoId] = true;
         }

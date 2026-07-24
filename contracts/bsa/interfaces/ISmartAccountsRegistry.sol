@@ -22,6 +22,8 @@ interface ISmartAccountRegistry {
     error WrongTotalUnlockAmount();
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
+    error TimeLimitNotExpired();
+    error UnexpectedUtxoList();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -75,6 +77,29 @@ interface ISmartAccountRegistry {
         uint32 indexed vout
     );
 
+    /// @dev Emitted when a depositor pre-registers UTXO lock data that is
+    ///      waiting for the Token Operator signatures (`SignaturesPending`).
+    event LockDataStored(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 value,
+        address defiAdapter
+    );
+
+    /// @dev Emitted when the depositor discards their pre-registered UTXO lock
+    ///      data that was not completed within the registration time limit.
+    event LockDataDiscarded(bytes32 indexed txId, uint32 indexed vout);
+
+    /// @dev Emitted when an escrowed registration fee is returned to the
+    ///      depositor (discard or reject after the registration time limit).
+    event UtxoRegistrationFeeRefunded(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 amount
+    );
+
     event BasculeChanged(
         IBSABascule indexed prevVal,
         IBSABascule indexed newVal
@@ -112,6 +137,14 @@ interface ISmartAccountRegistry {
         bytes unlockAddressScript;
     }
 
+    /// @dev Registration fee escrowed for a depositor pre-registered UTXO,
+    /// packed into a single slot. `storedAtBlock != 0` marks the record as
+    /// existing (i.e. the fee has been neither claimed nor refunded yet).
+    struct UtxoRegistrationFee {
+        uint192 amount;
+        uint64 storedAtBlock;
+    }
+
     /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
     /// namespaced storage. Hoisted to the interface so external libraries linked into the
     /// registry can declare storage-ref parameters typed against this struct.
@@ -135,7 +168,9 @@ interface ISmartAccountRegistry {
         // the utxo has been unlocked from the account
         Unlocked,
         // the token mint was rejected for this utxo
-        Rejected
+        Rejected,
+        // the utxo data was pre-registered by the depositor and is waiting for the Token Operator to provide the signatures
+        SignaturesPending
     }
 
     /**
@@ -413,6 +448,42 @@ interface ISmartAccountRegistry {
      *      vs expected balance.
      */
     function rebalanceThreshold() external view returns (uint256);
+
+    /**
+     * UTXO registration fee getter.
+     * @dev The fee in wei charged per UTXO when a depositor pre-registers lock
+     *      data via `storeLockDataBatch`. It compensates the future costs of
+     *      the Token Operator completing the registration. The fee is escrowed
+     *      in the registry and becomes claimable by the Token Operator only
+     *      once the lock reaches `CollateralActive` with the mint.
+     */
+    function utxoRegistrationFee() external view returns (uint256);
+
+    /**
+     * UTXO registration time limit getter.
+     * @dev Number of blocks after `storeLockDataBatch` during which a depositor
+     *      pre-registered UTXO can neither be discarded nor rejected by the
+     *      depositor. Once passed, both actions refund the escrowed fee.
+     */
+    function utxoRegistrationTimeLimit() external view returns (uint256);
+
+    /**
+     * Total escrowed registration fees (in wei) whose locks reached
+     * `CollateralActive`, claimable by the Token Operator.
+     */
+    function claimableUtxoRegistrationFees() external view returns (uint256);
+
+    /**
+     * Escrowed registration fee record for a depositor pre-registered UTXO.
+     * `storedAtBlock == 0` means no outstanding fee for this UTXO.
+     *
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     */
+    function getUtxoRegistrationFeeRecord(
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (UtxoRegistrationFee memory);
 
     /**
      * Getter for DeFiChainID

@@ -38,7 +38,6 @@ contract SmartAccountsRegistry is
     error WrongSender();
     error GmpMessageProcessingError(bytes res);
     error ZeroValue();
-    error UnexpectedUtxoList();
     error UnknownMessageType(bytes4 selector);
     error WrongArrayStartIndex();
     error DefiProtocolAlreadyAdded();
@@ -51,6 +50,13 @@ contract SmartAccountsRegistry is
     event SarConfigChanged(address indexed prevVal, address indexed newVal);
     event LedgerChainIdChanged(bytes32 indexed prevVal, bytes32 indexed newVal);
     event RebalanceThresholdChanged(uint256 prevVal, uint256 newVal);
+    event UtxoRegistrationParamsChanged(
+        uint256 prevFee,
+        uint256 newFee,
+        uint256 prevTimeLimit,
+        uint256 newTimeLimit
+    );
+    event UtxoRegistrationFeesClaimed(address indexed to, uint256 amount);
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION =
@@ -256,6 +262,92 @@ contract SmartAccountsRegistry is
     }
 
     /**
+     * Change the depositor UTXO pre-registration parameters:
+     * - the fee (in wei per UTXO) a depositor pays on {storeLockDataBatch};
+     *   it is escrowed in the registry and compensates the future costs of
+     *   the Token Operator completing the registration and executing the mint;
+     * - the time limit (in blocks) after `storeLockDataBatch` during which a
+     *   pre-registered UTXO can neither be discarded nor rejected by the
+     *   depositor, giving the Token Operator time to complete the
+     *   registration before the depositor can pull the escrowed fee back.
+     * @param fee_ the new fee in wei per UTXO.
+     * @param timeLimit_ the new time limit in blocks.
+     *
+     * Emits a {UtxoRegistrationParamsChanged} event.
+     */
+    function changeUtxoRegistrationParams(
+        uint256 fee_,
+        uint256 timeLimit_
+    ) external onlyRole(OPERATOR_ROLE) {
+        if (fee_ > type(uint192).max) revert IncorrectFee();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        emit UtxoRegistrationParamsChanged(
+            $.utxoRegistrationFee,
+            fee_,
+            $.utxoRegistrationTimeLimit,
+            timeLimit_
+        );
+        $.utxoRegistrationFee = fee_;
+        $.utxoRegistrationTimeLimit = timeLimit_;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function utxoRegistrationFee() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().utxoRegistrationFee;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function utxoRegistrationTimeLimit() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().utxoRegistrationTimeLimit;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function claimableUtxoRegistrationFees() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().claimableUtxoRegistrationFees;
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function getUtxoRegistrationFeeRecord(
+        bytes32 txId_,
+        uint32 vout_
+    ) external view returns (UtxoRegistrationFee memory) {
+        return
+            _getSmartAccountsRegistryStorage().utxoRegistrationFees[
+                _utxoIdentifier(txId_, vout_)
+            ];
+    }
+
+    /**
+     * Restricted method to withdraw the escrowed registration fees of UTXOs
+     * whose locks reached `CollateralActive` with the mint. Fees of UTXOs
+     * still awaiting completion or mint are not claimable.
+     * @param to_ the recipient of the fees
+     *
+     * Emits a {UtxoRegistrationFeesClaimed} event.
+     */
+    function claimUtxoRegistrationFees(
+        address to_
+    ) external onlyRole(OPERATOR_ROLE) nonReentrant {
+        if (to_ == address(0)) revert ZeroAddress();
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        uint256 amount = $.claimableUtxoRegistrationFees;
+        if (amount == 0) revert ZeroValue();
+        $.claimableUtxoRegistrationFees = 0;
+        emit UtxoRegistrationFeesClaimed(to_, amount);
+        SafeTransferLib.safeTransferETH(to_, amount);
+    }
+
+    /**
      * @inheritdoc ISmartAccountRegistry
      */
     function getArbiterVersion(
@@ -294,7 +386,9 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function reject(UTXOshort[] calldata utxos_) external override {
+    function reject(
+        UTXOshort[] calldata utxos_
+    ) external override nonReentrant {
         _reject(msg.sender, utxos_);
     }
 
@@ -627,6 +721,72 @@ contract SmartAccountsRegistry is
         BsaAssets.verifyAndStoreLockData($, lockPendingSet);
     }
 
+    /**
+     * Depositor-paid registration of UTXO lock data — the first half of the
+     * two-step variant of {verifyAndStoreLockDataBatch}. The depositor
+     * registers the same data except the three operator signatures and pays
+     * `utxoRegistrationFee` wei per UTXO to compensate the future costs of
+     * the Token Operator, who finalizes the registration via
+     * {completeLockDataBatch}. Until then the UTXOs stay in
+     * `SignaturesPending` status and cannot be minted against.
+     * The fee is escrowed in the registry: it becomes claimable by the
+     * operator once the lock reaches `CollateralActive` with the mint, and is
+     * refunded to the depositor when the UTXO is discarded or rejected after
+     * the registration time limit.
+     * The caller must be the destination account (`defiAddress`) itself.
+     * @param lockPendingSet information about a set of UTXOs, without signatures
+     */
+    function storeLockDataBatch(
+        BsaAssets.DepositorLockPendingSet calldata lockPendingSet
+    ) external payable nonReentrant {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        if (lockPendingSet.defiAddress != _msgSender()) revert Unauthorized();
+        if (lockPendingSet.elements.length == 0) revert EmptyArray();
+        if (
+            msg.value != $.utxoRegistrationFee * lockPendingSet.elements.length
+        ) {
+            revert IncorrectFee();
+        }
+        BsaAssets.storeLockData($, lockPendingSet);
+    }
+
+    /**
+     * Restricted method completing depositor-registered UTXO lock data with
+     * the three operator signatures — the second half of the two-step
+     * registration flow. This function does not presume any data validation
+     * to be enforced: it trusts the caller, who is expected to verify the
+     * depositor-stored data off-chain (and discard it via
+     * {discardStoredLockDataBatch} when wrong) before providing signatures.
+     * @param lockCompletionSet signatures for a set of depositor-registered UTXOs
+     */
+    function completeLockDataBatch(
+        BsaAssets.LockCompletionSet calldata lockCompletionSet
+    ) external onlyRole(OPERATOR_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        BsaAssets.completeLockData($, lockCompletionSet);
+    }
+
+    /**
+     * Lets the depositor discard their own pre-registered UTXO lock data that
+     * the Token Operator has not completed within the registration time limit
+     * (e.g. because it was found invalid and ignored), freeing the UTXO ids
+     * for another registration. The escrowed registration fee is refunded to
+     * the caller.
+     * @param utxos_ the UTXOs to discard
+     */
+    function discardLockDataBatch(
+        UTXOshort[] calldata utxos_
+    ) external nonReentrant {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        uint256 refund = BsaAssets.discardLockData($, _msgSender(), utxos_);
+        if (refund > 0) {
+            SafeTransferLib.safeTransferETH(_msgSender(), refund);
+        }
+    }
+
     /* internal functions */
 
     function __SmartAccountsRegistry_init(
@@ -689,20 +849,9 @@ contract SmartAccountsRegistry is
     function _reject(address account_, UTXOshort[] calldata utxos_) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        for (uint256 i = 0; i < utxos_.length; ) {
-            UTXOshort calldata utxo_ = utxos_[i];
-            bytes32 utxoIdentifier_ = _utxoIdentifier(utxo_.txId, utxo_.vout);
-            if ($.utxoStatus[utxoIdentifier_] > UTXOStatus.CollateralPending) {
-                revert UTXOAlreadyUsed(utxoIdentifier_);
-            }
-            if (_isRejected(account_, utxoIdentifier_, $)) {
-                revert UTXORejected();
-            }
-            $.rejectedUtxos[account_][utxoIdentifier_] = true;
-            unchecked {
-                i++;
-            }
-            emit LockRejected(account_, utxo_.txId, utxo_.vout);
+        uint256 refund_ = BsaAssets.reject($, account_, utxos_);
+        if (refund_ > 0) {
+            SafeTransferLib.safeTransferETH(account_, refund_);
         }
     }
 
@@ -777,38 +926,13 @@ contract SmartAccountsRegistry is
         UTXOshort[] calldata utxos_,
         LockDiscardedAction action_
     ) internal {
-        uint256[] memory utxoIndexes = new uint256[](utxos_.length);
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
-        bool found;
-        for (uint256 i; i < utxos_.length; i++) {
-            found = false;
-            bytes32 utxoId = _utxoIdentifier(utxos_[i].txId, utxos_[i].vout);
-            for (uint256 j; j < utxoIds_.length; j++) {
-                if (utxoIds_[j] == utxoId) {
-                    utxoIndexes[i] = j;
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) {
-                revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
-            }
-        }
-        // Insertion sort ascending — smaller bytecode than Arrays.sort, fine for typical
-        // unlock batch sizes. Indexes must be strictly ascending for the index-based _unlock.
-        for (uint256 i = 1; i < utxoIndexes.length; i++) {
-            uint256 v = utxoIndexes[i];
-            uint256 j = i;
-            while (j > 0 && utxoIndexes[j - 1] > v) {
-                utxoIndexes[j] = utxoIndexes[j - 1];
-                unchecked {
-                    j--;
-                }
-            }
-            utxoIndexes[j] = v;
-        }
+        uint256[] memory utxoIndexes = BsaAssets.findAndSortUtxoIndexes(
+            $,
+            account_,
+            utxos_
+        );
         _unlock($, account_, utxoIndexes, uint256(0), action_);
     }
 
@@ -838,32 +962,7 @@ contract SmartAccountsRegistry is
     ) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        bool found;
-        bytes32[] storage utxoIds_ = $.accountInfo[account_].utxoIds;
-        if (utxos_.length > utxoIds_.length) {
-            revert UnexpectedUtxoList();
-        }
-        for (uint256 i; i < utxos_.length; i++) {
-            found = false;
-            bytes32 utxoId = _utxoIdentifier(utxos_[i].txId, utxos_[i].vout);
-            uint256 targetPosition = utxoIds_.length - 1 - i;
-            for (uint256 j = targetPosition; j < type(uint256).max; ) {
-                if (utxoIds_[j] == utxoId) {
-                    if (j < targetPosition) {
-                        utxoIds_[j] = utxoIds_[targetPosition];
-                        utxoIds_[targetPosition] = utxoId;
-                    }
-                    found = true;
-                    break;
-                }
-                unchecked {
-                    j--;
-                }
-            }
-            if (!found) {
-                revert UTXOUnknown(utxos_[i].txId, utxos_[i].vout);
-            }
-        }
+        BsaAssets.setPreferredRebalanceOrder($, account_, utxos_);
     }
 
     function _isRejected(
