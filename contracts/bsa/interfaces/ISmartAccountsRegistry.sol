@@ -193,8 +193,8 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Cooperatively unlocks the specified utxos from the account, paying a fee (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side.
+     * @dev Unlocks the specified utxos from the account, paying a fee (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
      * @param utxoIndexes_ the indexes of the utxos to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
@@ -205,15 +205,15 @@ interface ISmartAccountRegistry {
     ) external payable;
 
     /**
-     * Cooperatively unlocks the specified utxos from the account, paying a fee (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side.
+     * @dev Unlocks the specified utxos from the account, paying a fee (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
      * @param utxos_ the the utxos to withdraw
      */
     function unlock(UTXOshort[] calldata utxos_) external payable;
 
     /**
-     * Unilaterally unlocks the specified utxos from the account, without any involvement from the
+     * @dev unlocks the specified utxos from the account, without any involvement from the
      * Token Operator. The depositor is responsible for pulling the corresponding BTC from the vault
      * on the Bitcoin side.
      *
@@ -226,7 +226,7 @@ interface ISmartAccountRegistry {
     ) external;
 
     /**
-     * Unilaterally unlocks the specified utxos from the account, without any involvement from the
+     * @dev unlocks the specified utxos from the account, without any involvement from the
      * Token Operator. The depositor is responsible for pulling the corresponding BTC from the vault
      * on the Bitcoin side.
      *
