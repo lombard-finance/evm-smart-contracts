@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity ^0.8.24;
 
-import {IFluidVaultT1, IFluidVaultFactory, IFluidVaultResolver} from "../interfaces/IFluid.sol";
-import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
+import {IFluidVaultFactory, IFluidVaultResolver, IFluidVaultT1} from "../interfaces/IFluid.sol";
+import {FluidProtocolBaseAdapter} from "./FluidProtocolBaseAdapter.sol";
 import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
@@ -13,50 +14,26 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 ///      The actual `IPool` used for `supply` is read once from `POOL()`.
 ///      This adapter is compatible with both AAVEv3.1+ and pre-v3.1 AAVEv3 forks like SparkLend
 /// @custom:security-contact security@lombard.finance
-contract FluidProtocolT1Adapter is IDeFiProtocolAdapter {
+contract FluidProtocolT1Adapter is FluidProtocolBaseAdapter {
     using SafeERC20 for IERC20;
 
-    error ZeroAddress();
     error WrongVault();
-
-    /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
-    IFluidVaultT1 public immutable vault; // the BTC.b/<debt> vault
-    /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
-    IFluidVaultFactory public immutable factory; // Fluid position-NFT factory
-    /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
-    IFluidVaultResolver public immutable resolver; // FluidVaultResolver
-    string public name;
-    address public immutable token;
-    address public immutable spToken;
 
     constructor(
         ISmartAccountRegistry smartAccountsRegistry_,
         IFluidVaultResolver resolver_,
-        IFluidVaultT1 vault_,
+        address vault_,
         string memory name_
-    ) {
-        if (address(resolver_) == address(0) || address(vault_) == address(0)) {
-            revert ZeroAddress();
-        }
-        token = smartAccountsRegistry_.token();
-        if (vault_.constantsView().supplyToken != token) {
+    )
+        FluidProtocolBaseAdapter(
+            smartAccountsRegistry_,
+            resolver_,
+            vault_,
+            name_
+        )
+    {
+        if (IFluidVaultT1(vault_).constantsView().supplyToken != token) {
             revert WrongVault();
-        }
-        name = name_;
-        resolver = resolver_;
-        factory = resolver.FACTORY();
-        vault = vault_;
-    }
-
-    /// @inheritdoc IDeFiProtocolAdapter
-    function deposited(
-        address depositor
-    ) external view override returns (uint256 total) {
-        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        for (uint256 i; i < ids.length; ++i) {
-            if (resolver.vaultByNftId(ids[i]) == address(vault)) {
-                total += resolver.positionByNftId(ids[i]).supply;
-            }
         }
     }
 
@@ -73,7 +50,7 @@ contract FluidProtocolT1Adapter is IDeFiProtocolAdapter {
         t.forceApprove(address(vault), amount);
 
         // deposit collateral only (newDebt = 0). Depositing into an existing position is permissionless.
-        (uint256 positionId, , ) = vault.operate(
+        (uint256 positionId, , ) = IFluidVaultT1(vault).operate(
             0, // This means a new position will be created, ned to pass NFT id somehow to add collateral to existing position
             int256(amount),
             0,
