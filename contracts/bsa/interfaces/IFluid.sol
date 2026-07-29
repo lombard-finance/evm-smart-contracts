@@ -1,75 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity ^0.8.24;
 
-/// @title  IFluidVaultT1
-/// @notice Minimal interface to a Fluid T1 (single-token collateral / single-token debt) Vault.
-///         Positions are ERC-721 NFTs; all mutations go through `operate`. Adds a read-only
-///         `constantsView` used to validate the vault's collateral token at deploy time.
-interface IFluidVaultT1 {
-    /// @notice Immutable configuration of a T1 vault, as returned by `constantsView`.
-    /// @dev    Field order matches the deployed T1 layout (verified on mainnet). For smart
-    ///         collateral/debt vaults the layout differs, so this struct is only valid for T1
-    ///         vaults — decoding a non-T1 vault yields a mismatching `supplyToken`, which makes
-    ///         the constructor check below fail safe rather than accept a wrong vault.
-    /// @param  liquidity                The Fluid Liquidity Layer this vault settles through.
-    /// @param  factory                  The Vault Factory that minted this vault's position NFTs.
-    /// @param  adminImplementation      Vault admin logic implementation.
-    /// @param  secondaryImplementation  Vault secondary logic implementation.
-    /// @param  supplyToken              The collateral token (what depositors supply).
-    /// @param  borrowToken              The debt token (what borrowers draw).
-    /// @param  supplyDecimals           Decimals of `supplyToken` (BTC.b = 8).
-    /// @param  borrowDecimals           Decimals of `borrowToken`.
-    /// @param  vaultId                  This vault's id in the factory.
-    /// @param  liquiditySupplyExchangePriceSlot Liquidity Layer storage slot for supply exchange price.
-    /// @param  liquidityBorrowExchangePriceSlot Liquidity Layer storage slot for borrow exchange price.
-    /// @param  liquidityUserSupplySlot          Liquidity Layer storage slot for this vault's supply.
-    /// @param  liquidityUserBorrowSlot          Liquidity Layer storage slot for this vault's borrow.
-    struct ConstantViews {
-        address liquidity;
-        address factory;
-        address adminImplementation;
-        address secondaryImplementation;
-        address supplyToken;
-        address borrowToken;
-        uint8 supplyDecimals;
-        uint8 borrowDecimals;
-        uint256 vaultId;
-        bytes32 liquiditySupplyExchangePriceSlot;
-        bytes32 liquidityBorrowExchangePriceSlot;
-        bytes32 liquidityUserSupplySlot;
-        bytes32 liquidityUserBorrowSlot;
-    }
-
-    /// @notice Creates or adjusts a position via signed collateral/debt deltas.
-    /// @dev    Depositing collateral (`newCol>0`) / repaying (`newDebt<0`) is permissionless;
-    ///         withdrawing / borrowing requires ownership of `nftId`. `nftId==0` mints a new
-    ///         position NFT to `msg.sender`. `to` receives outflows (0 => msg.sender).
-    /// @param  nftId   Existing position id, or 0 to mint a new one.
-    /// @param  newCol  Collateral delta (+deposit / -withdraw).
-    /// @param  newDebt Debt delta (+borrow / -repay).
-    /// @param  to      Recipient of withdrawn/borrowed tokens.
-    /// @return nftId_  The position operated on (new id when `nftId==0`).
-    /// @return newCol_ Actual collateral delta applied (collateral decimals).
-    /// @return newDebt_ Actual debt delta applied (debt decimals).
-    function operate(
-        uint256 nftId,
-        int256 newCol,
-        int256 newDebt,
-        address to
-    )
-        external
-        payable
-        returns (uint256 nftId_, int256 newCol_, int256 newDebt_);
-
-    /// @notice Returns this vault's immutable configuration.
-    /// @dev    Read `supplyToken` to confirm the collateral asset and `supplyDecimals` for scaling.
-    /// @return constants_ The vault's `ConstantViews` (T1 layout).
-    function constantsView()
-        external
-        view
-        returns (ConstantViews memory constants_);
-}
-
 /// @title  IFluidVaultFactory
 /// @notice Minimal interface to the Fluid Vault Factory, the ERC-721 contract that mints and
 ///         tracks vault position NFTs. Each NFT id uniquely identifies one collateral/debt
@@ -184,4 +115,141 @@ interface IFluidVaultResolver {
     function positionByNftId(
         uint256 nftId_
     ) external view returns (UserPosition memory userPosition_);
+}
+
+/// @title  IFluidVaultT1
+/// @notice Minimal interface to a Fluid T1 (single-token collateral / single-token debt) Vault.
+///         Positions are ERC-721 NFTs; all mutations go through `operate`. Adds a read-only
+///         `constantsView` used to validate the vault's collateral token at deploy time.
+interface IFluidVaultT1 {
+    /// @notice Immutable configuration of a T1 vault, as returned by `constantsView`.
+    /// @dev    Field order matches the deployed T1 layout (verified on mainnet). For smart
+    ///         collateral/debt vaults the layout differs, so this struct is only valid for T1
+    ///         vaults — decoding a non-T1 vault yields a mismatching `supplyToken`, which makes
+    ///         the constructor check below fail safe rather than accept a wrong vault.
+    /// @param  liquidity                The Fluid Liquidity Layer this vault settles through.
+    /// @param  factory                  The Vault Factory that minted this vault's position NFTs.
+    /// @param  adminImplementation      Vault admin logic implementation.
+    /// @param  secondaryImplementation  Vault secondary logic implementation.
+    /// @param  supplyToken              The collateral token (what depositors supply).
+    /// @param  borrowToken              The debt token (what borrowers draw).
+    /// @param  supplyDecimals           Decimals of `supplyToken` (BTC.b = 8).
+    /// @param  borrowDecimals           Decimals of `borrowToken`.
+    /// @param  vaultId                  This vault's id in the factory.
+    /// @param  liquiditySupplyExchangePriceSlot Liquidity Layer storage slot for supply exchange price.
+    /// @param  liquidityBorrowExchangePriceSlot Liquidity Layer storage slot for borrow exchange price.
+    /// @param  liquidityUserSupplySlot          Liquidity Layer storage slot for this vault's supply.
+    /// @param  liquidityUserBorrowSlot          Liquidity Layer storage slot for this vault's borrow.
+    struct ConstantViews {
+        address liquidity;
+        address factory;
+        address adminImplementation;
+        address secondaryImplementation;
+        address supplyToken;
+        address borrowToken;
+        uint8 supplyDecimals;
+        uint8 borrowDecimals;
+        uint256 vaultId;
+        bytes32 liquiditySupplyExchangePriceSlot;
+        bytes32 liquidityBorrowExchangePriceSlot;
+        bytes32 liquidityUserSupplySlot;
+        bytes32 liquidityUserBorrowSlot;
+    }
+
+    /// @notice Creates or adjusts a position via signed collateral/debt deltas.
+    /// @dev    Depositing collateral (`newCol>0`) / repaying (`newDebt<0`) is permissionless;
+    ///         withdrawing / borrowing requires ownership of `nftId`. `nftId==0` mints a new
+    ///         position NFT to `msg.sender`. `to` receives outflows (0 => msg.sender).
+    /// @param  nftId   Existing position id, or 0 to mint a new one.
+    /// @param  newCol  Collateral delta (+deposit / -withdraw).
+    /// @param  newDebt Debt delta (+borrow / -repay).
+    /// @param  to      Recipient of withdrawn/borrowed tokens.
+    /// @return nftId_  The position operated on (new id when `nftId==0`).
+    /// @return newCol_ Actual collateral delta applied (collateral decimals).
+    /// @return newDebt_ Actual debt delta applied (debt decimals).
+    function operate(
+        uint256 nftId,
+        int256 newCol,
+        int256 newDebt,
+        address to
+    )
+        external
+        payable
+        returns (uint256 nftId_, int256 newCol_, int256 newDebt_);
+
+    /// @notice Returns this vault's immutable configuration.
+    /// @dev    Read `supplyToken` to confirm the collateral asset and `supplyDecimals` for scaling.
+    /// @return constants_ The vault's `ConstantViews` (T1 layout).
+    function constantsView()
+        external
+        view
+        returns (ConstantViews memory constants_);
+}
+
+/// @title  IFluidVaultT3
+/// @notice Minimal interface to a Fluid T3 vault: NORMAL (single-token) collateral + SMART
+///         (DEX-pair) debt. Collateral behaves exactly like T1; only the debt side is a token
+///         pair deployed as DEX liquidity. Positions are ERC-721 NFTs; mutations go through
+///         `operate` / `operatePerfect`.
+interface IFluidVaultT3 {
+    /// @notice Leading (static) portion of the T3 `constantsView()` return, up to the collateral
+    ///         token. All fields are addresses, so decoding just this prefix is safe (verified on
+    ///         mainnet: `supplyToken` is at word index 8). Trailing smart-debt/DEX fields are ignored.
+    /// @dev    Field names before `supplyToken` are indicative; only their count/type (address)
+    ///         matters for correct decoding. If you prefer a fully layout-agnostic read, use the
+    ///         resolver's `getVaultEntireData(vault).constantVariables.supplyToken` instead.
+    /// @param  liquidity               The Fluid Liquidity Layer.
+    /// @param  factory                 The Vault Factory (position NFTs).
+    /// @param  operateImplementation   Vault operate logic implementation.
+    /// @param  adminImplementation     Vault admin logic implementation.
+    /// @param  secondaryImplementation Vault secondary logic implementation.
+    /// @param  deployer                Vault/DEX deployer.
+    /// @param  liquiditySlot           Liquidity Layer reference for the collateral side.
+    /// @param  borrowDex               The DEX contract backing the smart (paired) debt.
+    /// @param  supplyToken             The collateral token (single ERC-20 — what depositors supply).
+    struct ConstantViewsPrefix {
+        address liquidity;
+        address factory;
+        address operateImplementation;
+        address adminImplementation;
+        address secondaryImplementation;
+        address deployer;
+        address liquiditySlot;
+        address borrowDex;
+        address supplyToken;
+    }
+
+    /// @notice Creates or adjusts a position. Collateral is a single signed delta; DEBT is expressed
+    ///         as the two DEX tokens plus a shares slippage bound.
+    /// @dev    For a COLLATERAL-ONLY deposit pass `newDebtToken0 = newDebtToken1 = debtSharesMinMax = 0`
+    ///         and a positive `newCol`. Depositing collateral is expected to be permissionless (as in
+    ///         T1) — verify against the specific T3 vault before relying on on-behalf deposits.
+    ///         `nftId == 0` mints a new position NFT to `msg.sender`.
+    /// @param  nftId            Existing position id, or 0 to mint a new one.
+    /// @param  newCol           Collateral delta (+deposit / -withdraw), single token.
+    /// @param  newDebtToken0    Debt delta in DEX token0 (+borrow / -repay); 0 to leave unchanged.
+    /// @param  newDebtToken1    Debt delta in DEX token1 (+borrow / -repay); 0 to leave unchanged.
+    /// @param  debtSharesMinMax Slippage bound on debt shares (sign follows borrow/repay); 0 when not borrowing.
+    /// @param  to               Recipient of withdrawn collateral / borrowed tokens (0 => msg.sender).
+    /// @return nftId_   The position operated on (new id when `nftId == 0`).
+    /// @return newCol_  Actual collateral delta applied (collateral decimals).
+    /// @return newDebt_ Actual net debt delta applied.
+    function operate(
+        uint256 nftId,
+        int256 newCol,
+        int256 newDebtToken0,
+        int256 newDebtToken1,
+        int256 debtSharesMinMax,
+        address to
+    )
+        external
+        payable
+        returns (uint256 nftId_, int256 newCol_, int256 newDebt_);
+
+    /// @notice This vault's immutable configuration (only the leading prefix is decoded).
+    /// @return constants_ The `ConstantViewsPrefix`; read `supplyToken` to confirm the collateral asset.
+    function constantsView()
+        external
+        view
+        returns (ConstantViewsPrefix memory constants_);
 }

@@ -15,6 +15,7 @@ import {
   AccessManagerStub,
   BsaAssets,
   FluidProtocolT1Adapter,
+  FluidProtocolT3Adapter,
   IMorpho,
   IPoolAddressesProvider,
   IPoolDataProvider,
@@ -74,6 +75,7 @@ const sparkLendAddress = '0x02C3eA4e34C0cBd694D2adFa2c690EECbC1793eE';
 // https://github.com/instadapp/fluid-contracts-public/blob/main/deployments/deployments.md
 const fluidResolverAddress = '0xA5C3E16523eeeDDcC34706b0E6bE88b4c6EA95cC';
 const fluidVaultT1Address = '0x6f72895cf6904489bcd862c941c3d02a3ee4f03e';
+const fluidVaultT3Address = '0x59fa2f51f5c8fffceb538180ec47a869ec3dbd4a';
 
 const wbtcSpokes = [
   { name: 'main', address: '0x94e7A5dCbE816e498b89aB752661904E2F56c485', id: 3n },
@@ -400,9 +402,38 @@ describe('BsaDefiAdapters', () => {
     });
   });
 
-  describe('Fluid', () => {
+  describe('Fluid T1', () => {
     // let morpho: IMorpho & Addressable;
     let fluidAdapter: FluidProtocolT1Adapter & Addressable;
+
+    before(async function () {});
+
+    it('deploy adapter', async () => {
+      fluidAdapter = (await deployContract<FluidProtocolT1Adapter>(
+        'FluidProtocolT1Adapter',
+        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter'],
+        false
+      )) as FluidProtocolT1Adapter & Addressable;
+      fluidAdapter.address = await fluidAdapter.getAddress();
+    });
+
+    it('get deposited when there is nothing in', async () => {
+      expect(await fluidAdapter.deposited(wbtcHolder.address)).to.be.eq(0n);
+    });
+
+    it('deposit', async () => {
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(wbtcHolder.address, amount, '0x');
+
+      const deposited = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(deposited).to.closeTo(amount, 1n);
+    });
+  });
+
+  describe('Fluid T3', () => {
+    // let morpho: IMorpho & Addressable;
+    let fluidAdapter: FluidProtocolT3Adapter & Addressable;
 
     before(async function () {
       // morpho = (await ethers.getContractAt('IMorpho', morphoAddress)) as IMorpho & Addressable;
@@ -410,11 +441,11 @@ describe('BsaDefiAdapters', () => {
     });
 
     it('deploy adapter', async () => {
-      fluidAdapter = (await deployContract<FluidProtocolAdapter>(
-        'FluidProtocolT1Adapter',
-        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter'],
+      fluidAdapter = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter'],
         false
-      )) as FluidProtocolT1Adapter & Addressable;
+      )) as FluidProtocolT3Adapter & Addressable;
       fluidAdapter.address = await fluidAdapter.getAddress();
     });
 
