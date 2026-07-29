@@ -8,11 +8,11 @@ import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
-/// @title AAVE v3 ProtocolAdapter
+/// @title Fluid T3 ProtocolAdapter
 /// @author Lombard.Finance
-/// @dev `aaveLendingPool` is Aave’s `IPoolDataProvider` (same address used for `getUserReserveData`).
-///      The actual `IPool` used for `supply` is read once from `POOL()`.
-///      This adapter is compatible with both AAVEv3.1+ and pre-v3.1 AAVEv3 forks like SparkLend
+/// @dev `IFluidVaultResolver` is Fluids `Resolver` used to access NFT factory, calculate balance
+///      and do sanity checks on the vault.
+///      This adapter is Fluid Vault T3 adapter
 /// @custom:security-contact security@lombard.finance
 contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
     using SafeERC20 for IERC20;
@@ -53,10 +53,10 @@ contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
         (uint256 positionId, , ) = IFluidVaultT3(vault).operate(
             0, // This means a new position will be created, ned to pass NFT id somehow to add collateral to existing position
             int256(amount),
-            0,
-            0,
-            0,
-            address(0)
+            0, // newDebtToken0 = 0 for pure collateral deposit, no borrow
+            0, // newDebtToken1 = 0 for pure collateral deposit, no borrow
+            0, // debtSharesMinMax = 0  for pure collateral deposit, no borrow
+            address(0) // `to` field is irrelevant for pure collateral deposit
         );
 
         // a NEW position mints the NFT to THIS contract → hand it to the user

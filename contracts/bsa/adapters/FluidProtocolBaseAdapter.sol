@@ -7,11 +7,11 @@ import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
-/// @title AAVE v3 ProtocolAdapter
+/// @title Fuild Base ProtocolAdapter
 /// @author Lombard.Finance
-/// @dev `aaveLendingPool` is Aave’s `IPoolDataProvider` (same address used for `getUserReserveData`).
-///      The actual `IPool` used for `supply` is read once from `POOL()`.
-///      This adapter is compatible with both AAVEv3.1+ and pre-v3.1 AAVEv3 forks like SparkLend
+/// @dev `IFluidVaultResolver` is Fluids `Resolver` used to access NFT factory, calculate balance
+///      and do sanity checks on the vault.
+///      This adapter is an abstract class providing common logic for Fluid's T1 and T3 adapters
 /// @custom:security-contact security@lombard.finance
 abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;

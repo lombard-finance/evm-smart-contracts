@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity ^0.8.24;
 
+import {IERC721Enumerable} from "@openzeppelin/contracts/token/ERC721/extensions/IERC721Enumerable.sol";
+
 /// @title  IFluidVaultFactory
 /// @notice Minimal interface to the Fluid Vault Factory, the ERC-721 contract that mints and
 ///         tracks vault position NFTs. Each NFT id uniquely identifies one collateral/debt
@@ -8,21 +10,7 @@ pragma solidity ^0.8.24;
 /// @dev    Only the subset needed to reassign and inspect ownership is declared. `operate` on a
 ///         Fluid vault mints new-position NFTs to `msg.sender`, so an integrator that opens a
 ///         position on a user's behalf uses `transferFrom` to hand the NFT to the end user.
-interface IFluidVaultFactory {
-    /// @notice Transfers ownership of position NFT `id` from `from` to `to`.
-    /// @dev    Standard ERC-721 semantics: `msg.sender` must be the owner of `id` or an approved
-    ///         operator. Reverts if `to` is the zero address or `id` does not exist.
-    /// @param  from The current owner of the position NFT.
-    /// @param  to   The new owner to receive the position NFT.
-    /// @param  id   The position NFT id to transfer.
-    function transferFrom(address from, address to, uint256 id) external;
-
-    /// @notice Returns the current owner of position NFT `id`.
-    /// @dev    Reverts if `id` does not exist (standard ERC-721 behaviour).
-    /// @param  id The position NFT id to query.
-    /// @return owner The address that currently owns the position NFT.
-    function ownerOf(uint256 id) external view returns (address owner);
-}
+interface IFluidVaultFactory is IERC721Enumerable {}
 
 /// @title  IFluidVaultResolver
 /// @notice Minimal read-only interface to Fluid's periphery VaultResolver, which decodes vault
