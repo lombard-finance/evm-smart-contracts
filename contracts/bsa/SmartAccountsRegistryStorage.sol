@@ -34,9 +34,9 @@ struct SmartAccountsRegistryStorage {
     address payable treasury;
     uint256 rebalanceThreshold;
     /// @dev Fee in wei per UTXO paid by a depositor pre-registering lock data
-    /// via `storeLockDataBatch`; fields below are appended to preserve the layout.
+    /// via `storeLockData`; fields below are appended to preserve the layout.
     uint256 utxoRegistrationFee;
-    /// @dev Blocks after `storeLockDataBatch` before the depositor can discard
+    /// @dev Blocks after `storeLockData` before the depositor can discard
     /// or reject a pre-registered UTXO (and be refunded the escrowed fee).
     uint256 utxoRegistrationTimeLimit;
     /// @dev Escrowed fee per depositor pre-registered UTXO id; the record is

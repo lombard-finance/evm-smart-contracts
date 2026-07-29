@@ -21,6 +21,7 @@ import {
   Signer,
   UNLIMITED_MINTER_CONFIG
 } from '../helpers';
+import { toLockPendingSet } from './helpers';
 import {
   BsaAssets,
   CexRegistry,
@@ -248,19 +249,21 @@ describe('CexRegistry', () => {
 
   // Deposits `amount` of btcb to `defiAddr` via the SAR lock flow.
   async function depositToDefi(defiAddr: string, amount: bigint, vout: bigint) {
-    await sar.connect(owner).verifyAndStoreLockData({
-      txId,
-      vout,
-      timestamp: depositTimestamp,
-      value: amount,
-      defiAddress: defiAddr,
-      defiAdapterAddress: ethers.ZeroAddress,
-      tweak,
-      operatorUnlockSig: signatures3[0],
-      unlockingChallengeResolutionSig: signatures3[1],
-      rebalanceChallengeResolutionSig: signatures3[2],
-      unlockAddressScript
-    });
+    await sar.connect(owner).verifyAndStoreLockData(
+      toLockPendingSet({
+        txId,
+        vout,
+        timestamp: depositTimestamp,
+        value: amount,
+        defiAddress: defiAddr,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      })
+    );
     const { payloadDC, proofDC } = await prepareLockConfirmed(amount, vout);
     await mailbox.connect(defiAccount).deliverAndHandle(payloadDC, proofDC);
     expect(await sar.getUTXOStatus(txId, vout)).to.equal(2);

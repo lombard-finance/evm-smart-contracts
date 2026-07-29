@@ -32,22 +32,10 @@ library BsaAssets {
     error BsaAssets_UnexpectedSigArrayLength();
     error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
-    /// @dev Matches Ledger lockPendingMsgArgs order: txid, vout|timestamp, value, defi, defiAdapter, tweak, signatures (3×64), unlockAddressScript.
-    struct LockPendingMsg {
-        bytes32 txId;
-        uint32 vout;
-        uint64 timestamp;
-        uint256 value;
-        address defiAddress;
-        /// @dev Not part of tweak data; lock-related only (zero if not set).
-        address defiAdapterAddress;
-        bytes tweak;
-        bytes32[2] operatorUnlockSig;
-        bytes32[2] unlockingChallengeResolutionSig;
-        bytes32[2] rebalanceChallengeResolutionSig;
-        bytes unlockAddressScript;
-    }
-
+    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid,
+    /// timestamp, defi, defiAdapter, tweak, unlockAddressScript); the per-UTXO
+    /// fields (vout, value, signatures (3×64)) live in `elements`. A single
+    /// UTXO is registered as a one-element set.
     struct LockPendingSet {
         bytes32 txId;
         uint64 timestamp;
@@ -297,126 +285,117 @@ library BsaAssets {
             );
     }
 
-    /// @notice Body of SmartAccountsRegistry._verifyAndStoreLockData, lifted to a linked
-    /// external library function so the entire ~60-line body lives outside the registry's
-    /// 24,576-byte contract code. One DELEGATECALL stub replaces the full inline body.
-    /// @dev Takes the registry's namespaced storage as a single ref `$`; field accesses like
-    /// `$.utxoStatus[id]` are slot-offset arithmetic. The rejection-check and lock-discarded
-    /// send paths are inlined here to avoid a second DELEGATECALL hop through a separate helper.
-    function verifyAndStoreLockData(
+    /// @dev Registers (or checks) the tweak data shared by every UTXO of a lock
+    /// set and returns its key. Common first step of both the single-step and
+    /// the depositor-paid registration flows.
+    function _storeTweakData(
         SmartAccountsRegistryStorage storage $,
-        LockPendingMsg memory lockMsg
-    ) external {
-        bytes32 utxoId = keccak256(abi.encode(lockMsg.txId, lockMsg.vout));
-        if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
-            revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
-        }
-
-        bytes32 tweakKey = keccak256(
-            abi.encodePacked($.token, lockMsg.defiAddress, lockMsg.tweak)
-        );
+        address defiAddress,
+        bytes memory tweak,
+        bytes memory unlockAddressScript
+    ) private returns (bytes32 tweakKey) {
+        tweakKey = keccak256(abi.encodePacked($.token, defiAddress, tweak));
         // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
         // skip re-hashing the mapping slot.
         ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
         if (td.unlockAddressScript.length == 0) {
-            td.unlockAddressScript = lockMsg.unlockAddressScript;
+            td.unlockAddressScript = unlockAddressScript;
         } else if (
-            !BytesArrays.Same(
-                td.unlockAddressScript,
-                lockMsg.unlockAddressScript
-            )
+            !BytesArrays.Same(td.unlockAddressScript, unlockAddressScript)
         ) {
             revert ISmartAccountRegistry.WrongUnlockScriptAddress();
         }
 
         if (td.tweak.length == 0) {
-            td.tweak = lockMsg.tweak;
+            td.tweak = tweak;
         }
+    }
 
-        $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
-            lockMsg.value,
-            lockMsg.txId,
-            lockMsg.vout,
-            lockMsg.timestamp,
-            lockMsg.defiAddress,
-            tweakKey,
-            lockMsg.unlockingChallengeResolutionSig,
-            lockMsg.rebalanceChallengeResolutionSig,
-            lockMsg.operatorUnlockSig,
-            lockMsg.defiAdapterAddress
-        );
+    /// @dev Stores a not-yet-known UTXO and returns its id. The status is left
+    /// untouched: the caller decides between `SignaturesPending` (depositor
+    /// store) and `CollateralPending` (single-step / completion).
+    function _storeUtxo(
+        SmartAccountsRegistryStorage storage $,
+        ISmartAccountRegistry.UTXO memory utxo
+    ) private returns (bytes32 utxoId) {
+        utxoId = keccak256(abi.encode(utxo.txId, utxo.vout));
+        if ($.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown) {
+            revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+        }
+        $.utxos[utxoId] = utxo;
+    }
+
+    /// @dev Promotes a fully registered UTXO to `CollateralPending` and emits
+    /// the {LockPending} event. Common last step of the single-step
+    /// registration and of {completeLockData}, so downstream consumers observe
+    /// an identical lifecycle from this point on.
+    function _markLockPending(
+        SmartAccountsRegistryStorage storage $,
+        bytes32 utxoId,
+        address defiAddress,
+        bytes32 txId,
+        uint32 vout,
+        uint256 value,
+        address defiAdapterAddress
+    ) private {
         $.utxoStatus[utxoId] = ISmartAccountRegistry
             .UTXOStatus
             .CollateralPending;
 
         emit ISmartAccountRegistry.LockPending(
-            lockMsg.defiAddress,
-            lockMsg.txId,
-            lockMsg.vout,
-            lockMsg.value,
-            lockMsg.defiAdapterAddress
+            defiAddress,
+            txId,
+            vout,
+            value,
+            defiAdapterAddress
         );
     }
 
-    /// @notice This is a variant of verifyAndStoreLockData that can process
-    /// a set of UTXOs for the same defiAddress (the same depositor).
-    /// This function presumes that all UTXO in the set should be handled the same way.
+    /// @notice Body of SmartAccountsRegistry.verifyAndStoreLockData, lifted to a linked
+    /// external library function so the body lives outside the registry's
+    /// 24,576-byte contract code. One DELEGATECALL stub replaces the full inline body.
+    /// Processes a set of UTXOs for the same defiAddress (the same depositor);
+    /// all UTXOs in the set are handled the same way — a single UTXO is simply
+    /// a one-element set.
+    /// @dev Single-step (operator) registration: the depositor-paid store and
+    /// the operator completion composed in one call — every UTXO is stored with
+    /// its signatures and immediately promoted to `CollateralPending`. No fee
+    /// is escrowed: the operator carries the costs of this flow themselves.
     function verifyAndStoreLockData(
         SmartAccountsRegistryStorage storage $,
         LockPendingSet memory lockSet
     ) external {
-        bytes32 tweakKey = keccak256(
-            abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
+        bytes32 tweakKey = _storeTweakData(
+            $,
+            lockSet.defiAddress,
+            lockSet.tweak,
+            lockSet.unlockAddressScript
         );
-        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
-        // skip re-hashing the mapping slot.
-        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
-        if (td.unlockAddressScript.length == 0) {
-            td.unlockAddressScript = lockSet.unlockAddressScript;
-        } else if (
-            !BytesArrays.Same(
-                td.unlockAddressScript,
-                lockSet.unlockAddressScript
-            )
-        ) {
-            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
-        }
-
-        if (td.tweak.length == 0) {
-            td.tweak = lockSet.tweak;
-        }
 
         for (uint256 i; i < lockSet.elements.length; i++) {
-            bytes32 utxoId = keccak256(
-                abi.encode(lockSet.txId, lockSet.elements[i].vout)
+            LockPendingElement memory element = lockSet.elements[i];
+            bytes32 utxoId = _storeUtxo(
+                $,
+                ISmartAccountRegistry.UTXO(
+                    element.value,
+                    lockSet.txId,
+                    element.vout,
+                    lockSet.timestamp,
+                    lockSet.defiAddress,
+                    tweakKey,
+                    element.unlockingChallengeResolutionSig,
+                    element.rebalanceChallengeResolutionSig,
+                    element.operatorUnlockSig,
+                    lockSet.defiAdapterAddress
+                )
             );
-            if (
-                $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
-            ) {
-                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
-            }
-
-            $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
-                lockSet.elements[i].value,
-                lockSet.txId,
-                lockSet.elements[i].vout,
-                lockSet.timestamp,
-                lockSet.defiAddress,
-                tweakKey,
-                lockSet.elements[i].unlockingChallengeResolutionSig,
-                lockSet.elements[i].rebalanceChallengeResolutionSig,
-                lockSet.elements[i].operatorUnlockSig,
-                lockSet.defiAdapterAddress
-            );
-            $.utxoStatus[utxoId] = ISmartAccountRegistry
-                .UTXOStatus
-                .CollateralPending;
-
-            emit ISmartAccountRegistry.LockPending(
+            _markLockPending(
+                $,
+                utxoId,
                 lockSet.defiAddress,
                 lockSet.txId,
-                lockSet.elements[i].vout,
-                lockSet.elements[i].value,
+                element.vout,
+                element.value,
                 lockSet.defiAdapterAddress
             );
         }
@@ -435,50 +414,31 @@ library BsaAssets {
         SmartAccountsRegistryStorage storage $,
         DepositorLockPendingSet memory lockSet
     ) external {
-        bytes32 tweakKey = keccak256(
-            abi.encodePacked($.token, lockSet.defiAddress, lockSet.tweak)
+        bytes32 tweakKey = _storeTweakData(
+            $,
+            lockSet.defiAddress,
+            lockSet.tweak,
+            lockSet.unlockAddressScript
         );
-        // Cache the storage pointer so subsequent .unlockAddressScript / .tweak accesses
-        // skip re-hashing the mapping slot.
-        ISmartAccountRegistry.TweakData storage td = $.tweakData[tweakKey];
-        if (td.unlockAddressScript.length == 0) {
-            td.unlockAddressScript = lockSet.unlockAddressScript;
-        } else if (
-            !BytesArrays.Same(
-                td.unlockAddressScript,
-                lockSet.unlockAddressScript
-            )
-        ) {
-            revert ISmartAccountRegistry.WrongUnlockScriptAddress();
-        }
-
-        if (td.tweak.length == 0) {
-            td.tweak = lockSet.tweak;
-        }
 
         bytes32[2] memory emptySig;
         uint192 feePerUtxo = uint192($.utxoRegistrationFee);
         for (uint256 i; i < lockSet.elements.length; i++) {
-            bytes32 utxoId = keccak256(
-                abi.encode(lockSet.txId, lockSet.elements[i].vout)
-            );
-            if (
-                $.utxoStatus[utxoId] != ISmartAccountRegistry.UTXOStatus.Unknown
-            ) {
-                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
-            }
-
-            $.utxos[utxoId] = ISmartAccountRegistry.UTXO(
-                lockSet.elements[i].value,
-                lockSet.txId,
-                lockSet.elements[i].vout,
-                lockSet.timestamp,
-                lockSet.defiAddress,
-                tweakKey,
-                emptySig,
-                emptySig,
-                emptySig,
-                lockSet.defiAdapterAddress
+            DepositorLockPendingElement memory element = lockSet.elements[i];
+            bytes32 utxoId = _storeUtxo(
+                $,
+                ISmartAccountRegistry.UTXO(
+                    element.value,
+                    lockSet.txId,
+                    element.vout,
+                    lockSet.timestamp,
+                    lockSet.defiAddress,
+                    tweakKey,
+                    emptySig,
+                    emptySig,
+                    emptySig,
+                    lockSet.defiAdapterAddress
+                )
             );
             $.utxoStatus[utxoId] = ISmartAccountRegistry
                 .UTXOStatus
@@ -491,8 +451,8 @@ library BsaAssets {
             emit ISmartAccountRegistry.LockDataStored(
                 lockSet.defiAddress,
                 lockSet.txId,
-                lockSet.elements[i].vout,
-                lockSet.elements[i].value,
+                element.vout,
+                element.value,
                 lockSet.defiAdapterAddress
             );
         }
@@ -500,9 +460,8 @@ library BsaAssets {
 
     /// @notice Operator half of the two-step registration flow: attaches the three
     /// signatures to UTXOs pre-registered by the depositor via {storeLockData} and
-    /// promotes them to `CollateralPending`, emitting the same {LockPending} event
-    /// the single-step registration emits so downstream consumers observe an
-    /// identical lifecycle from this point on.
+    /// promotes them to `CollateralPending` exactly like the single-step
+    /// registration does.
     function completeLockData(
         SmartAccountsRegistryStorage storage $,
         LockCompletionSet memory completionSet
@@ -526,11 +485,9 @@ library BsaAssets {
             utxo.rebalanceChallengeResolutionSig = element
                 .rebalanceChallengeResolutionSig;
 
-            $.utxoStatus[utxoId] = ISmartAccountRegistry
-                .UTXOStatus
-                .CollateralPending;
-
-            emit ISmartAccountRegistry.LockPending(
+            _markLockPending(
+                $,
+                utxoId,
                 utxo.dstAddress,
                 completionSet.txId,
                 element.vout,
@@ -540,8 +497,7 @@ library BsaAssets {
         }
     }
 
-    /// @notice Body of SmartAccountsRegistry._reject, lifted here to keep the
-    /// registry under the bytecode size limit. Marks the UTXOs as rejected by
+    /// @notice Marks the UTXOs as rejected by
     /// `account` so a later LockConfirmed refuses the mint. When `account` is
     /// the depositor of a fee-paid pre-registered UTXO, the escrowed fee is
     /// refunded — but only after the registration time limit, giving the operator

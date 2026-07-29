@@ -58,6 +58,32 @@ export const signatures1 = [signature1];
 export const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
 export const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669f93';
 
+/**
+ * Adapts the legacy single-UTXO lock message shape to the canonical
+ * `LockPendingSet` accepted by `verifyAndStoreLockData`: the per-UTXO fields
+ * (vout, value, signatures) move into a one-element `elements` array.
+ */
+export function toLockPendingSet(msg: {
+  txId: string;
+  vout: number | bigint;
+  timestamp: number | bigint;
+  value: number | bigint;
+  defiAddress: string;
+  defiAdapterAddress: string;
+  tweak: string;
+  operatorUnlockSig: [string, string];
+  unlockingChallengeResolutionSig: [string, string];
+  rebalanceChallengeResolutionSig: [string, string];
+  unlockAddressScript: string;
+}) {
+  const { vout, value, operatorUnlockSig, unlockingChallengeResolutionSig, rebalanceChallengeResolutionSig, ...set } =
+    msg;
+  return {
+    ...set,
+    elements: [{ vout, value, operatorUnlockSig, unlockingChallengeResolutionSig, rebalanceChallengeResolutionSig }]
+  };
+}
+
 /** Encodes a LockConfirmed GMP message body (selector + abi-encoded txId/vout/amount). */
 export function buildLockConfirmedPayload(txid: string, vout: number | bigint, amount: number | bigint): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, vout, amount]);
@@ -106,19 +132,21 @@ export async function deliverUtxoData(
     throw new Error('wrong signature array');
   }
 
-  await sar.connect(operator).verifyAndStoreLockData({
-    txId,
-    vout,
-    timestamp: ts,
-    value: amount,
-    defiAddress: dstAddress,
-    defiAdapterAddress,
-    tweak,
-    operatorUnlockSig: signatures[0] as [string, string],
-    unlockingChallengeResolutionSig: signatures[1] as [string, string],
-    rebalanceChallengeResolutionSig: signatures[2] as [string, string],
-    unlockAddressScript
-  });
+  await sar.connect(operator).verifyAndStoreLockData(
+    toLockPendingSet({
+      txId,
+      vout,
+      timestamp: ts,
+      value: amount,
+      defiAddress: dstAddress,
+      defiAdapterAddress,
+      tweak,
+      operatorUnlockSig: signatures[0] as [string, string],
+      unlockingChallengeResolutionSig: signatures[1] as [string, string],
+      rebalanceChallengeResolutionSig: signatures[2] as [string, string],
+      unlockAddressScript
+    })
+  );
   return mailbox.connect(signer).deliverAndHandle(payloadDC, proofDC);
 }
 
@@ -185,19 +213,21 @@ export function createBsaDepositKit(ctx: {
       );
 
       if (sendLockPending) {
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress,
-          tweak,
-          operatorUnlockSig: signatures[0] as [string, string],
-          unlockingChallengeResolutionSig: signatures[1] as [string, string],
-          rebalanceChallengeResolutionSig: signatures[2] as [string, string],
-          unlockAddressScript
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress,
+            tweak,
+            operatorUnlockSig: signatures[0] as [string, string],
+            unlockingChallengeResolutionSig: signatures[1] as [string, string],
+            rebalanceChallengeResolutionSig: signatures[2] as [string, string],
+            unlockAddressScript
+          })
+        );
       }
 
       return { payloadDC, payloadDChash, proofDC };

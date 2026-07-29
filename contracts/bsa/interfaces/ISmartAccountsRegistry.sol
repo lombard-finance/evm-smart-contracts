@@ -452,38 +452,26 @@ interface ISmartAccountRegistry {
     /**
      * UTXO registration fee getter.
      * @dev The fee in wei charged per UTXO when a depositor pre-registers lock
-     *      data via `storeLockDataBatch`. It compensates the future costs of
+     *      data via `storeLockData`. It compensates the future costs of
      *      the Token Operator completing the registration. The fee is escrowed
      *      in the registry and becomes claimable by the Token Operator only
      *      once the lock reaches `CollateralActive` with the mint.
      */
-    function utxoRegistrationFee() external view returns (uint256);
+    function getUtxoRegistrationFee() external view returns (uint256);
 
     /**
      * UTXO registration time limit getter.
-     * @dev Number of blocks after `storeLockDataBatch` during which a depositor
+     * @dev Number of blocks after `storeLockData` during which a depositor
      *      pre-registered UTXO can neither be discarded nor rejected by the
      *      depositor. Once passed, both actions refund the escrowed fee.
      */
-    function utxoRegistrationTimeLimit() external view returns (uint256);
+    function getUtxoRegistrationTimeLimit() external view returns (uint256);
 
     /**
      * Total escrowed registration fees (in wei) whose locks reached
      * `CollateralActive`, claimable by the Token Operator.
      */
     function claimableUtxoRegistrationFees() external view returns (uint256);
-
-    /**
-     * Escrowed registration fee record for a depositor pre-registered UTXO.
-     * `storedAtBlock == 0` means no outstanding fee for this UTXO.
-     *
-     * @param txId the txId of the utxo
-     * @param vout the vout of the utxo
-     */
-    function getUtxoRegistrationFeeRecord(
-        bytes32 txId,
-        uint32 vout
-    ) external view returns (UtxoRegistrationFee memory);
 
     /**
      * Getter for DeFiChainID

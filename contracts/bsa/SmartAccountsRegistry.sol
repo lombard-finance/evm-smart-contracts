@@ -263,10 +263,10 @@ contract SmartAccountsRegistry is
 
     /**
      * Change the depositor UTXO pre-registration parameters:
-     * - the fee (in wei per UTXO) a depositor pays on {storeLockDataBatch};
+     * - the fee (in wei per UTXO) a depositor pays on {storeLockData};
      *   it is escrowed in the registry and compensates the future costs of
      *   the Token Operator completing the registration and executing the mint;
-     * - the time limit (in blocks) after `storeLockDataBatch` during which a
+     * - the time limit (in blocks) after `storeLockData` during which a
      *   pre-registered UTXO can neither be discarded nor rejected by the
      *   depositor, giving the Token Operator time to complete the
      *   registration before the depositor can pull the escrowed fee back.
@@ -295,14 +295,14 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function utxoRegistrationFee() external view returns (uint256) {
+    function getUtxoRegistrationFee() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().utxoRegistrationFee;
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function utxoRegistrationTimeLimit() external view returns (uint256) {
+    function getUtxoRegistrationTimeLimit() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().utxoRegistrationTimeLimit;
     }
 
@@ -311,19 +311,6 @@ contract SmartAccountsRegistry is
      */
     function claimableUtxoRegistrationFees() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().claimableUtxoRegistrationFees;
-    }
-
-    /**
-     * @inheritdoc ISmartAccountRegistry
-     */
-    function getUtxoRegistrationFeeRecord(
-        bytes32 txId_,
-        uint32 vout_
-    ) external view returns (UtxoRegistrationFee memory) {
-        return
-            _getSmartAccountsRegistryStorage().utxoRegistrationFees[
-                _utxoIdentifier(txId_, vout_)
-            ];
     }
 
     /**
@@ -689,31 +676,12 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Restricted method to register UTXO lock data on chain.
-     * This function does not presume any data validation to be enforced.
-     * It trusts the caller.
-     * The behaviour is the same as in case when UTXO data gets delivered
-     * by GMP message
-     * @param lockPendingMsg information about UTXO
-     *
+     * Restricted method to register UTXO lock data on chain by the Token Operator. It is up to
+     * the Depositor to check submitted data are valid and deposit only if verification passes.
+     * A single UTXO is registered as a one-element set.
+     * @param lockPendingSet information about a set of UTXOs
      */
     function verifyAndStoreLockData(
-        BsaAssets.LockPendingMsg calldata lockPendingMsg
-    ) external onlyRole(OPERATOR_ROLE) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        BsaAssets.verifyAndStoreLockData($, lockPendingMsg);
-    }
-
-    /**
-     * Restricted method to register UTXO lock data on chain.
-     * This function does not presume any data validation to be enforced.
-     * It trusts the caller.
-     * The behaviour is the similar to the version for one UTXO
-     * @param lockPendingSet information about a set of UTXOs
-     *
-     */
-    function verifyAndStoreLockDataBatch(
         BsaAssets.LockPendingSet calldata lockPendingSet
     ) external onlyRole(OPERATOR_ROLE) {
         SmartAccountsRegistryStorage
@@ -723,11 +691,11 @@ contract SmartAccountsRegistry is
 
     /**
      * Depositor-paid registration of UTXO lock data — the first half of the
-     * two-step variant of {verifyAndStoreLockDataBatch}. The depositor
+     * two-step variant of {verifyAndStoreLockData}. The depositor
      * registers the same data except the three operator signatures and pays
      * `utxoRegistrationFee` wei per UTXO to compensate the future costs of
      * the Token Operator, who finalizes the registration via
-     * {completeLockDataBatch}. Until then the UTXOs stay in
+     * {completeLockData}. Until then the UTXOs stay in
      * `SignaturesPending` status and cannot be minted against.
      * The fee is escrowed in the registry: it becomes claimable by the
      * operator once the lock reaches `CollateralActive` with the mint, and is
@@ -736,7 +704,7 @@ contract SmartAccountsRegistry is
      * The caller must be the destination account (`defiAddress`) itself.
      * @param lockPendingSet information about a set of UTXOs, without signatures
      */
-    function storeLockDataBatch(
+    function storeLockData(
         BsaAssets.DepositorLockPendingSet calldata lockPendingSet
     ) external payable nonReentrant {
         SmartAccountsRegistryStorage
@@ -752,15 +720,12 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Restricted method completing depositor-registered UTXO lock data with
+     * Restricted method callable by operator completing depositor-registered UTXO lock data with
      * the three operator signatures — the second half of the two-step
-     * registration flow. This function does not presume any data validation
-     * to be enforced: it trusts the caller, who is expected to verify the
-     * depositor-stored data off-chain (and discard it via
-     * {discardStoredLockDataBatch} when wrong) before providing signatures.
-     * @param lockCompletionSet signatures for a set of depositor-registered UTXOs
+     * registration flow. This function does not perform any data validation: depositor
+     * will verify signatures off-chain and procede in BTC deposit if verification is successful.
      */
-    function completeLockDataBatch(
+    function completeLockData(
         BsaAssets.LockCompletionSet calldata lockCompletionSet
     ) external onlyRole(OPERATOR_ROLE) {
         SmartAccountsRegistryStorage
@@ -776,7 +741,7 @@ contract SmartAccountsRegistry is
      * the caller.
      * @param utxos_ the UTXOs to discard
      */
-    function discardLockDataBatch(
+    function discardLockData(
         UTXOshort[] calldata utxos_
     ) external nonReentrant {
         SmartAccountsRegistryStorage
