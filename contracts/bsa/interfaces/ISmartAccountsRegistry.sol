@@ -193,38 +193,52 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxoIndexes_ the indexes of the utxos to withdraw
+     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
      */
     function unlock(
         uint256[] calldata utxoIndexes_,
-        uint256 amount_,
-        bool cooperative_
+        uint256 amount_
     ) external payable;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxos_ the the utxos to withdraw
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
+     * @param utxos_ the the UTXOs to withdraw
      */
-    function unlock(
-        UTXOshort[] calldata utxos_,
-        bool cooperative_
-    ) external payable;
+    function unlock(UTXOshort[] calldata utxos_) external payable;
 
     /**
-     * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
+     * @dev unlocks the specified UTXOs from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for both spending native unbond transactions
+     * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
+     *
+     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
+     * @param amount_ the total amount of BTC caller is willing to unlock
+     */
+    function unilateralUnlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
+    ) external;
+
+    /**
+     * @dev unlocks the specified UTXOs from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for both spending native unbond transactions
+     * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
+     *
+     * @param utxos_ the the UTXOs to withdraw
+     */
+    function unilateralUnlock(UTXOshort[] calldata utxos_) external;
+
+    /**
+     * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
      * the BTC side before they reach the registry.
      *
-     * @param utxos_ the utxos to reject
+     * @param utxos_ the UTXOs to reject
      */
     function reject(UTXOshort[] calldata utxos_) external;
 
@@ -364,7 +378,7 @@ interface ISmartAccountRegistry {
     /**
      * Sets UTXO order for rebalance preferred by the UTXO owner
      *
-     * @param utxos the list of utxos first in the list is the first to be rebalanced
+     * @param utxos the list of UTXOs first in the list is the first to be rebalanced
      */
     function setPreferredRebalanceOrder(UTXOshort[] calldata utxos) external;
 
