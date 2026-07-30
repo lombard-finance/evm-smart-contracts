@@ -136,7 +136,8 @@ export const DEPOSIT_REQUEST_SELECTOR = '0xccb41215';
 export const RATIO_UPDATE = '0x6c722c2c';
 export const BSA_LOCK_DISCARDED_MSG_SELECTOR = '0x1a0d0068';
 export const BSA_LOCK_PENDING_SELECTOR = '0xbeeafb41';
-export const BSA_LOCK_CONFIRMED_SELECTOR = '0x54b3e688';
+// bytes4(keccak256('LockConfirmed(bytes32,uint32,uint256,address)'))
+export const BSA_LOCK_CONFIRMED_SELECTOR = '0xfddcfced';
 export const ARBITER_VERSION_SELECTOR = '0x4c86f081';
 export const FEE_UPDATED_SELECTOR = '0x8c4d35e5';
 

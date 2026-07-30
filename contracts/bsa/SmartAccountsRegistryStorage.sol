@@ -23,26 +23,50 @@ struct SmartAccountsRegistryStorage {
     IMailbox mailbox;
     address token;
     mapping(address => ISmartAccountRegistry.AccountInfo) accountInfo;
-    mapping(bytes32 => ISmartAccountRegistry.UTXOStatus) utxoStatus;
+    /// @dev Per Bitcoin outpoint: the account it is bound to and its lifecycle
+    /// status. An entry appears when the Token Operator registers the outpoint in
+    /// one step, or when the Ledger confirms a depositor pre-registration; until
+    /// then the outpoint is unbound and its status is `Unknown`.
+    mapping(bytes32 => ISmartAccountRegistry.UtxoRef) utxoRefs;
     mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
     EnumerableSet.AddressSet defiProtocols;
     bytes32 ledgerChainId;
     mapping(bytes32 => ISmartAccountRegistry.TweakData) tweakData;
-    mapping(bytes32 => ISmartAccountRegistry.UTXO) utxos;
+    /// @dev Lock data, namespaced by destination account. This is the only home
+    /// the data ever has: a depositor pre-registration writes it here, and
+    /// confirmation binds the outpoint by setting `utxoRefs[utxoId].owner` rather
+    /// than moving the record. Two accounts claiming the same outpoint therefore
+    /// get two independent records and registering is not a race — the Ledger
+    /// decides which of them is real.
+    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UTXO)) utxos;
     ISarConfig config;
     IBSABascule bascule;
     address payable treasury;
     uint256 rebalanceThreshold;
-    /// @dev Fee in wei per UTXO paid by a depositor pre-registering lock data
-    /// via `storeLockData`; fields below are appended to preserve the layout.
-    uint256 utxoRegistrationFee;
-    /// @dev Blocks after `storeLockData` before the depositor can discard
-    /// or reject a pre-registered UTXO (and be refunded the escrowed fee).
-    uint256 utxoRegistrationTimeLimit;
-    /// @dev Escrowed fee per depositor pre-registered UTXO id; the record is
-    /// deleted when the fee is credited to the operator or refunded.
-    mapping(bytes32 => ISmartAccountRegistry.UtxoRegistrationFee) utxoRegistrationFees;
+    /// @dev Status of a depositor pre-registration that the Ledger has not
+    /// confirmed yet: `SignaturesPending` until the Token Operator completes it,
+    /// then `CollateralPending`. Never holds any later status — from confirmation
+    /// on, the lifecycle is tracked by `utxoRefs`.
+    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UTXOStatus)) pendingUtxoStatus;
+    /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxos`;
+    /// the record is deleted when the fee is credited to the operator or refunded.
+    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
     /// @dev Escrowed fees whose locks reached `CollateralActive`, claimable by
     /// the Token Operator.
     uint256 claimableUtxoRegistrationFees;
+    /// @dev Depositor pre-registration parameters, packed into one slot:
+    /// - `utxoRegistrationFee`: fee in wei per UTXO paid on `storeLockData`;
+    /// - `utxoRegistrationTimeLimit`: blocks after `storeLockData` before the
+    ///   depositor may discard or reject the pre-registration;
+    /// - `utxoRegistrationRefund`: amount in wei refunded per UTXO when the
+    ///   depositor rejects a pre-registration the operator has already completed,
+    ///   capped by what that UTXO escrowed. Posting the signatures cost the
+    ///   operator gas, so the remainder is kept and credited to them. A
+    ///   registration still awaiting signatures cost the operator nothing and is
+    ///   always refunded in full, whether rejected or discarded.
+    /// uint96 caps both amounts at ~7.9e28 wei; the escrow snapshots the fee per
+    /// UTXO, so these can be changed without disturbing outstanding escrows.
+    uint96 utxoRegistrationFee;
+    uint64 utxoRegistrationTimeLimit;
+    uint96 utxoRegistrationRefund;
 }
