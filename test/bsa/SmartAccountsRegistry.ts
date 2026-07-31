@@ -608,7 +608,7 @@ describe('SmartAccountsRegistry', function () {
     it('getUTXOStatus before lock', async () => {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       expect(details.status).to.be.equal(0n); // Unknown
       expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       expect(details.utxo.vout).to.be.equal(0n);
@@ -665,7 +665,7 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
@@ -780,7 +780,7 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
@@ -1005,7 +1005,7 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
 
       expect(details.utxo.value).to.be.eq(lock.value);
       expect(details.utxo.txId).to.be.eq(txId);
@@ -1034,8 +1034,8 @@ describe('SmartAccountsRegistry', function () {
       });
       await expect(tx).to.emit(sar, 'LockPending');
 
-      const firstKey = (await sar.getUTXODetails(txId, vouts[0])).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(txId, vouts[1])).utxo.tweakKey;
+      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[0])).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[1])).utxo.tweakKey;
       expect(await sar.getUTXOStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
       expect(await sar.getUTXOStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
       expect(secondKey).to.be.equal(firstKey);
@@ -1066,8 +1066,8 @@ describe('SmartAccountsRegistry', function () {
         elements: [lockElement(secondVout)]
       });
 
-      const firstKey = (await sar.getUTXODetails(txId, firstVout)).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(txId, secondVout)).utxo.tweakKey;
+      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, firstVout)).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, secondVout)).utxo.tweakKey;
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
@@ -1231,13 +1231,13 @@ describe('SmartAccountsRegistry', function () {
     // Pre-registered lock data lives under the destination account rather than in
     // the global list, so lookups have to name the account. These report the
     // confirmed record once there is one for that account, and the account's
-    // pre-registration otherwise — see getUTXODetailsForAccount.
+    // pre-registration otherwise — see getUTXODetails.
     const detailsForAccount = async (vout: bigint, account: string = dstAddress) =>
-      sar.getUTXODetailsForAccount(account, txId, vout);
+      sar.getUTXODetails(account, txId, vout);
     const statusForAccount = async (vout: bigint, account: string = dstAddress) =>
       Number((await detailsForAccount(vout, account)).status);
     // the account an outpoint is bound to, resolved through the global getter
-    const ownerOf = async (vout: bigint) => (await sar.getUTXODetails(txId, vout)).utxo.dstAddress;
+    const ownerOf = async (vout: bigint) => (await sar.getUTXODetails(ethers.ZeroAddress, txId, vout)).utxo.dstAddress;
 
     // Depositor-side half of the flow with the shared fixture values; tests vary the vouts.
     const storeByDepositor = (vouts: bigint[], overrides: { tweak?: string; value?: bigint } = {}) =>
@@ -1313,7 +1313,7 @@ describe('SmartAccountsRegistry', function () {
         // the outpoint is not in the global list at all: it is bound to an
         // account only once the Ledger confirms it
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
-        const details = await sar.getUTXODetailsForAccount(dstAddress, txId, vout);
+        const details = await sar.getUTXODetails(dstAddress, txId, vout);
         expect(details.status).to.be.equal(SIGNATURES_PENDING);
         // not bound to anybody yet
         expect(await ownerOf(vout)).to.be.equal(ethers.ZeroAddress);

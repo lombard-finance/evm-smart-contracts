@@ -371,18 +371,6 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOStatus status);
 
     /**
-     * Returns the details of pending of a utxo.
-     *
-     * @param txId the txId of the utxo
-     * @param vout the vout of the utxo
-     * @return utxo the utxo details
-     */
-    function getUTXODetails(
-        bytes32 txId,
-        uint32 vout
-    ) external view returns (UTXOExtended memory utxo);
-
-    /**
      * Returns the lock data of a utxo as seen by one account: the confirmed data
      * once the Ledger has bound this utxo to that account, and the data the
      * account pre-registered via `storeLockData` until then.
@@ -404,7 +392,7 @@ interface ISmartAccountRegistry {
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      */
-    function getUTXODetailsForAccount(
+    function getUTXODetails(
         address account,
         bytes32 txId,
         uint32 vout
@@ -445,7 +433,7 @@ interface ISmartAccountRegistry {
     /**
      * Returns the lock data of a utxo as seen by one account, together with the
      * tweak it was registered under.
-     * @dev Scoped to an account for the same reason as {getUTXODetailsForAccount},
+     * @dev Scoped to an account for the same reason as {getUTXODetails},
      *      and resolved the same way, including the zero-address form: lock data
      *      lives per account, and until the Ledger binds the utxo there may be a
      *      pre-registration for it under several accounts. This is the call a

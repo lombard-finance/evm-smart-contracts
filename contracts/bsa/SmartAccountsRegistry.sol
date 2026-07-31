@@ -624,24 +624,6 @@ contract SmartAccountsRegistry is
      * @inheritdoc ISmartAccountRegistry
      */
     function getUTXODetails(
-        bytes32 txId_,
-        uint32 vout_
-    ) external view override returns (UTXOExtended memory) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        (address account, UTXOStatus status) = _resolveUtxo(
-            $,
-            address(0),
-            utxoIndentifier
-        );
-        return _extendUtxo($, $.utxos[account][utxoIndentifier], status);
-    }
-
-    /**
-     * @inheritdoc ISmartAccountRegistry
-     */
-    function getUTXODetailsForAccount(
         address account_,
         bytes32 txId_,
         uint32 vout_
