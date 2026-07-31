@@ -586,17 +586,20 @@ library BsaAssets {
         }
     }
 
-    /// @notice Marks the UTXOs as rejected by
-    /// `account` so a later LockConfirmed refuses the mint. When `account` is
-    /// the depositor of a fee-paid pre-registered UTXO, the escrowed fee is
-    /// refunded — but only after the registration time limit, giving the operator
-    /// time to complete and mint first. The accumulated refund is returned for
-    /// the registry wrapper to transfer.
-    /// @dev Once the operator has posted the signatures for a pre-registration,
-    /// rejecting it refunds only `utxoRegistrationRefund` of the escrow: the rest
-    /// is credited to the operator, who has already spent the gas that the fee
-    /// exists to compensate. A registration still awaiting signatures cost the
-    /// operator nothing and is refunded in full.
+    /// @notice `account` refuses these UTXOs. What that means depends on how far
+    /// the registration got, and either way the escrow is only released after the
+    /// registration time limit, which is the operator's window to act first. The
+    /// accumulated refund is returned for the registry wrapper to transfer.
+    ///
+    /// A pre-registration the operator has not signed yet is simply withdrawn: it
+    /// cost the operator nothing, so the escrow goes back in full and the record is
+    /// deleted, freeing the id for `account` to register again. Anything else is
+    /// marked rejected so a later LockConfirmed refuses the mint. There the
+    /// registration is kept — a LockConfirmed naming this account can still bind it
+    /// and take the rejected path, so the Ledger learns the outcome instead of
+    /// retrying forever — and only `utxoRegistrationRefund` of the escrow comes
+    /// back, the rest being credited to the operator, who already spent the gas the
+    /// fee exists to compensate.
     function reject(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -604,24 +607,17 @@ library BsaAssets {
     ) external returns (uint256 refund) {
         for (uint256 i = 0; i < utxos.length; ) {
             bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
-            // Rejection is only meaningful before the UTXO becomes collateral,
-            // i.e. while the outpoint is unbound or bound as CollateralPending.
-            if (
-                $.utxoRefs[utxoId].status >
-                ISmartAccountRegistry.UTXOStatus.CollateralPending
-            ) {
-                revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
-            }
-            if ($.rejectedUtxos[account][utxoId]) {
-                revert ISmartAccountRegistry.UTXORejected();
-            }
-            // Refund the caller's own escrow, if they pre-registered this
-            // outpoint. The registration itself is kept: a LockConfirmed naming
-            // this account can then still bind it and take the rejected path, so
-            // the Ledger learns the outcome instead of retrying forever.
             ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
                 .utxoRegistrationFees[account][utxoId];
-            if (feeRecord.storedAtBlock != 0) {
+            if (
+                $.pendingUtxoStatus[account][utxoId] ==
+                ISmartAccountRegistry.UTXOStatus.SignaturesPending
+            ) {
+                // Withdrawal. No look at the outpoint-level status: this only
+                // touches the caller's own record, so the escrow stays reclaimable
+                // even once somebody else's deposit for the same outpoint has been
+                // minted. `storeLockData` always leaves a fee record behind, so
+                // `storedAtBlock` is set and the time limit is meaningful.
                 if (
                     block.number <
                     uint256(feeRecord.storedAtBlock) +
@@ -630,94 +626,81 @@ library BsaAssets {
                     revert ISmartAccountRegistry.TimeLimitNotExpired();
                 }
                 delete $.utxoRegistrationFees[account][utxoId];
+                delete $.utxos[account][utxoId];
+                delete $.pendingUtxoStatus[account][utxoId];
+
+                emit ISmartAccountRegistry.LockDataDiscarded(
+                    account,
+                    utxos[i].txId,
+                    utxos[i].vout
+                );
                 if (feeRecord.amount > 0) {
-                    uint256 refunded = feeRecord.amount;
-                    if (
-                        $.pendingUtxoStatus[account][utxoId] ==
-                        ISmartAccountRegistry.UTXOStatus.CollateralPending
-                    ) {
-                        // Signatures already posted: keep back what the operator
-                        // spent doing so. Capped by the escrow, which was taken
-                        // at the fee in force back then and may be smaller than
-                        // the refund configured now.
-                        uint256 configured = $.utxoRegistrationRefund;
-                        if (configured < refunded) {
-                            refunded = configured;
-                        }
-                    }
-                    uint256 retained = feeRecord.amount - refunded;
-                    if (retained > 0) {
-                        $.claimableUtxoRegistrationFees += retained;
-                    }
-                    refund += refunded;
+                    refund += feeRecord.amount;
+                    // Nothing was spent on this registration, so nothing is kept.
                     emit ISmartAccountRegistry.UtxoRegistrationFeeRefunded(
                         account,
                         utxos[i].txId,
                         utxos[i].vout,
-                        refunded,
-                        retained
+                        feeRecord.amount,
+                        0
                     );
                 }
-            }
-            $.rejectedUtxos[account][utxoId] = true;
-            emit ISmartAccountRegistry.LockRejected(
-                account,
-                utxos[i].txId,
-                utxos[i].vout
-            );
-            unchecked {
-                i++;
-            }
-        }
-    }
-
-    /// @notice Lets the depositor delete their own pre-registered UTXOs that the
-    /// Token Operator has not completed within the registration time limit,
-    /// returning their ids to `Unknown` so they can be registered again. The
-    /// escrowed registration fee is refunded; the accumulated refund is returned
-    /// for the registry wrapper to transfer.
-    function discardLockData(
-        SmartAccountsRegistryStorage storage $,
-        address account,
-        ISmartAccountRegistry.UTXOshort[] memory utxos
-    ) external returns (uint256 refund) {
-        uint256 timeLimit = $.utxoRegistrationTimeLimit;
-        for (uint256 i; i < utxos.length; i++) {
-            bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
-            // Only the caller's own records are touched, so no authorization
-            // check beyond that is needed.
-            if (
-                $.pendingUtxoStatus[account][utxoId] !=
-                ISmartAccountRegistry.UTXOStatus.SignaturesPending
-            ) {
-                revert ISmartAccountRegistry.WrongUtxoStatus();
-            }
-            ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
-                .utxoRegistrationFees[account][utxoId];
-            if (block.number < uint256(feeRecord.storedAtBlock) + timeLimit) {
-                revert ISmartAccountRegistry.TimeLimitNotExpired();
-            }
-
-            delete $.utxoRegistrationFees[account][utxoId];
-            delete $.utxos[account][utxoId];
-            delete $.pendingUtxoStatus[account][utxoId];
-
-            emit ISmartAccountRegistry.LockDataDiscarded(
-                account,
-                utxos[i].txId,
-                utxos[i].vout
-            );
-            if (feeRecord.amount > 0) {
-                refund += feeRecord.amount;
-                // Discard only reaches registrations awaiting signatures, which
-                // cost the operator nothing: the escrow goes back in full.
-                emit ISmartAccountRegistry.UtxoRegistrationFeeRefunded(
+                // Deliberately no rejection flag: the id is free again, and
+                // flagging it would silently stop the re-registration from ever
+                // being minted.
+            } else {
+                // Rejection is only meaningful before the UTXO becomes collateral,
+                // i.e. while the outpoint is unbound or bound as CollateralPending.
+                if (
+                    $.utxoRefs[utxoId].status >
+                    ISmartAccountRegistry.UTXOStatus.CollateralPending
+                ) {
+                    revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+                }
+                if ($.rejectedUtxos[account][utxoId]) {
+                    revert ISmartAccountRegistry.UTXORejected();
+                }
+                if (feeRecord.storedAtBlock != 0) {
+                    if (
+                        block.number <
+                        uint256(feeRecord.storedAtBlock) +
+                            $.utxoRegistrationTimeLimit
+                    ) {
+                        revert ISmartAccountRegistry.TimeLimitNotExpired();
+                    }
+                    delete $.utxoRegistrationFees[account][utxoId];
+                    if (feeRecord.amount > 0) {
+                        // Signatures already posted: keep back what the operator
+                        // spent doing so. Capped by the escrow, which was taken at
+                        // the fee in force back then and may be smaller than the
+                        // refund configured now.
+                        uint256 refunded = $.utxoRegistrationRefund;
+                        if (refunded > feeRecord.amount) {
+                            refunded = feeRecord.amount;
+                        }
+                        uint256 retained = feeRecord.amount - refunded;
+                        if (retained > 0) {
+                            $.claimableUtxoRegistrationFees += retained;
+                        }
+                        refund += refunded;
+                        emit ISmartAccountRegistry.UtxoRegistrationFeeRefunded(
+                            account,
+                            utxos[i].txId,
+                            utxos[i].vout,
+                            refunded,
+                            retained
+                        );
+                    }
+                }
+                $.rejectedUtxos[account][utxoId] = true;
+                emit ISmartAccountRegistry.LockRejected(
                     account,
                     utxos[i].txId,
-                    utxos[i].vout,
-                    feeRecord.amount,
-                    0
+                    utxos[i].vout
                 );
+            }
+            unchecked {
+                i++;
             }
         }
     }

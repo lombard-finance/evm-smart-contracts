@@ -295,6 +295,21 @@ interface ISmartAccountRegistry {
     /**
      * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
      * the BTC side before they reach the registry.
+     * @dev Also how a depositor takes back a pre-registration made via
+     *      `storeLockData`. One of two things happens per utxo, both only once the
+     *      registration time limit has passed, which is the Token Operator's window
+     *      to act first:
+     *      - the caller has a pre-registration the operator has not signed yet: it
+     *        is deleted and the escrowed fee refunded in full, freeing the utxo id
+     *        for the caller to register again. No rejection is recorded, precisely
+     *        so that a later registration can still be minted.
+     *      - anything else: the utxo is marked rejected for the caller, so a
+     *        LockConfirmed naming them refuses the mint and reports back to the
+     *        Ledger. A completed pre-registration refunds only
+     *        {getUtxoRegistrationRefund}, the rest covering what the operator spent
+     *        posting the signatures.
+     *      Reverts if the utxo has already become collateral for somebody, or if the
+     *      caller has already rejected it.
      *
      * @param utxos_ the UTXOs to reject
      */
@@ -374,12 +389,17 @@ interface ISmartAccountRegistry {
      * @dev Pre-registrations are namespaced per account — the same (txId, vout)
      *      may be pre-registered by several accounts, and only the one the Ledger
      *      names in LockConfirmed is ever minted — so this lookup is scoped to an
-     *      account, unlike {getUTXODetails}. The status walks
-     *      `SignaturesPending` (awaiting the Token Operator signatures) →
-     *      `CollateralPending` (awaiting the Ledger) → `CollateralActive`, and is
-     *      `Unknown` when the account holds nothing for this utxo.
+     *      account. The status walks `SignaturesPending` (awaiting the Token
+     *      Operator signatures) → `CollateralPending` (awaiting the Ledger) →
+     *      `CollateralActive`.
+     *      The answer comes strictly from `account`: the status is `Unknown` when
+     *      that account holds nothing for this utxo, even if the utxo is bound to
+     *      somebody else. Pass the zero address to ask across accounts instead —
+     *      "whose is this outpoint?" — which returns the bound account's data, with
+     *      `utxo.dstAddress` naming it.
      *
-     * @param account the destination account to look the utxo up for
+     * @param account the destination account to look the utxo up for, or the zero
+     *        address for whichever account the utxo is bound to
      * @param txId the txId of the utxo
      * @param vout the vout of the utxo
      * @return utxo the utxo details
@@ -391,7 +411,7 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOExtended memory utxo);
 
     /**
-     * Tells whether `account` can still pre-register this utxo via
+     * Tells whether it is worth `account` pre-registering this utxo via
      * `storeLockData`, so a caller can check instead of simulating the call.
      * @dev Covers the two per-utxo conditions `storeLockData` enforces. It is
      *      false once the utxo is bound to an account — because the Token Operator
@@ -400,6 +420,11 @@ interface ISmartAccountRegistry {
      *      already. It stays true when another account has pre-registered the same
      *      utxo: those records are independent, and the Ledger decides which one
      *      is real.
+     *      It is also false once `account` has rejected the utxo. That is stricter
+     *      than `storeLockData`, which does not consult the rejection: the call
+     *      would be accepted and the fee escrowed, but a LockConfirmed naming this
+     *      account would then take the rejected path, so the registration could
+     *      never be minted.
      *      The remaining reverts of `storeLockData` are not covered here, as they
      *      do not depend on (account, txId, vout): the caller must be the
      *      destination account, `msg.value` must equal
@@ -418,8 +443,18 @@ interface ISmartAccountRegistry {
     ) external view returns (bool canStore);
 
     /**
-     * Returns the details of pending of a utxo with tweak data.
+     * Returns the lock data of a utxo as seen by one account, together with the
+     * tweak it was registered under.
+     * @dev Scoped to an account for the same reason as {getUTXODetailsForAccount},
+     *      and resolved the same way, including the zero-address form: lock data
+     *      lives per account, and until the Ledger binds the utxo there may be a
+     *      pre-registration for it under several accounts. This is the call a
+     *      depositor makes before sending the BTC — to check the operator
+     *      signatures and the unlock script against the tweak they are about to
+     *      pay to — and at that point the utxo is not bound to anybody yet.
      *
+     * @param account the destination account to look the utxo up for, or the zero
+     *        address for whichever account the utxo is bound to
      * @param txId the txId of the utxo
      * @param vout the vout of the utxo
      * @return utxo the utxo details
@@ -427,6 +462,7 @@ interface ISmartAccountRegistry {
      * @return unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
+        address account,
         bytes32 txId,
         uint32 vout
     )

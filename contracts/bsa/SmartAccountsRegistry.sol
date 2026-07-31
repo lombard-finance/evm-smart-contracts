@@ -288,7 +288,7 @@ contract SmartAccountsRegistry is
         uint256 fee_,
         uint256 timeLimit_,
         uint256 refund_
-    ) external onlyRole(OPERATOR_ROLE) {
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         // The per-UTXO escrow record holds the fee as uint192.
         if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
         SmartAccountsRegistryStorage
@@ -630,8 +630,12 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        UtxoRef memory ref = $.utxoRefs[utxoIndentifier];
-        return _extendUtxo($, $.utxos[ref.owner][utxoIndentifier], ref.status);
+        (address account, UTXOStatus status) = _resolveUtxo(
+            $,
+            address(0),
+            utxoIndentifier
+        );
+        return _extendUtxo($, $.utxos[account][utxoIndentifier], status);
     }
 
     /**
@@ -645,14 +649,12 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        UtxoRef memory ref = $.utxoRefs[utxoIndentifier];
-        // The lock data always lives under `account_`; what differs is which
-        // lifecycle it is in. The outpoint may be bound to somebody else
-        // entirely, which says nothing about what this account registered.
-        UTXOStatus status = ref.owner == account_
-            ? ref.status
-            : $.pendingUtxoStatus[account_][utxoIndentifier];
-        return _extendUtxo($, $.utxos[account_][utxoIndentifier], status);
+        (address account, UTXOStatus status) = _resolveUtxo(
+            $,
+            account_,
+            utxoIndentifier
+        );
+        return _extendUtxo($, $.utxos[account][utxoIndentifier], status);
     }
 
     /**
@@ -666,19 +668,23 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        // Mirrors the two per-utxo guards in `storeLockData`: the utxo must not be
-        // bound to any account yet, and this account must not have pre-registered
-        // it already. Another account holding a pre-registration is no obstacle.
+        // The two per-utxo guards in `storeLockData` — the utxo must not be bound
+        // to any account yet, and this account must not have pre-registered it
+        // already; another account holding a pre-registration is no obstacle —
+        // plus the caller's own rejection, which `storeLockData` does not look at
+        // but which would make the registration unmintable.
         return
             $.utxoRefs[utxoIndentifier].status == UTXOStatus.Unknown &&
             $.pendingUtxoStatus[account_][utxoIndentifier] ==
-            UTXOStatus.Unknown;
+            UTXOStatus.Unknown &&
+            !$.rejectedUtxos[account_][utxoIndentifier];
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
     function getUTXODetailsWithTweak(
+        address account_,
         bytes32 txId_,
         uint32 vout_
     )
@@ -690,10 +696,14 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIdentifier = _utxoIdentifier(txId_, vout_);
-        UtxoRef memory ref = $.utxoRefs[utxoIdentifier];
-        UTXO storage utxo = $.utxos[ref.owner][utxoIdentifier];
+        (address account, UTXOStatus status) = _resolveUtxo(
+            $,
+            account_,
+            utxoIdentifier
+        );
+        UTXO storage utxo = $.utxos[account][utxoIdentifier];
         return (
-            _extendUtxo($, utxo, ref.status),
+            _extendUtxo($, utxo, status),
             $.tweakData[utxo.tweakKey].tweak,
             $.tweakData[utxo.tweakKey].unlockAddressScript
         );
@@ -816,25 +826,6 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         BsaAssets.completeLockData($, lockCompletionSet);
-    }
-
-    /**
-     * Lets the depositor discard their own pre-registered UTXO lock data that
-     * the Token Operator has not completed within the registration time limit
-     * (e.g. because it was found invalid and ignored), freeing the UTXO ids
-     * for another registration. The escrowed registration fee is refunded to
-     * the caller.
-     * @param utxos_ the UTXOs to discard
-     */
-    function discardLockData(
-        UTXOshort[] calldata utxos_
-    ) external nonReentrant {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        uint256 refund = BsaAssets.discardLockData($, _msgSender(), utxos_);
-        if (refund > 0) {
-            SafeTransferLib.safeTransferETH(_msgSender(), refund);
-        }
     }
 
     /* internal functions */
@@ -1094,6 +1085,33 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit RebalanceThresholdChanged($.rebalanceThreshold, newVal);
         $.rebalanceThreshold = newVal;
+    }
+
+    /// @dev Resolves a utxo to the account holding its lock data and that data's
+    /// status. Lock data always lives under an account, but the lifecycle is
+    /// tracked outpoint-wide once the utxo is bound and per account before that.
+    /// A query naming an account is answered strictly from that account: the utxo
+    /// being bound to it, or otherwise its own pre-registration, and `Unknown` when
+    /// it holds neither — never another account's record, which would be
+    /// misleading. The zero address is the one way to ask across accounts, meaning
+    /// plainly "whose is this outpoint?"; nothing can be registered under it, since
+    /// `storeLockData` files under its caller and `verifyAndStoreLockData` rejects
+    /// a zero destination.
+    function _resolveUtxo(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        bytes32 utxoIdentifier
+    ) private view returns (address account, UTXOStatus status) {
+        UtxoRef memory ref = $.utxoRefs[utxoIdentifier];
+        if (account_ == address(0)) {
+            return (ref.owner, ref.status);
+        }
+        return (
+            account_,
+            ref.owner == account_
+                ? ref.status
+                : $.pendingUtxoStatus[account_][utxoIdentifier]
+        );
     }
 
     /// @dev Decorates a stored UTXO with its status and the fee that applied at
