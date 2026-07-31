@@ -88,7 +88,9 @@ export function toLockPendingSet(msg: {
  * Encodes a LockConfirmed GMP message body (selector + abi-encoded
  * txId/vout/amount/recipient). `recipient` is the destination account the Ledger
  * resolved from the tweak that received the deposit: it decides who is minted to,
- * and which account's pre-registered lock data is promoted.
+ * and which account's pre-registered lock data is bound to the outpoint. It is
+ * carried as bytes32 so the message shape also fits non-EVM destinations, and
+ * accepts either an address (left-padded here) or a raw 32-byte value.
  */
 export function buildLockConfirmedPayload(
   txid: string,
@@ -97,8 +99,8 @@ export function buildLockConfirmedPayload(
   recipient: string
 ): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-    ['bytes32', 'uint32', 'uint256', 'address'],
-    [txid, vout, amount, recipient]
+    ['bytes32', 'uint32', 'uint256', 'bytes32'],
+    [txid, vout, amount, ethers.zeroPadValue(recipient, 32)]
   );
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }

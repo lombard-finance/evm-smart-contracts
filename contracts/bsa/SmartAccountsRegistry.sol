@@ -641,12 +641,7 @@ contract SmartAccountsRegistry is
         address account_,
         bytes32 txId_,
         uint32 vout_
-    )
-        external
-        view
-        override
-        returns (UTXOExtended memory utxo_, bool confirmed_)
-    {
+    ) external view override returns (UTXOExtended memory) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
@@ -657,10 +652,27 @@ contract SmartAccountsRegistry is
         UTXOStatus status = ref.owner == account_
             ? ref.status
             : $.pendingUtxoStatus[account_][utxoIndentifier];
-        return (
-            _extendUtxo($, $.utxos[account_][utxoIndentifier], status),
-            ref.owner == account_
-        );
+        return _extendUtxo($, $.utxos[account_][utxoIndentifier], status);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
+    function canStoreLockData(
+        address account_,
+        bytes32 txId_,
+        uint32 vout_
+    ) external view override returns (bool) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
+        // Mirrors the two per-utxo guards in `storeLockData`: the utxo must not be
+        // bound to any account yet, and this account must not have pre-registered
+        // it already. Another account holding a pre-registration is no obstacle.
+        return
+            $.utxoRefs[utxoIndentifier].status == UTXOStatus.Unknown &&
+            $.pendingUtxoStatus[account_][utxoIndentifier] ==
+            UTXOStatus.Unknown;
     }
 
     /**

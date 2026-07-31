@@ -368,31 +368,54 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOExtended memory utxo);
 
     /**
-     * Returns the lock data of a utxo as seen by one account, looking in both
-     * places it can live: the confirmed list if the Ledger has already confirmed
-     * this utxo to that account, otherwise the data the account pre-registered
-     * via `storeLockData`.
+     * Returns the lock data of a utxo as seen by one account: the confirmed data
+     * once the Ledger has bound this utxo to that account, and the data the
+     * account pre-registered via `storeLockData` until then.
      * @dev Pre-registrations are namespaced per account — the same (txId, vout)
      *      may be pre-registered by several accounts, and only the one the Ledger
      *      names in LockConfirmed is ever minted — so this lookup is scoped to an
-     *      account, unlike {getUTXODetails}. `confirmed` says which list the data
-     *      came from: true once the record has been promoted into the confirmed
-     *      list, false while it is still a pre-registration
-     *      (`SignaturesPending` awaiting the Token Operator signatures, then
-     *      `CollateralPending` awaiting the Ledger). When the account holds
-     *      neither, the status is `Unknown` and `confirmed` is false.
+     *      account, unlike {getUTXODetails}. The status walks
+     *      `SignaturesPending` (awaiting the Token Operator signatures) →
+     *      `CollateralPending` (awaiting the Ledger) → `CollateralActive`, and is
+     *      `Unknown` when the account holds nothing for this utxo.
      *
      * @param account the destination account to look the utxo up for
      * @param txId the txId of the utxo
      * @param vout the vout of the utxo
      * @return utxo the utxo details
-     * @return confirmed whether the data comes from the confirmed list
      */
     function getUTXODetailsForAccount(
         address account,
         bytes32 txId,
         uint32 vout
-    ) external view returns (UTXOExtended memory utxo, bool confirmed);
+    ) external view returns (UTXOExtended memory utxo);
+
+    /**
+     * Tells whether `account` can still pre-register this utxo via
+     * `storeLockData`, so a caller can check instead of simulating the call.
+     * @dev Covers the two per-utxo conditions `storeLockData` enforces. It is
+     *      false once the utxo is bound to an account — because the Token Operator
+     *      registered it in one step, or because the Ledger confirmed it and the
+     *      tokens were minted — and false if `account` has pre-registered it
+     *      already. It stays true when another account has pre-registered the same
+     *      utxo: those records are independent, and the Ledger decides which one
+     *      is real.
+     *      The remaining reverts of `storeLockData` are not covered here, as they
+     *      do not depend on (account, txId, vout): the caller must be the
+     *      destination account, `msg.value` must equal
+     *      {getUtxoRegistrationFee} × the number of utxos, and the tweak must
+     *      carry the unlock script already registered for it, if any.
+     *
+     * @param account the destination account that would pre-register the utxo
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return canStore true if `storeLockData` would accept this utxo
+     */
+    function canStoreLockData(
+        address account,
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (bool canStore);
 
     /**
      * Returns the details of pending of a utxo with tweak data.

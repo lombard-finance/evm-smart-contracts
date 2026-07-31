@@ -95,7 +95,9 @@ library BsaAssets {
 
     /// @dev `recipient` is the destination account the Ledger resolved from the
     /// tweak that received the deposit. It — not any on-chain registration — is
-    /// what decides who the LBTC is minted to.
+    /// what decides who the LBTC is minted to. The Ledger sends it as a bytes32 so
+    /// the message shape also fits non-EVM destinations; {decodeLockConfirmedMsg}
+    /// narrows it to an address, which reverts unless the upper 12 bytes are zero.
     struct LockConfirmedMsg {
         bytes32 txId;
         uint256 value;
@@ -115,9 +117,9 @@ library BsaAssets {
         uint16 nonce; // The fee update nonce
     }
 
-    // bytes4(keccak256("LockConfirmed(bytes32,uint32,uint256,address)"))
+    // bytes4(keccak256("LockConfirmed(bytes32,uint32,uint256,bytes32)"))
     //                                  txid    vout  amount  recipient
-    bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0xfddcfced;
+    bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0x48df208b;
     // bytes4(keccak256("LockDiscarded(bytes32,uint32,uint256,uint8)"))
     //                                   txid   vout  amount  status
     bytes4 internal constant LOCK_DISCARDED_MSG_SELECTOR = 0x1a0d0068;
@@ -205,12 +207,17 @@ library BsaAssets {
                 selector
             );
         }
+        bytes32 rawRecipient;
         (
             lockConfirmedMsg.txId,
             lockConfirmedMsg.vout,
             lockConfirmedMsg.value,
-            lockConfirmedMsg.recipient
-        ) = abi.decode(rawPayloadShifted, (bytes32, uint32, uint256, address));
+            rawRecipient
+        ) = abi.decode(rawPayloadShifted, (bytes32, uint32, uint256, bytes32));
+        // Carried as bytes32 so the same message shape can address non-EVM
+        // chains; on this one it must fit an address, and anything wider is
+        // refused rather than truncated.
+        lockConfirmedMsg.recipient = GMPUtils.bytes32ToAddress(rawRecipient);
         if (lockConfirmedMsg.recipient == address(0)) {
             revert BsaAssets_ZeroAddress();
         }
@@ -354,6 +361,17 @@ library BsaAssets {
     ) private returns (bytes32 utxoId) {
         utxoId = _utxoId(utxo.txId, utxo.vout);
         _checkUtxoUnbound($, utxoId);
+        // The destination account may have pre-registered this outpoint itself.
+        // That record lives at the very same key, so overwriting it would strand
+        // the escrowed fee and leave a pre-registration status behind that lets
+        // the depositor later discard — and so delete — live collateral data. The
+        // operator's tool for an existing pre-registration is completeLockData.
+        if (
+            $.pendingUtxoStatus[utxo.dstAddress][utxoId] !=
+            ISmartAccountRegistry.UTXOStatus.Unknown
+        ) {
+            revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
+        }
         $.utxos[utxo.dstAddress][utxoId] = utxo;
     }
 

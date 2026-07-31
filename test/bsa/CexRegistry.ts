@@ -69,8 +69,8 @@ function buildLockConfirmedPayload(
   recipient: string
 ): string {
   const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
-    ['bytes32', 'uint32', 'uint256', 'address'],
-    [txid, voutN, amount, recipient]
+    ['bytes32', 'uint32', 'uint256', 'bytes32'],
+    [txid, voutN, amount, ethers.zeroPadValue(recipient, 32)]
   );
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
