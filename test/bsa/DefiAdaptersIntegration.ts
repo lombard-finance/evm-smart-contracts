@@ -14,7 +14,10 @@ import {
   AAVEv4ProtocolAdapter,
   AccessManagerStub,
   BsaAssets,
+  FluidProtocolT1Adapter,
+  FluidProtocolT3Adapter,
   IMorpho,
+  IPoolAddressesProvider,
   IPoolDataProvider,
   ISpoke,
   ISpokeConfig,
@@ -31,6 +34,7 @@ import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
 // === Assets
 const wrappedBtcAddress = '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599';
+const coinbaseWrappedBtcAddress = '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf';
 const usdtAddress = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 
 // === AAVEv3
@@ -62,6 +66,17 @@ const spokeAddresses = [
 const morphoAddress = '0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb';
 const wbtcMarketId = '0xa921ef34e2fc7a27ccc50ae7e4b154e16c9799d3387076c421423ef52ac4df99';
 
+// === SparkLend
+// https://github.com/sparkdotfi/spark-address-registry/blob/master/src/Ethereum.sol
+// SparklendProtocolDataProvider (fork of AaveProtocolDataProvider)
+const sparkLendAddress = '0x02C3eA4e34C0cBd694D2adFa2c690EECbC1793eE';
+
+// === Fluid
+// https://github.com/instadapp/fluid-contracts-public/blob/main/deployments/deployments.md
+const fluidResolverAddress = '0xA5C3E16523eeeDDcC34706b0E6bE88b4c6EA95cC';
+const fluidVaultT1Address = '0x6f72895cf6904489bcd862c941c3d02a3ee4f03e';
+const fluidVaultT3Address = '0x59fa2f51f5c8fffceb538180ec47a869ec3dbd4a';
+
 const wbtcSpokes = [
   { name: 'main', address: '0x94e7A5dCbE816e498b89aB752661904E2F56c485', id: 3n },
   { name: 'bluechip', address: '0x973a023A77420ba610f06b3858aD991Df6d85A08', id: 1n },
@@ -76,14 +91,19 @@ describe('BsaDefiAdapters', () => {
 
   let deployer: Signer;
   let wbtc: MintableERC20 & Addressable;
+  let cbbtc: MintableERC20 & Addressable;
   let wbtcHolder: HardhatEthersSigner;
+  let cbbtcHolder: HardhatEthersSigner;
   let sar: SmartAccountsRegistry & Addressable;
+  let sar2: SmartAccountsRegistry & Addressable;
 
   before(async function () {
     expect(await ethers.provider.getBlockNumber()).to.eq(24977300);
     [deployer] = await getSignersWithPrivateKeys();
     wbtc = (await ethers.getContractAt('MintableERC20', wrappedBtcAddress)) as MintableERC20 & Addressable;
+    cbbtc = (await ethers.getContractAt('MintableERC20', coinbaseWrappedBtcAddress)) as MintableERC20 & Addressable;
     wbtcHolder = await impersonateWithEth('0xB4d3bea9D824C4dD7deD7cCc93E6212E3f0B186a');
+    cbbtcHolder = await impersonateWithEth('0x698C1f4c8db11629fDC913F54A6dC44a9166F187');
 
     const balance = await wbtc.balanceOf(wbtcHolder.address);
     console.log('WBTC holder balance:', balance);
@@ -114,6 +134,22 @@ describe('BsaDefiAdapters', () => {
       { BsaAssets: bsaAssetLibAddress }
     );
     sar.address = await sar.getAddress();
+    sar2 = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
+      'SmartAccountsRegistry',
+      [
+        deployer.address,
+        0n,
+        ethers.Wallet.createRandom().address,
+        coinbaseWrappedBtcAddress,
+        LEDGER_CHAIN_ID,
+        sarConfig.address,
+        deployer.address
+      ],
+      true,
+      { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
+      { BsaAssets: bsaAssetLibAddress }
+    );
+    sar2.address = await sar2.getAddress();
   });
 
   describe('Aave 3', () => {
@@ -302,6 +338,127 @@ describe('BsaDefiAdapters', () => {
       await morphoAdapter.connect(wbtcHolder).deposit(wbtcHolder.address, amount, '0x');
 
       const deposited = await morphoAdapter.deposited(wbtcHolder.address);
+      expect(deposited).to.closeTo(amount, 1n);
+    });
+  });
+
+  describe('Sparklend', () => {
+    let sparkLendAddressProvider: IPoolAddressesProvider & Addressable;
+    let sparkLendDataProvider: IPoolDataProvider & Addressable;
+    let sparkLendAdapter: AAVEv3ProtocolAdapter & Addressable;
+
+    before(async function () {
+      sparkLendAddressProvider = (await ethers.getContractAt(
+        'IPoolAddressesProvider',
+        sparkLendAddress
+      )) as IPoolAddressesProvider & Addressable;
+      const dataProviderAddress = await sparkLendAddressProvider.getPoolDataProvider();
+      sparkLendDataProvider = (await ethers.getContractAt(
+        'IPoolDataProvider',
+        dataProviderAddress
+      )) as IPoolDataProvider & Addressable;
+      sparkLendDataProvider.address = dataProviderAddress;
+    });
+
+    it('deploy', async () => {
+      sparkLendAdapter = await deployContract<AAVEv3ProtocolAdapter & Addressable>(
+        'AAVEv3ProtocolAdapter',
+        [sar2, sparkLendDataProvider.address, 'aave3'],
+        false
+      );
+      sparkLendAdapter.address = await sparkLendAdapter.getAddress();
+    });
+
+    it('account with 0 balance', async () => {
+      const depositor = ethers.Wallet.createRandom().address;
+      const position = await sparkLendDataProvider.getUserReserveData(coinbaseWrappedBtcAddress, depositor);
+      expect(position[0]).to.be.eq(0n);
+      expect(await sparkLendAdapter.deposited(depositor)).to.be.eq(0n);
+    });
+
+    it('account with debt', async () => {
+      let depositor = '0x7a759a170c3aea65b3b373299d33bf5221785c48';
+      const position = await sparkLendDataProvider.getUserReserveData(coinbaseWrappedBtcAddress, depositor);
+      expect(position[0]).to.be.eq(0n);
+      expect(position[2]).to.be.gt(0n);
+      expect(await sparkLendAdapter.deposited(depositor)).to.be.eq(0n);
+    });
+
+    it('account with aToken balance', async () => {
+      let depositor = '0xee2826453a4fd5afeb7ceffeef3ffa2320081268';
+      const position = await sparkLendDataProvider.getUserReserveData(coinbaseWrappedBtcAddress, depositor);
+      expect(position[0]).to.be.eq(16500007185n);
+      expect(position[2]).to.be.eq(0n);
+      expect(await sparkLendAdapter.deposited(depositor)).to.be.eq(position[0]);
+    });
+
+    it('deposit', async () => {
+      const amount = 10_0000n;
+      await cbbtc.connect(cbbtcHolder).approve(sparkLendAdapter.address, amount);
+      await sparkLendAdapter.connect(cbbtcHolder).deposit(cbbtcHolder.address, amount, '0x');
+
+      const deposited = await sparkLendAdapter.deposited(cbbtcHolder);
+      expect(deposited).to.be.closeTo(amount, 1n);
+    });
+  });
+
+  describe('Fluid T1', () => {
+    // let morpho: IMorpho & Addressable;
+    let fluidAdapter: FluidProtocolT1Adapter & Addressable;
+
+    before(async function () {});
+
+    it('deploy adapter', async () => {
+      fluidAdapter = (await deployContract<FluidProtocolT1Adapter>(
+        'FluidProtocolT1Adapter',
+        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter'],
+        false
+      )) as FluidProtocolT1Adapter & Addressable;
+      fluidAdapter.address = await fluidAdapter.getAddress();
+    });
+
+    it('get deposited when there is nothing in', async () => {
+      expect(await fluidAdapter.deposited(wbtcHolder.address)).to.be.eq(0n);
+    });
+
+    it('deposit', async () => {
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(wbtcHolder.address, amount, '0x');
+
+      const deposited = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(deposited).to.closeTo(amount, 1n);
+    });
+  });
+
+  describe('Fluid T3', () => {
+    // let morpho: IMorpho & Addressable;
+    let fluidAdapter: FluidProtocolT3Adapter & Addressable;
+
+    before(async function () {
+      // morpho = (await ethers.getContractAt('IMorpho', morphoAddress)) as IMorpho & Addressable;
+      // morpho.address = await morpho.getAddress();
+    });
+
+    it('deploy adapter', async () => {
+      fluidAdapter = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter'],
+        false
+      )) as FluidProtocolT3Adapter & Addressable;
+      fluidAdapter.address = await fluidAdapter.getAddress();
+    });
+
+    it('get deposited when there is nothing in', async () => {
+      expect(await fluidAdapter.deposited(wbtcHolder.address)).to.be.eq(0n);
+    });
+
+    it('deposit', async () => {
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(wbtcHolder.address, amount, '0x');
+
+      const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
     });
   });

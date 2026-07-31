@@ -11,6 +11,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 /// @author Lombard.Finance
 /// @dev `aaveLendingPool` is Aave’s `IPoolDataProvider` (same address used for `getUserReserveData`).
 ///      The actual `IPool` used for `supply` is read once from `POOL()`.
+///      This adapter is compatible with both AAVEv3.1+ and pre-v3.1 AAVEv3 forks like SparkLend
 /// @custom:security-contact security@lombard.finance
 contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
@@ -23,6 +24,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     IAAVEPool public immutable pool;
     string public name;
     address public immutable token;
+    address public immutable spToken;
 
     constructor(
         ISmartAccountRegistry smartAccountsRegistry_,
@@ -34,21 +36,29 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
         }
         name = name_;
         aaveLendingPool = aaveLendingPool_;
+        // Use getPool() instead of IPoolDataProvider(aaveLendingPool_).POOL()
+        // to make this code compatible with pre v3.1 versions of AAVE protocol
         IAAVEPool pool_ = IAAVEPool(
-            address(IPoolDataProvider(aaveLendingPool_).POOL())
+            address(
+                IPoolDataProvider(aaveLendingPool_)
+                    .ADDRESSES_PROVIDER()
+                    .getPool()
+            )
         );
         if (address(pool_) == address(0)) {
             revert ZeroAddress();
         }
         pool = pool_;
         token = smartAccountsRegistry_.token();
+        // cache spToken using getReserveData() since pool.getReserveAToken(token) is not available in pre-v3.1
+        spToken = pool.getReserveData(token).aTokenAddress;
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        return IERC20(pool.getReserveAToken(token)).balanceOf(depositor);
+        return IERC20(spToken).balanceOf(depositor);
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
