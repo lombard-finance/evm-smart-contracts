@@ -79,6 +79,9 @@ interface ISmartAccountRegistry {
 
     /// @dev Emitted when a depositor pre-registers UTXO lock data that is
     ///      waiting for the Token Operator signatures (`SignaturesPending`).
+    ///      Pre-registrations are namespaced per `account`, so the same
+    ///      (txId, vout) may legitimately be reported for several accounts; only
+    ///      the one the Ledger names in LockConfirmed is ever minted.
     event LockDataStored(
         address indexed account,
         bytes32 indexed txId,
@@ -89,15 +92,23 @@ interface ISmartAccountRegistry {
 
     /// @dev Emitted when the depositor discards their pre-registered UTXO lock
     ///      data that was not completed within the registration time limit.
-    event LockDataDiscarded(bytes32 indexed txId, uint32 indexed vout);
+    event LockDataDiscarded(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout
+    );
 
     /// @dev Emitted when an escrowed registration fee is returned to the
     ///      depositor (discard or reject after the registration time limit).
+    ///      `retained` is the part of the escrow kept back and credited to the
+    ///      Token Operator, non-zero only when the rejected pre-registration had
+    ///      already been completed with the operator signatures.
     event UtxoRegistrationFeeRefunded(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 amount
+        uint256 amount,
+        uint256 retained
     );
 
     event BasculeChanged(
@@ -151,6 +162,18 @@ interface ISmartAccountRegistry {
     struct AccountInfo {
         uint256 expectedBalance;
         bytes32[] utxoIds;
+    }
+
+    /// @dev Outpoint-level record: the account a Bitcoin outpoint is bound to,
+    ///      plus its lifecycle status. Lock data itself is stored per account, so
+    ///      `owner` is what resolves an outpoint to its data. It is set when the
+    ///      Token Operator registers the outpoint in one step, or when the Ledger
+    ///      confirms a depositor pre-registration and names the recipient.
+    ///      `owner` and `status` share a slot (20 + 1 bytes), so binding an
+    ///      outpoint costs nothing on top of the status write.
+    struct UtxoRef {
+        address owner;
+        UTXOStatus status;
     }
 
     /**
@@ -228,38 +251,67 @@ interface ISmartAccountRegistry {
     function rebalance(address account_, uint256 utxoLimit_) external;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxoIndexes_ the indexes of the utxos to withdraw
+     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
      * @param amount_ the total amount of BTC caller is willing to unlock
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
      */
     function unlock(
         uint256[] calldata utxoIndexes_,
-        uint256 amount_,
-        bool cooperative_
+        uint256 amount_
     ) external payable;
 
     /**
-     * Unlocks the specified utxos from the account and pays a fee to the Token Operator to execute the
-     * unlock on the Bitcoin side.
+     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
+     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxos_ the the utxos to withdraw
-     * @param cooperative_ if true cooperative unlock (possibly for a fee) will be executed
-     *                     uniateral unlock otherwise
+     * @param utxos_ the the UTXOs to withdraw
      */
-    function unlock(
-        UTXOshort[] calldata utxos_,
-        bool cooperative_
-    ) external payable;
+    function unlock(UTXOshort[] calldata utxos_) external payable;
 
     /**
-     * Allows a user to reject a list of utxos to prevent them for being used for topups and withdraw them on
-     * the BTC side before they reach the registry.
+     * @dev unlocks the specified UTXOs from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for both spending native unbond transactions
+     * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
      *
-     * @param utxos_ the utxos to reject
+     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
+     * @param amount_ the total amount of BTC caller is willing to unlock
+     */
+    function unilateralUnlock(
+        uint256[] calldata utxoIndexes_,
+        uint256 amount_
+    ) external;
+
+    /**
+     * @dev unlocks the specified UTXOs from the account, without any involvement from the
+     * Token Operator. The depositor is responsible for both spending native unbond transactions
+     * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
+     *
+     * @param utxos_ the the UTXOs to withdraw
+     */
+    function unilateralUnlock(UTXOshort[] calldata utxos_) external;
+
+    /**
+     * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
+     * the BTC side before they reach the registry.
+     * @dev Also how a depositor takes back a pre-registration made via
+     *      `storeLockData`. One of two things happens per utxo, both only once the
+     *      registration time limit has passed, which is the Token Operator's window
+     *      to act first:
+     *      - the caller has a pre-registration the operator has not signed yet: it
+     *        is deleted and the escrowed fee refunded in full, freeing the utxo id
+     *        for the caller to register again. No rejection is recorded, precisely
+     *        so that a later registration can still be minted.
+     *      - anything else: the utxo is marked rejected for the caller, so a
+     *        LockConfirmed naming them refuses the mint and reports back to the
+     *        Ledger. A completed pre-registration refunds only
+     *        {getUtxoRegistrationRefund}, the rest covering what the operator spent
+     *        posting the signatures.
+     *      Reverts if the utxo has already become collateral for somebody, or if the
+     *      caller has already rejected it.
+     *
+     * @param utxos_ the UTXOs to reject
      */
     function reject(UTXOshort[] calldata utxos_) external;
 
@@ -319,20 +371,78 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOStatus status);
 
     /**
-     * Returns the details of pending of a utxo.
+     * Returns the lock data of a utxo as seen by one account: the confirmed data
+     * once the Ledger has bound this utxo to that account, and the data the
+     * account pre-registered via `storeLockData` until then.
+     * @dev Pre-registrations are namespaced per account — the same (txId, vout)
+     *      may be pre-registered by several accounts, and only the one the Ledger
+     *      names in LockConfirmed is ever minted — so this lookup is scoped to an
+     *      account. The status walks `SignaturesPending` (awaiting the Token
+     *      Operator signatures) → `CollateralPending` (awaiting the Ledger) →
+     *      `CollateralActive`.
+     *      The answer comes strictly from `account`: the status is `Unknown` when
+     *      that account holds nothing for this utxo, even if the utxo is bound to
+     *      somebody else. Pass the zero address to ask across accounts instead —
+     *      "whose is this outpoint?" — which returns the bound account's data, with
+     *      `utxo.dstAddress` naming it.
      *
+     * @param account the destination account to look the utxo up for, or the zero
+     *        address for whichever account the utxo is bound to
      * @param txId the txId of the utxo
      * @param vout the vout of the utxo
      * @return utxo the utxo details
      */
     function getUTXODetails(
+        address account,
         bytes32 txId,
         uint32 vout
     ) external view returns (UTXOExtended memory utxo);
 
     /**
-     * Returns the details of pending of a utxo with tweak data.
+     * Tells whether it is worth `account` pre-registering this utxo via
+     * `storeLockData`, so a caller can check instead of simulating the call.
+     * @dev Covers the two per-utxo conditions `storeLockData` enforces. It is
+     *      false once the utxo is bound to an account — because the Token Operator
+     *      registered it in one step, or because the Ledger confirmed it and the
+     *      tokens were minted — and false if `account` has pre-registered it
+     *      already. It stays true when another account has pre-registered the same
+     *      utxo: those records are independent, and the Ledger decides which one
+     *      is real.
+     *      It is also false once `account` has rejected the utxo. That is stricter
+     *      than `storeLockData`, which does not consult the rejection: the call
+     *      would be accepted and the fee escrowed, but a LockConfirmed naming this
+     *      account would then take the rejected path, so the registration could
+     *      never be minted.
+     *      The remaining reverts of `storeLockData` are not covered here, as they
+     *      do not depend on (account, txId, vout): the caller must be the
+     *      destination account, `msg.value` must equal
+     *      {getUtxoRegistrationFee} × the number of utxos, and the tweak must
+     *      carry the unlock script already registered for it, if any.
      *
+     * @param account the destination account that would pre-register the utxo
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return canStore true if `storeLockData` would accept this utxo
+     */
+    function canStoreLockData(
+        address account,
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (bool canStore);
+
+    /**
+     * Returns the lock data of a utxo as seen by one account, together with the
+     * tweak it was registered under.
+     * @dev Scoped to an account for the same reason as {getUTXODetails},
+     *      and resolved the same way, including the zero-address form: lock data
+     *      lives per account, and until the Ledger binds the utxo there may be a
+     *      pre-registration for it under several accounts. This is the call a
+     *      depositor makes before sending the BTC — to check the operator
+     *      signatures and the unlock script against the tweak they are about to
+     *      pay to — and at that point the utxo is not bound to anybody yet.
+     *
+     * @param account the destination account to look the utxo up for, or the zero
+     *        address for whichever account the utxo is bound to
      * @param txId the txId of the utxo
      * @param vout the vout of the utxo
      * @return utxo the utxo details
@@ -340,6 +450,7 @@ interface ISmartAccountRegistry {
      * @return unlockAddressScript the bitcoin script pubkey that will receive unlocked BTC
      */
     function getUTXODetailsWithTweak(
+        address account,
         bytes32 txId,
         uint32 vout
     )
@@ -399,7 +510,7 @@ interface ISmartAccountRegistry {
     /**
      * Sets UTXO order for rebalance preferred by the UTXO owner
      *
-     * @param utxos the list of utxos first in the list is the first to be rebalanced
+     * @param utxos the list of UTXOs first in the list is the first to be rebalanced
      */
     function setPreferredRebalanceOrder(UTXOshort[] calldata utxos) external;
 
@@ -466,6 +577,17 @@ interface ISmartAccountRegistry {
      *      depositor. Once passed, both actions refund the escrowed fee.
      */
     function getUtxoRegistrationTimeLimit() external view returns (uint256);
+
+    /**
+     * UTXO registration refund getter.
+     * @dev The amount in wei refunded per UTXO when a depositor rejects a
+     *      pre-registration the Token Operator has already completed with the
+     *      signatures, capped by what that UTXO escrowed. The remainder of the
+     *      escrow is credited to the operator, who spent the gas that the fee
+     *      exists to compensate. Pre-registrations still awaiting signatures are
+     *      refunded in full, whether rejected or discarded.
+     */
+    function getUtxoRegistrationRefund() external view returns (uint256);
 
     /**
      * Total escrowed registration fees (in wei) whose locks reached

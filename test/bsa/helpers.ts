@@ -84,9 +84,24 @@ export function toLockPendingSet(msg: {
   };
 }
 
-/** Encodes a LockConfirmed GMP message body (selector + abi-encoded txId/vout/amount). */
-export function buildLockConfirmedPayload(txid: string, vout: number | bigint, amount: number | bigint): string {
-  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, vout, amount]);
+/**
+ * Encodes a LockConfirmed GMP message body (selector + abi-encoded
+ * txId/vout/amount/recipient). `recipient` is the destination account the Ledger
+ * resolved from the tweak that received the deposit: it decides who is minted to,
+ * and which account's pre-registered lock data is bound to the outpoint. It is
+ * carried as bytes32 so the message shape also fits non-EVM destinations, and
+ * accepts either an address (left-padded here) or a raw 32-byte value.
+ */
+export function buildLockConfirmedPayload(
+  txid: string,
+  vout: number | bigint,
+  amount: number | bigint,
+  recipient: string
+): string {
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
+    ['bytes32', 'uint32', 'uint256', 'bytes32'],
+    [txid, vout, amount, ethers.zeroPadValue(recipient, 32)]
+  );
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
 
@@ -124,7 +139,7 @@ export async function deliverUtxoData(
     ASSETS_MODULE_ADDRESS,
     sarBytes,
     encode(['address'], [ethers.ZeroAddress]),
-    buildLockConfirmedPayload(txId, vout, amount)
+    buildLockConfirmedPayload(txId, vout, amount, dstAddress)
   );
   const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
 
@@ -167,7 +182,13 @@ export interface BsaDepositKit {
     signatures: string[][],
     unlockAddressScript: string,
     defiAdapterAddress?: string,
-    sendLockPending?: boolean
+    sendLockPending?: boolean,
+    /**
+     * Recipient carried by the LockConfirmed message, i.e. the account the Ledger
+     * says the deposit belongs to. Defaults to `dstAddress`; override it to build
+     * a message that disagrees with the stored lock data.
+     */
+    recipient?: string
   ): Promise<{ payloadDC: string; payloadDChash: string; proofDC: string }>;
 }
 
@@ -192,10 +213,11 @@ export function createBsaDepositKit(ctx: {
       signatures,
       unlockAddressScript,
       defiAdapterAddress = ethers.ZeroAddress,
-      sendLockPending = false
+      sendLockPending = false,
+      recipient = dstAddress
     ) {
       const nonce = Number(randomBigInt(8));
-      const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
+      const bodyDC = buildLockConfirmedPayload(txId, vout, amount, recipient);
       const payloadDC = getGMPPayload(
         LEDGER_MAILBOX,
         LEDGER_CHAIN_ID,
