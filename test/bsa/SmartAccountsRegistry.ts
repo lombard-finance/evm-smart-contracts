@@ -2259,6 +2259,96 @@ describe('SmartAccountsRegistry', function () {
       expect(overhead).to.be.lessThan(maxTwoStepOverhead);
     });
 
+    // Companion to the proof-free comparison above: what a mint actually costs
+    // end to end, proof verification included. Reported as a median over several
+    // samples because verifying the consortium proof is payload-dependent and
+    // moves in ~3.8k steps, so any single sample is arbitrary within that band.
+    // Inputs are fixed so the figures are reproducible across branches.
+    it('gas report: 1-step vs 2-step mint through the mailbox (11-of-15 proofs)', async function () {
+      const samples = 7;
+      const oneStepAccount = signer1.address;
+      const twoStepAccount = dstAddress;
+      const oneStepTweak = `0x${'31'.repeat(56)}`;
+      const twoStepTweak = `0x${'32'.repeat(56)}`;
+
+      await snapshot.restore();
+      await setRegistrationParams();
+
+      const notaryCount = 15;
+      const threshold = Math.ceil(notaryCount * 0.7);
+      const notaries = (await getSignersWithPrivateKeys()).slice(0, notaryCount);
+      const valsetPayload = getPayloadForAction(
+        [2, notaries.map(sg => sg.publicKey), new Array<number>(notaryCount).fill(1), threshold, 100],
+        NEW_VALSET
+      );
+      const { proof: valsetProof } = await signPayload([notary1, notary2], [true, true], valsetPayload);
+      await consortium.setNextValidatorSet(valsetPayload, valsetProof);
+      const sigFlags = new Array<boolean>(notaryCount).fill(true, 0, threshold).fill(false, threshold, notaryCount);
+
+      const mintThroughMailbox = async (vout: bigint, account: string, msgNonce: number) => {
+        const payloadDC = getGMPPayload(
+          LEDGER_MAILBOX,
+          LEDGER_CHAIN_ID,
+          CHAIN_ID,
+          msgNonce,
+          ASSETS_MODULE_ADDRESS,
+          sarBytes,
+          encode(['address'], [ethers.ZeroAddress]),
+          buildLockConfirmedPayload(txId, vout, amount, account)
+        );
+        const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
+        const tx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        return (await tx.wait())!.gasUsed;
+      };
+
+      const oneStep: bigint[] = [];
+      const twoStep: bigint[] = [];
+      for (let i = 0; i < samples; i++) {
+        const oneStepVout = 2000n + BigInt(i);
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout: oneStepVout,
+            timestamp,
+            value: amount,
+            defiAddress: oneStepAccount,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: oneStepTweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        oneStep.push(await mintThroughMailbox(oneStepVout, oneStepAccount, 5000 + i * 2));
+
+        const twoStepVout = 3000n + BigInt(i);
+        await storeByDepositor([twoStepVout], { tweak: twoStepTweak });
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: twoStepAccount, elements: [completionElement(twoStepVout)] });
+        twoStep.push(await mintThroughMailbox(twoStepVout, twoStepAccount, 5001 + i * 2));
+      }
+
+      // The first mint to an account costs ~76k more than the rest — its LBTC
+      // balance, `utxoIds` array and `expectedBalance` all go 0 -> non-zero — so it
+      // is reported apart from the steady-state figures rather than skewing them.
+      const report = (label: string, xs: bigint[]) => {
+        const sorted = [...xs.slice(1)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const median = sorted[Math.floor(sorted.length / 2)];
+        console.log(`${label}\t\t${xs[0]}\t\t${sorted[0]}\t${median}\t${sorted[sorted.length - 1]}`);
+      };
+      console.log(`mint\t\tfirst to account\tmin\tmedian\tmax\t(${samples - 1} steady-state samples)`);
+      report('1-step', oneStep);
+      report('2-step', twoStep);
+
+      // Sanity only: the storage difference between the flows is measured without
+      // proof noise by the test above, not by subtracting these medians.
+      expect(oneStep).to.have.lengthOf(samples);
+      expect(twoStep).to.have.lengthOf(samples);
+    });
+
     it('verifyAndStoreLockData() refuses to overwrite the account own pre-registration', async function () {
       const vout = randomBigInt(6);
       const tweakLocal = randomHex(112);
