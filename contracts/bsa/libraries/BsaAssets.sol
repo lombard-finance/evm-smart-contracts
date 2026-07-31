@@ -471,7 +471,7 @@ library BsaAssets {
         mapping(bytes32 => ISmartAccountRegistry.UTXOStatus)
             storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
         bytes32[2] memory emptySig;
-        uint192 feePerUtxo = $.utxoRegistrationFee;
+        uint192 feePerUtxo = uint192($.utxoRegistrationFee);
         for (uint256 i; i < lockSet.elements.length; i++) {
             DepositorLockPendingElement memory element = lockSet.elements[i];
             bytes32 utxoId = _utxoId(lockSet.txId, element.vout);

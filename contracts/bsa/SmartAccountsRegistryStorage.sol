@@ -54,19 +54,21 @@ struct SmartAccountsRegistryStorage {
     /// @dev Escrowed fees whose locks reached `CollateralActive`, claimable by
     /// the Token Operator.
     uint256 claimableUtxoRegistrationFees;
-    /// @dev Depositor pre-registration parameters, packed into one slot:
-    /// - `utxoRegistrationFee`: fee in wei per UTXO paid on `storeLockData`;
-    /// - `utxoRegistrationTimeLimit`: blocks after `storeLockData` before the
-    ///   depositor may discard or reject the pre-registration;
-    /// - `utxoRegistrationRefund`: amount in wei refunded per UTXO when the
-    ///   depositor rejects a pre-registration the operator has already completed,
-    ///   capped by what that UTXO escrowed. Posting the signatures cost the
-    ///   operator gas, so the remainder is kept and credited to them. A
-    ///   registration still awaiting signatures cost the operator nothing and is
-    ///   always refunded in full, whether rejected or discarded.
-    /// uint96 caps both amounts at ~7.9e28 wei; the escrow snapshots the fee per
-    /// UTXO, so these can be changed without disturbing outstanding escrows.
-    uint96 utxoRegistrationFee;
-    uint64 utxoRegistrationTimeLimit;
-    uint96 utxoRegistrationRefund;
+    /// @dev Fee in wei per UTXO paid by a depositor pre-registering lock data via
+    /// `storeLockData`. Each of the three parameters below gets its own slot: they
+    /// are single global values, so packing them would save storage that costs
+    /// nothing to leave empty while adding shift/mask code at every access — and
+    /// the getters and setter that access them live in the registry, which is the
+    /// contract short of code space.
+    uint256 utxoRegistrationFee;
+    /// @dev Blocks after `storeLockData` before the depositor may discard or
+    /// reject the pre-registration.
+    uint256 utxoRegistrationTimeLimit;
+    /// @dev Amount in wei refunded per UTXO when the depositor rejects a
+    /// pre-registration the Token Operator has already completed, capped by what
+    /// that UTXO escrowed. Posting the signatures cost the operator gas, so the
+    /// remainder of the escrow is kept and credited to them. A registration still
+    /// awaiting signatures cost the operator nothing and is always refunded in
+    /// full, whether rejected or discarded.
+    uint256 utxoRegistrationRefund;
 }

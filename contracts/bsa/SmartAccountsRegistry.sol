@@ -289,13 +289,8 @@ contract SmartAccountsRegistry is
         uint256 timeLimit_,
         uint256 refund_
     ) external onlyRole(OPERATOR_ROLE) {
-        if (
-            fee_ > type(uint96).max ||
-            timeLimit_ > type(uint64).max ||
-            refund_ > fee_
-        ) {
-            revert IncorrectFee();
-        }
+        // The per-UTXO escrow record holds the fee as uint192.
+        if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         emit UtxoRegistrationParamsChanged(
@@ -306,9 +301,9 @@ contract SmartAccountsRegistry is
             $.utxoRegistrationRefund,
             refund_
         );
-        $.utxoRegistrationFee = uint96(fee_);
-        $.utxoRegistrationTimeLimit = uint64(timeLimit_);
-        $.utxoRegistrationRefund = uint96(refund_);
+        $.utxoRegistrationFee = fee_;
+        $.utxoRegistrationTimeLimit = timeLimit_;
+        $.utxoRegistrationRefund = refund_;
     }
 
     /**
