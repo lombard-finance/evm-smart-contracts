@@ -36,6 +36,10 @@ library BsaAssets {
     /// timestamp, defi, defiAdapter, tweak, unlockAddressScript); the per-UTXO
     /// fields (vout, value, signatures (3×64)) live in `elements`. A single
     /// UTXO is registered as a one-element set.
+    /// `defiAddress` is the destination account. It keeps the Ledger's field name
+    /// here, and in the structs below, because these mirror its message shape; the
+    /// registry's own state, events and getters call the same thing `account` — see
+    /// the convention note on {ISmartAccountRegistry}.
     struct LockPendingSet {
         bytes32 txId;
         uint64 timestamp;
@@ -357,6 +361,7 @@ library BsaAssets {
     /// The status is left untouched: the caller sets `CollateralPending`.
     function _checkAndStoreUtxo(
         SmartAccountsRegistryStorage storage $,
+        address account,
         ISmartAccountRegistry.UTXO memory utxo
     ) private returns (bytes32 utxoId) {
         utxoId = _utxoId(utxo.txId, utxo.vout);
@@ -367,12 +372,12 @@ library BsaAssets {
         // the depositor later discard — and so delete — live collateral data. The
         // operator's tool for an existing pre-registration is completeLockData.
         if (
-            $.pendingUtxoStatus[utxo.dstAddress][utxoId] !=
+            $.pendingUtxoStatus[account][utxoId] !=
             ISmartAccountRegistry.UTXOStatus.Unknown
         ) {
             revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
         }
-        $.utxos[utxo.dstAddress][utxoId] = utxo;
+        $.utxos[account][utxoId] = utxo;
     }
 
     /// @dev Binds a fully registered UTXO to its account as `CollateralPending`
@@ -434,17 +439,17 @@ library BsaAssets {
             LockPendingElement memory element = lockSet.elements[i];
             bytes32 utxoId = _checkAndStoreUtxo(
                 $,
+                lockSet.defiAddress,
                 ISmartAccountRegistry.UTXO(
                     element.value,
                     lockSet.txId,
                     element.vout,
                     lockSet.timestamp,
-                    lockSet.defiAddress,
+                    lockSet.defiAdapterAddress,
                     tweakKey,
                     element.unlockingChallengeResolutionSig,
                     element.rebalanceChallengeResolutionSig,
-                    element.operatorUnlockSig,
-                    lockSet.defiAdapterAddress
+                    element.operatorUnlockSig
                 )
             );
             _markLockPending(
@@ -509,12 +514,11 @@ library BsaAssets {
                 lockSet.txId,
                 element.vout,
                 lockSet.timestamp,
-                lockSet.defiAddress,
+                lockSet.defiAdapterAddress,
                 tweakKey,
                 emptySig,
                 emptySig,
-                emptySig,
-                lockSet.defiAdapterAddress
+                emptySig
             );
             accountStatus[utxoId] = ISmartAccountRegistry
                 .UTXOStatus
@@ -809,20 +813,20 @@ library BsaAssets {
     function _takePendingUtxo(
         SmartAccountsRegistryStorage storage $,
         bytes32 utxoId,
-        address recipient
+        address account
     ) private {
         if (
-            $.pendingUtxoStatus[recipient][utxoId] !=
+            $.pendingUtxoStatus[account][utxoId] !=
             ISmartAccountRegistry.UTXOStatus.CollateralPending
         ) {
             revert ISmartAccountRegistry.WrongUtxoStatus();
         }
-        delete $.pendingUtxoStatus[recipient][utxoId];
+        delete $.pendingUtxoStatus[account][utxoId];
 
         ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
-            .utxoRegistrationFees[recipient][utxoId];
+            .utxoRegistrationFees[account][utxoId];
         if (feeRecord.storedAtBlock != 0) {
-            delete $.utxoRegistrationFees[recipient][utxoId];
+            delete $.utxoRegistrationFees[account][utxoId];
             if (feeRecord.amount > 0) {
                 $.claimableUtxoRegistrationFees += feeRecord.amount;
             }
@@ -841,36 +845,36 @@ library BsaAssets {
     ) external {
         bytes32 utxoId = _utxoId(lockMsg.txId, lockMsg.vout);
         ISmartAccountRegistry.UtxoRef memory ref = $.utxoRefs[utxoId];
-        // Cache the destination: it is read 3× on the happy path (rejected check,
-        // bascule call, accountInfo lookup).
-        address dstAddress;
+        // Cache the account the utxo belongs to: read 3× on the happy path
+        // (rejected check, bascule call, accountInfo lookup).
+        address account;
         if (ref.status == ISmartAccountRegistry.UTXOStatus.Unknown) {
             // Two-step flow: the outpoint is still unbound. The Ledger resolved
             // the recipient from the tweak that received the deposit, so it — and
             // only it — says whose pre-registration is the real one. Records other
             // accounts may hold for the same outpoint are simply never read.
-            dstAddress = lockMsg.recipient;
-            _takePendingUtxo($, utxoId, dstAddress);
+            account = lockMsg.recipient;
+            _takePendingUtxo($, utxoId, account);
         } else if (
             ref.status != ISmartAccountRegistry.UTXOStatus.CollateralPending
         ) {
             revert ISmartAccountRegistry.WrongUtxoStatus();
         } else {
             // Single-step flow: the operator bound the outpoint at registration.
-            dstAddress = ref.owner;
+            account = ref.owner;
         }
-        ISmartAccountRegistry.UTXO storage utxo = $.utxos[dstAddress][utxoId];
+        ISmartAccountRegistry.UTXO storage utxo = $.utxos[account][utxoId];
         // The Ledger is authoritative on both the value and the recipient, so a
         // stored record disagreeing with it is refused rather than minted. For a
         // pre-registration the recipient matches by construction; for the
         // single-step flow this catches an operator that stored the wrong
         // destination. A value mismatch means the depositor stored (or sent) a
         // wrong amount.
-        if (utxo.value != lockMsg.value || dstAddress != lockMsg.recipient) {
-            $.rejectedUtxos[dstAddress][utxoId] = true;
+        if (utxo.value != lockMsg.value || account != lockMsg.recipient) {
+            $.rejectedUtxos[account][utxoId] = true;
         }
 
-        if ($.rejectedUtxos[dstAddress][utxoId]) {
+        if ($.rejectedUtxos[account][utxoId]) {
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
@@ -884,7 +888,7 @@ library BsaAssets {
                 rejPayload
             );
             $.utxoRefs[utxoId] = ISmartAccountRegistry.UtxoRef(
-                dstAddress,
+                account,
                 ISmartAccountRegistry.UTXOStatus.Rejected
             );
             return;
@@ -899,7 +903,7 @@ library BsaAssets {
             $.bascule.validateMint(
                 IBSABascule.Message({
                     nonce: msgNonce,
-                    recipient: dstAddress,
+                    recipient: account,
                     toToken: $.token,
                     amount: amount,
                     txId: lockMsg.txId,
@@ -908,15 +912,13 @@ library BsaAssets {
             );
         }
 
-        ISmartAccountRegistry.AccountInfo storage acct = $.accountInfo[
-            dstAddress
-        ];
-        acct.utxoIds.push(utxoId);
+        ISmartAccountRegistry.AccountInfo storage info = $.accountInfo[account];
+        info.utxoIds.push(utxoId);
         $.utxoRefs[utxoId] = ISmartAccountRegistry.UtxoRef(
-            dstAddress,
+            account,
             ISmartAccountRegistry.UTXOStatus.CollateralActive
         );
-        acct.expectedBalance += amount;
+        info.expectedBalance += amount;
 
         // Mint LBTC; if a whitelisted defi adapter is set, mint to the registry and forward
         // via the adapter, falling back to a direct transfer on adapter revert.
@@ -925,28 +927,28 @@ library BsaAssets {
         if (adapter != address(0) && $.defiProtocols.contains(adapter)) {
             IBaseLBTC(token).mint(address(this), amount);
             try
-                IDeFiProtocolAdapter(adapter).deposit(dstAddress, amount, "")
+                IDeFiProtocolAdapter(adapter).deposit(account, amount, "")
             returns (bytes memory depositResult) {
                 emit ISmartAccountRegistry.LockActivatedDeposited(
-                    dstAddress,
+                    account,
                     adapter,
                     amount,
                     depositResult
                 );
             } catch (bytes memory revertData) {
-                IERC20(token).safeTransfer(dstAddress, amount);
+                IERC20(token).safeTransfer(account, amount);
                 emit ISmartAccountRegistry.LockActivatedDepositSkipped(
-                    dstAddress,
+                    account,
                     adapter,
                     amount,
                     revertData
                 );
             }
         } else {
-            IBaseLBTC(token).mint(dstAddress, amount);
+            IBaseLBTC(token).mint(account, amount);
             if (adapter != address(0)) {
                 emit ISmartAccountRegistry.LockActivatedDepositSkipped(
-                    dstAddress,
+                    account,
                     adapter,
                     amount,
                     hex"01"
@@ -955,7 +957,7 @@ library BsaAssets {
         }
 
         emit ISmartAccountRegistry.LockActivated(
-            dstAddress,
+            account,
             lockMsg.txId,
             lockMsg.vout,
             amount

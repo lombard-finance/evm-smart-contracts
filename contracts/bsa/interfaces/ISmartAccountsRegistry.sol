@@ -7,6 +7,15 @@ import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
 /// @title ISmartAccountRegistry
 /// @author Lombard.Finance
+/// @notice Naming convention for the destination of a lock — all three names below
+/// mean the same EVM address, and which one is used says where the value came from:
+/// - `account`: the registry's own state, events and getters. Lock data, balances
+///   and rejections are all keyed by account, so this is the default name.
+/// - `defiAddress`: only on the input structs that mirror the Ledger's
+///   `lockPendingMsgArgs`, where it keeps the field name the off-chain side uses
+///   (see {BsaAssets.LockPendingSet} and friends).
+/// - `recipient`: only the LockConfirmed message field, i.e. the account as the
+///   Ledger reports it. Once read it becomes an `account` like any other.
 /// @custom:security-contact security@lombard.finance
 interface ISmartAccountRegistry {
     error Unauthorized();
@@ -118,18 +127,23 @@ interface ISmartAccountRegistry {
 
     event TreasuryChanged(address indexed prevVal, address indexed newVal);
 
+    /// @dev Stored per destination account, so the account is the map key rather
+    /// than a field here — keeping a copy would be a second source of truth for the
+    /// same fact, and one that code could let diverge from the key. Getters report
+    /// it as {UTXOExtended.account}.
+    /// `vout`, `timestamp` and `defiAdapterAddress` share one slot (4 + 8 + 20
+    /// bytes), which is why the adapter sits among the small fields.
     struct UTXO {
         uint256 value;
         bytes32 txId;
         uint32 vout;
         uint64 timestamp;
-        address dstAddress;
+        /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of the account.
+        address defiAdapterAddress;
         bytes32 tweakKey;
         bytes32[2] unlockingChallengeResolutionSig;
         bytes32[2] rebalanceChallengeResolutionSig;
         bytes32[2] operatorUnlockSig;
-        /// @dev When non-zero and whitelisted, LockConfirmed mints to SAR and deposits via this adapter on behalf of dstAddress.
-        address defiAdapterAddress;
     }
 
     struct UTXOshort {
@@ -137,10 +151,14 @@ interface ISmartAccountRegistry {
         uint32 vout;
     }
 
+    /// @dev `account` is the account the lock data is stored under, i.e. the
+    /// destination the tokens are (or would be) minted to. Zero when the queried
+    /// account holds nothing for the utxo.
     struct UTXOExtended {
         UTXO utxo;
         uint32 fee;
         UTXOStatus status;
+        address account;
     }
 
     struct TweakData {
@@ -384,7 +402,7 @@ interface ISmartAccountRegistry {
      *      that account holds nothing for this utxo, even if the utxo is bound to
      *      somebody else. Pass the zero address to ask across accounts instead —
      *      "whose is this outpoint?" — which returns the bound account's data, with
-     *      `utxo.dstAddress` naming it.
+     *      `utxo.account` naming it.
      *
      * @param account the destination account to look the utxo up for, or the zero
      *        address for whichever account the utxo is bound to
