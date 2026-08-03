@@ -663,16 +663,15 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        // The two per-utxo guards in `storeLockData` — the utxo must not be bound
-        // to any account yet, and this account must not have pre-registered it
-        // already; another account holding a pre-registration is no obstacle —
-        // plus the caller's own rejection, which `storeLockData` does not look at
-        // but which would make the registration unmintable.
+        // Mirrors the two per-utxo guards in `storeLockData`: the utxo must not be
+        // bound to any account yet, and this account must not have pre-registered it
+        // already — unless that registration is one it rejected, which registering
+        // again reverses. Another account holding a pre-registration is no obstacle.
         return
             $.utxoRefs[utxoIndentifier].status == UTXOStatus.Unknown &&
-            $.pendingUtxoStatus[account_][utxoIndentifier] ==
-            UTXOStatus.Unknown &&
-            !$.rejectedUtxos[account_][utxoIndentifier];
+            ($.pendingUtxoStatus[account_][utxoIndentifier] ==
+                UTXOStatus.Unknown ||
+                $.rejectedUtxos[account_][utxoIndentifier]);
     }
 
     /**
@@ -783,6 +782,9 @@ contract SmartAccountsRegistry is
      * operator once the lock reaches `CollateralActive` with the mint, and is
      * refunded to the depositor when the UTXO is discarded or rejected after
      * the registration time limit.
+     * Registering a UTXO the caller has previously rejected reverses that rejection
+     * and replaces whatever record it left behind, so a depositor who changes their
+     * mind is never locked out.
      * The caller must be the destination account (`defiAddress`) itself, and the
      * data is stored under that account rather than in the global list of
      * confirmed UTXOs. Registering an outpoint here therefore claims nothing:
