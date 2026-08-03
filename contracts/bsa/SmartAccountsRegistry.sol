@@ -636,7 +636,8 @@ contract SmartAccountsRegistry is
             account_,
             utxoIndentifier
         );
-        return _extendUtxo($, $.utxos[account][utxoIndentifier], status);
+        return
+            _extendUtxo($, account, $.utxos[account][utxoIndentifier], status);
     }
 
     /**
@@ -685,7 +686,7 @@ contract SmartAccountsRegistry is
         );
         UTXO storage utxo = $.utxos[account][utxoIdentifier];
         return (
-            _extendUtxo($, utxo, status),
+            _extendUtxo($, account, utxo, status),
             $.tweakData[utxo.tweakKey].tweak,
             $.tweakData[utxo.tweakKey].unlockAddressScript
         );
@@ -1085,15 +1086,15 @@ contract SmartAccountsRegistry is
         bytes32 utxoIdentifier
     ) private view returns (address account, UTXOStatus status) {
         UtxoRef memory ref = $.utxoRefs[utxoIdentifier];
-        if (account_ == address(0)) {
+        if (account_ == address(0) || ref.owner == account_) {
             return (ref.owner, ref.status);
         }
-        return (
-            account_,
-            ref.owner == account_
-                ? ref.status
-                : $.pendingUtxoStatus[account_][utxoIdentifier]
-        );
+        status = $.pendingUtxoStatus[account_][utxoIdentifier];
+        // No account when the query came up empty, so that a caller can read a
+        // non-zero `account` as "this record exists, and belongs to that account".
+        // Reading lock data under the zero address is safe either way: nothing can
+        // be registered there.
+        account = status == UTXOStatus.Unknown ? address(0) : account_;
     }
 
     /// @dev Decorates a stored UTXO with its status and the fee that applied at
@@ -1101,10 +1102,17 @@ contract SmartAccountsRegistry is
     /// and the registry is close to the 24,576-byte contract size limit.
     function _extendUtxo(
         SmartAccountsRegistryStorage storage $,
+        address account,
         UTXO storage utxo,
         UTXOStatus status
     ) private view returns (UTXOExtended memory) {
-        return UTXOExtended(utxo, $.config.getFee(utxo.timestamp).fee, status);
+        return
+            UTXOExtended(
+                utxo,
+                $.config.getFee(utxo.timestamp).fee,
+                status,
+                account
+            );
     }
 
     function _getUTXOsForAccount(
@@ -1123,6 +1131,7 @@ contract SmartAccountsRegistry is
             bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
             utxos[i - start] = _extendUtxo(
                 $,
+                account_,
                 $.utxos[account_][utxoId],
                 $.utxoRefs[utxoId].status
             );

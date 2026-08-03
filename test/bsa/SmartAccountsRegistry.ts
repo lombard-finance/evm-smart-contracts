@@ -613,7 +613,7 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       expect(details.utxo.vout).to.be.equal(0n);
       expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
-      expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
+      expect(details.account).to.be.equal('0x0000000000000000000000000000000000000000');
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal([
         '0x0000000000000000000000000000000000000000000000000000000000000000',
         '0x0000000000000000000000000000000000000000000000000000000000000000'
@@ -671,7 +671,7 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
-      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.account).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
@@ -786,7 +786,7 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
-      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.account).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
@@ -1011,7 +1011,7 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.txId).to.be.eq(txId);
       expect(details.utxo.vout).to.be.eq(lock.vout);
       expect(details.utxo.timestamp).to.be.eq(timestamp);
-      expect(details.utxo.dstAddress).to.be.eq(dstAddress);
+      expect(details.account).to.be.eq(dstAddress);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(lock.unlockingChallengeResolutionSig);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(lock.rebalanceChallengeResolutionSig);
       expect(details.utxo.operatorUnlockSig).to.be.deep.eq(lock.operatorUnlockSig);
@@ -1237,7 +1237,7 @@ describe('SmartAccountsRegistry', function () {
     const statusForAccount = async (vout: bigint, account: string = dstAddress) =>
       Number((await detailsForAccount(vout, account)).status);
     // the account an outpoint is bound to, resolved through the global getter
-    const ownerOf = async (vout: bigint) => (await sar.getUTXODetails(ethers.ZeroAddress, txId, vout)).utxo.dstAddress;
+    const ownerOf = async (vout: bigint) => (await sar.getUTXODetails(ethers.ZeroAddress, txId, vout)).account;
 
     // Depositor-side half of the flow with the shared fixture values; tests vary the vouts.
     const storeByDepositor = (vouts: bigint[], overrides: { tweak?: string; value?: bigint } = {}) =>
@@ -1320,7 +1320,7 @@ describe('SmartAccountsRegistry', function () {
         expect(details.utxo.value).to.be.eq(amount);
         expect(details.utxo.txId).to.be.eq(txId);
         expect(details.utxo.timestamp).to.be.eq(timestamp);
-        expect(details.utxo.dstAddress).to.be.eq(dstAddress);
+        expect(details.account).to.be.eq(dstAddress);
         // the three operator signatures are not set yet
         expect(details.utxo.operatorUnlockSig).to.be.deep.eq(zeroSig);
         expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(zeroSig);
@@ -1376,14 +1376,14 @@ describe('SmartAccountsRegistry', function () {
       // "whose is this outpoint?" — asked without knowing the account
       const [details, tweakOut] = await sar.getUTXODetailsWithTweak(ethers.ZeroAddress, txId, vout);
       expect(details.status).to.be.equal(2); // CollateralActive
-      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.account).to.be.equal(dstAddress);
       expect(tweakOut).to.be.equal(tweakLocal);
 
       // naming an account that holds nothing answers nothing, rather than
       // handing back somebody else's record
       const [viaOther, viaOtherTweak] = await sar.getUTXODetailsWithTweak(signer1.address, txId, vout);
       expect(viaOther.status).to.be.equal(0); // Unknown
-      expect(viaOther.utxo.dstAddress).to.be.equal(ethers.ZeroAddress);
+      expect(viaOther.account).to.be.equal(ethers.ZeroAddress);
       expect(viaOtherTweak).to.be.equal('0x');
     });
 
@@ -1937,8 +1937,8 @@ describe('SmartAccountsRegistry', function () {
 
         expect(await statusForAccount(vout, signer1.address)).to.be.equal(SIGNATURES_PENDING);
         expect(await statusForAccount(vout, dstAddress)).to.be.equal(SIGNATURES_PENDING);
-        expect((await detailsForAccount(vout, signer1.address)).utxo.dstAddress).to.be.equal(signer1.address);
-        expect((await detailsForAccount(vout, dstAddress)).utxo.dstAddress).to.be.equal(dstAddress);
+        expect((await detailsForAccount(vout, signer1.address)).account).to.be.equal(signer1.address);
+        expect((await detailsForAccount(vout, dstAddress)).account).to.be.equal(dstAddress);
         // and nothing is claimed in the global list yet
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
       });
@@ -3849,7 +3849,7 @@ describe('SmartAccountsRegistry', function () {
             txId: u.utxo.txId,
             vout: u.utxo.vout,
             value: u.utxo.value,
-            account: u.utxo.dstAddress
+            account: u.account
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
@@ -3909,7 +3909,7 @@ describe('SmartAccountsRegistry', function () {
             txId: u.utxo.txId,
             vout: u.utxo.vout,
             value: u.utxo.value,
-            account: u.utxo.dstAddress
+            account: u.account
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
