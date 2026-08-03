@@ -33,6 +33,7 @@ interface ISmartAccountRegistry {
     error IncorrectFee();
     error TimeLimitNotExpired();
     error UnexpectedUtxoList();
+    error UtxoNotStranded();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -625,11 +626,19 @@ interface ISmartAccountRegistry {
      * @dev For the depositor who claimed an outpoint that turned out to be somebody
      *      else's — a mistake, or an attempt to front-run the real depositor. The
      *      escrow is not returned to them: the Token Operator already spent the gas
-     *      posting the signatures it exists to compensate. Reverts unless the utxo
-     *      is bound to another account and `account` holds a completed
-     *      pre-registration for it; one the operator never signed cost the operator
-     *      nothing and stays the depositor's to withdraw via {reject}. The dead lock
-     *      data is deleted, so this is not repeatable for the same utxo.
+     *      posting the signatures it exists to compensate. The dead lock data is
+     *      deleted, so this is not repeatable for the same utxo.
+     *      Reverts unless both hold:
+     *      - the Ledger has confirmed the utxo to a different account, i.e. its
+     *        status is past `CollateralPending`. A utxo the operator has merely
+     *        registered does not qualify: the operator names the account there, so
+     *        accepting it would let them bind an outpoint to an address of their own
+     *        and confiscate a depositor's escrow.
+     *      - `account` holds a *completed* pre-registration for it. One the operator
+     *        never signed cost the operator nothing and stays the depositor's to
+     *        withdraw in full via {reject}.
+     *      Until the Ledger confirms, the depositor can still {reject} their own
+     *      registration and recover {getUtxoRegistrationRefund} of the escrow.
      *
      * @param account_ the account whose stranded pre-registrations are released
      * @param utxos_ the utxos to release

@@ -1660,14 +1660,61 @@ describe('SmartAccountsRegistry', function () {
           .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(pending)] });
         await expect(
           sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout: pending }])
-        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
 
         // bound to the account itself: that is an ordinary, live lock
         const mine_ = randomBigInt(6);
         await strand(mine_);
         await expect(
           sar.connect(treasury).releaseStrandedRegistrationFees(signer1.address, [{ txId, vout: mine_ }])
-        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
+      });
+
+      it('refuses a utxo the operator has only registered, not had confirmed', async function () {
+        const vout = randomBigInt(6);
+        const tweakLocal = randomHex(112);
+        await storeByDepositor([vout]);
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+
+        // The operator binds the outpoint to an address of their own choosing. Were
+        // that enough, operator and treasurer together could confiscate the escrow
+        // of a depositor whose deposit is still perfectly valid.
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
+
+        // meanwhile the depositor can still recover the refundable part themselves
+        await mine(registrationTimeLimit);
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(
+          recipient,
+          registrationRefund
+        );
+
+        // only once the Ledger has confirmed it does the rest become releasable —
+        // shown here on a second utxo, this one not rejected by the depositor
+        const confirmed = randomBigInt(6);
+        await strand(confirmed);
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout: confirmed }])
+        ).to.emit(sar, 'StrandedRegistrationFeeReleased');
       });
 
       it('rejects when called by not the treasurer', async function () {

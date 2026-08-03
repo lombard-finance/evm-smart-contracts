@@ -710,9 +710,10 @@ library BsaAssets {
     }
 
     /// @notice Releases the escrow of pre-registrations that can never be minted,
-    /// crediting it to the Token Operator. Reached only once the outpoint has been
-    /// bound to a *different* account, which makes the registration permanently
-    /// dead: `utxoRefs` only ever moves forward, so the binding never comes undone.
+    /// crediting it to the Token Operator. Reached only once the Ledger has
+    /// confirmed the outpoint to a *different* account, which makes the registration
+    /// permanently dead: `utxoRefs` only ever moves forward, so the binding never
+    /// comes undone.
     /// @dev This is the fee of a depositor who claimed an outpoint that turned out
     /// to be somebody else's — a mistake, or an attempt to front-run the real
     /// depositor. It is not refunded, because the operator already spent the gas
@@ -728,12 +729,22 @@ library BsaAssets {
     ) external {
         for (uint256 i; i < utxos.length; i++) {
             bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
-            address owner = $.utxoRefs[utxoId].owner;
-            // Unbound, or bound to this very account: the registration may still
-            // have a future, so its escrow is not anybody's to sweep yet.
-            if (owner == address(0) || owner == account) {
-                revert ISmartAccountRegistry.WrongUtxoStatus();
+            ISmartAccountRegistry.UtxoRef memory ref = $.utxoRefs[utxoId];
+            // Is this outpoint really lost to somebody else? Only the Ledger can
+            // settle that. `CollateralPending` is the Token Operator's assertion
+            // alone, and the operator picks the account it names, so accepting it
+            // would let them bind an outpoint to an address of their own and
+            // confiscate this escrow; every status above it took a
+            // consortium-signed LockConfirmed to reach. `Unknown` fails the same
+            // test, the registration there still being live.
+            if (
+                ref.status <=
+                ISmartAccountRegistry.UTXOStatus.CollateralPending ||
+                ref.owner == account
+            ) {
+                revert ISmartAccountRegistry.UtxoNotStranded();
             }
+            // And did the operator actually do the work this escrow pays for?
             if (
                 $.pendingUtxoStatus[account][utxoId] !=
                 ISmartAccountRegistry.UTXOStatus.CollateralPending
