@@ -1853,6 +1853,96 @@ describe('SmartAccountsRegistry', function () {
       expect((await detailsForAccount(vout)).utxo.value).to.be.equal(0);
     });
 
+    it('reject() of an unsigned pre-registration still blocks an operator registration', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      // the record is gone, so the depositor's own route to a mint is closed...
+      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+
+      // ...and the flag closes the operator's: nothing stops them registering the
+      // outpoint for this account in one step
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: tweakLocal,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      // but the confirmation refuses the mint and reports it back to the Ledger
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      // ...and the Ledger is told, which is the whole point of letting the operator
+      // register a rejected outpoint: the GMP message is how it learns the outcome.
+      const rejectedBody = getPayloadForAction(
+        [encode(['bytes32'], [txId]), vout, amount, LockDiscardedAction.Rejected],
+        BSA_LOCK_DISCARDED_MSG_SELECTOR
+      );
+      const rejectedPayload = getGMPPayload(
+        encode(['address'], [mailbox.address]),
+        CHAIN_ID,
+        LEDGER_CHAIN_ID,
+        1,
+        encode(['address'], [sar.address]),
+        ASSETS_MODULE_ADDRESS,
+        LEDGER_CALLER,
+        rejectedBody
+      );
+      const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+      await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+      // prettier-ignore
+      await expect(mintTx)
+        .to.emit(mailbox, 'MessageSent')
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rejectedPayload);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+    });
+
+    it('completeLockData() cannot sign a registration the depositor rejected', async function () {
+      // unsigned rejection: the record is gone, so there is nothing to sign
+      const unsigned = randomBigInt(6);
+      await storeByDepositor([unsigned]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: unsigned }]);
+      await expect(
+        sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(unsigned)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+      // signed rejection: the record is kept, but completing it twice was never
+      // allowed either
+      const signed = randomBigInt(6);
+      await storeByDepositor([signed]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] });
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: signed }]);
+      await expect(
+        sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+    });
+
     it('storeLockData() after a rejection reverses it', async function () {
       const vout = randomBigInt(6);
       const tweakLocal = randomHex(112);
