@@ -351,8 +351,8 @@ contract SmartAccountsRegistry is
         uint256 amount = $.claimableUtxoRegistrationFees;
         if (amount == 0) revert ZeroValue();
         $.claimableUtxoRegistrationFees = 0;
-        emit UtxoRegistrationFeesClaimed(to_, amount);
         SafeTransferLib.safeTransferETH(to_, amount);
+        emit UtxoRegistrationFeesClaimed(to_, amount);
     }
 
     /**
