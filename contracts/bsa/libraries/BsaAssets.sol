@@ -709,6 +709,56 @@ library BsaAssets {
         }
     }
 
+    /// @notice Releases the escrow of pre-registrations that can never be minted,
+    /// crediting it to the Token Operator. Reached only once the outpoint has been
+    /// bound to a *different* account, which makes the registration permanently
+    /// dead: `utxoRefs` only ever moves forward, so the binding never comes undone.
+    /// @dev This is the fee of a depositor who claimed an outpoint that turned out
+    /// to be somebody else's — a mistake, or an attempt to front-run the real
+    /// depositor. It is not refunded, because the operator already spent the gas
+    /// posting the signatures that the fee exists to compensate. A registration the
+    /// operator never signed is left alone: it cost the operator nothing and stays
+    /// the depositor's to withdraw via {reject}, whatever happened to the outpoint.
+    /// The dead lock data is deleted along the way, since nothing can ever read it
+    /// again.
+    function releaseStrandedRegistrationFees(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external {
+        for (uint256 i; i < utxos.length; i++) {
+            bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
+            address owner = $.utxoRefs[utxoId].owner;
+            // Unbound, or bound to this very account: the registration may still
+            // have a future, so its escrow is not anybody's to sweep yet.
+            if (owner == address(0) || owner == account) {
+                revert ISmartAccountRegistry.WrongUtxoStatus();
+            }
+            if (
+                $.pendingUtxoStatus[account][utxoId] !=
+                ISmartAccountRegistry.UTXOStatus.CollateralPending
+            ) {
+                revert ISmartAccountRegistry.WrongUtxoStatus();
+            }
+
+            ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
+                .utxoRegistrationFees[account][utxoId];
+            delete $.utxoRegistrationFees[account][utxoId];
+            delete $.utxos[account][utxoId];
+            delete $.pendingUtxoStatus[account][utxoId];
+
+            if (feeRecord.amount > 0) {
+                $.claimableUtxoRegistrationFees += feeRecord.amount;
+            }
+            emit ISmartAccountRegistry.StrandedRegistrationFeeReleased(
+                account,
+                utxos[i].txId,
+                utxos[i].vout,
+                feeRecord.amount
+            );
+        }
+    }
+
     /// @notice Search-and-sort half of the UTXOshort-based unlock, lifted here to
     /// keep the registry under the bytecode size limit. Resolves each UTXO to its
     /// index in the account's list and returns the indexes sorted ascending, as

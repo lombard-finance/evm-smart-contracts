@@ -1557,6 +1557,130 @@ describe('SmartAccountsRegistry', function () {
       );
     });
 
+    // A and B both pre-register the same outpoint; the Ledger binds it to B. A's
+    // registration is dead — `utxoRefs` never unbinds — so its escrow would sit
+    // there forever, since `reject` refuses to touch a bound outpoint.
+    describe('stranded registration fees', function () {
+      // Mocha runs the parent suite's own tests first, so the gas reports have
+      // already rotated the validator set by now: restore the snapshot to get
+      // `depositKit`'s 2-notary proofs verifying again.
+      before(async () => {
+        await snapshot.restore();
+        await setRegistrationParams();
+      });
+
+      // A is the shared depositor, B is signer1.
+      const strand = async (vout: bigint, completeForA = true) => {
+        const tweakLocal = randomHex(112);
+        await storeByDepositor([vout]);
+        if (completeForA) {
+          await sar
+            .connect(operator)
+            .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+        }
+        // B gets the outpoint: registered in one step and confirmed by the Ledger
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            timestamp,
+            value: amount,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          timestamp,
+          amount,
+          signer1.address,
+          tweakLocal,
+          signatures3,
+          unlockAddressScript
+        );
+        await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      };
+
+      it('releases the escrow of a completed registration to the treasurer', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout);
+        await mine(registrationTimeLimit);
+
+        // the depositor cannot reclaim it: the outpoint is collateral for somebody
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
+          sar,
+          'UTXOAlreadyUsed'
+        );
+
+        const claimableBefore = await sar.claimableUtxoRegistrationFees();
+        const tx = await sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }]);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'StrandedRegistrationFeeReleased')
+          .withArgs(dstAddress, txId, vout, registrationFee);
+        // the escrow stays in the contract, it only becomes claimable
+        await expect(tx).to.changeEtherBalance(sar, 0n);
+        await expect(tx).to.changeEtherBalance(recipient, 0n);
+        expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
+
+        // the dead lock data is gone, so it cannot be released twice
+        expect(await statusForAccount(vout, dstAddress)).to.be.equal(0); // Unknown
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+      });
+
+      it('leaves an unsigned registration for the depositor to withdraw', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout, false); // the operator never signed A's registration
+        await mine(registrationTimeLimit);
+
+        // nothing was spent on it, so it is not the operator's to take
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+        // and the depositor can still get it back in full
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
+      });
+
+      it('refuses a utxo that is unbound or bound to that same account', async function () {
+        // unbound: the registration may still be confirmed to this account
+        const pending = randomBigInt(6);
+        await storeByDepositor([pending]);
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(pending)] });
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout: pending }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+        // bound to the account itself: that is an ordinary, live lock
+        const mine_ = randomBigInt(6);
+        await strand(mine_);
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(signer1.address, [{ txId, vout: mine_ }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+      });
+
+      it('rejects when called by not the treasurer', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout);
+        for (const caller of [signer1, operator, recipient]) {
+          await expect(sar.connect(caller).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }]))
+            .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+            .withArgs(caller.address, await sar.TREASURER_ROLE());
+        }
+      });
+    });
+
     it('claimUtxoRegistrationFees() treasurer withdraws fees of minted locks', async function () {
       const claimable = await sar.claimableUtxoRegistrationFees();
       expect(claimable).to.be.greaterThan(0n); // accrued by the previous test
