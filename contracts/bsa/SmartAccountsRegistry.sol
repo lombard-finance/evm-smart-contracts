@@ -358,6 +358,18 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
+    function releaseStrandedRegistrationFees(
+        address account_,
+        UTXOshort[] calldata utxos_
+    ) external onlyRole(TREASURER_ROLE) {
+        SmartAccountsRegistryStorage
+            storage $ = _getSmartAccountsRegistryStorage();
+        BsaAssets.releaseStrandedRegistrationFees($, account_, utxos_);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountRegistry
+     */
     function getArbiterVersion(
         bytes calldata pcr0_
     ) external view returns (ISarConfig.ArbiterVersion memory version) {

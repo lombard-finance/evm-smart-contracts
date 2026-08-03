@@ -33,6 +33,7 @@ interface ISmartAccountRegistry {
     error IncorrectFee();
     error TimeLimitNotExpired();
     error UnexpectedUtxoList();
+    error UtxoNotStranded();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -118,6 +119,17 @@ interface ISmartAccountRegistry {
         uint32 indexed vout,
         uint256 amount,
         uint256 retained
+    );
+
+    /// @dev Emitted when the escrow of a pre-registration that can never be minted
+    ///      — its outpoint having been bound to another account — is released to the
+    ///      Token Operator instead of the depositor, who claimed an outpoint that
+    ///      was not theirs. `amount` joins {claimableUtxoRegistrationFees}.
+    event StrandedRegistrationFeeReleased(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout,
+        uint256 amount
     );
 
     event BasculeChanged(
@@ -606,6 +618,37 @@ interface ISmartAccountRegistry {
      *      refunded in full, whether rejected or discarded.
      */
     function getUtxoRegistrationRefund() external view returns (uint256);
+
+    /**
+     * Releases the escrowed fees of `account` pre-registrations that can never be
+     * minted, because the Ledger bound the utxo to a different account, and credits
+     * them to {claimableUtxoRegistrationFees}.
+     * @dev For the depositor who claimed an outpoint that turned out to be somebody
+     *      else's — a mistake, or an attempt to front-run the real depositor. The
+     *      escrow is not returned to them: the Token Operator already spent the gas
+     *      posting the signatures it exists to compensate. The dead lock data is
+     *      deleted, so this is not repeatable for the same utxo.
+     *      Reverts unless both hold:
+     *      - the Ledger has confirmed the utxo to a different account, i.e. its
+     *        status is past `CollateralPending`. A utxo the operator has merely
+     *        registered does not qualify: the operator names the account there, so
+     *        accepting it would let them bind an outpoint to an address of their own
+     *        and confiscate a depositor's escrow.
+     *      - `account` holds a *completed* pre-registration for it. One the operator
+     *        never signed cost the operator nothing and stays the depositor's to
+     *        withdraw in full via {reject}.
+     *      Until the Ledger confirms, the depositor can still {reject} their own
+     *      registration and recover {getUtxoRegistrationRefund} of the escrow.
+     *
+     * @param account_ the account whose stranded pre-registrations are released
+     * @param utxos_ the utxos to release
+     *
+     * Emits a {StrandedRegistrationFeeReleased} event per utxo.
+     */
+    function releaseStrandedRegistrationFees(
+        address account_,
+        UTXOshort[] calldata utxos_
+    ) external;
 
     /**
      * Total escrowed registration fees (in wei) whose locks reached

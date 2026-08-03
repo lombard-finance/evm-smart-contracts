@@ -709,6 +709,67 @@ library BsaAssets {
         }
     }
 
+    /// @notice Releases the escrow of pre-registrations that can never be minted,
+    /// crediting it to the Token Operator. Reached only once the Ledger has
+    /// confirmed the outpoint to a *different* account, which makes the registration
+    /// permanently dead: `utxoRefs` only ever moves forward, so the binding never
+    /// comes undone.
+    /// @dev This is the fee of a depositor who claimed an outpoint that turned out
+    /// to be somebody else's — a mistake, or an attempt to front-run the real
+    /// depositor. It is not refunded, because the operator already spent the gas
+    /// posting the signatures that the fee exists to compensate. A registration the
+    /// operator never signed is left alone: it cost the operator nothing and stays
+    /// the depositor's to withdraw via {reject}, whatever happened to the outpoint.
+    /// The dead lock data is deleted along the way, since nothing can ever read it
+    /// again.
+    function releaseStrandedRegistrationFees(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountRegistry.UTXOshort[] memory utxos
+    ) external {
+        for (uint256 i; i < utxos.length; i++) {
+            bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
+            ISmartAccountRegistry.UtxoRef memory ref = $.utxoRefs[utxoId];
+            // Is this outpoint really lost to somebody else? Only the Ledger can
+            // settle that. `CollateralPending` is the Token Operator's assertion
+            // alone, and the operator picks the account it names, so accepting it
+            // would let them bind an outpoint to an address of their own and
+            // confiscate this escrow; every status above it took a
+            // consortium-signed LockConfirmed to reach. `Unknown` fails the same
+            // test, the registration there still being live.
+            if (
+                ref.status <=
+                ISmartAccountRegistry.UTXOStatus.CollateralPending ||
+                ref.owner == account
+            ) {
+                revert ISmartAccountRegistry.UtxoNotStranded();
+            }
+            // And did the operator actually do the work this escrow pays for?
+            if (
+                $.pendingUtxoStatus[account][utxoId] !=
+                ISmartAccountRegistry.UTXOStatus.CollateralPending
+            ) {
+                revert ISmartAccountRegistry.WrongUtxoStatus();
+            }
+
+            ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
+                .utxoRegistrationFees[account][utxoId];
+            delete $.utxoRegistrationFees[account][utxoId];
+            delete $.utxos[account][utxoId];
+            delete $.pendingUtxoStatus[account][utxoId];
+
+            if (feeRecord.amount > 0) {
+                $.claimableUtxoRegistrationFees += feeRecord.amount;
+            }
+            emit ISmartAccountRegistry.StrandedRegistrationFeeReleased(
+                account,
+                utxos[i].txId,
+                utxos[i].vout,
+                feeRecord.amount
+            );
+        }
+    }
+
     /// @notice Search-and-sort half of the UTXOshort-based unlock, lifted here to
     /// keep the registry under the bytecode size limit. Resolves each UTXO to its
     /// index in the account's list and returns the indexes sorted ascending, as
