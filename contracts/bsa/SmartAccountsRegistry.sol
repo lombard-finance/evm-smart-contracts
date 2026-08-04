@@ -673,11 +673,11 @@ contract SmartAccountsRegistry is
         // account must not have pre-registered it already, and must not have rejected
         // it. Another account holding a pre-registration is no obstacle.
         return
-            BsaAssets.storeLockDataRefusal(
+            BsaAssets.getStoreLockDataBlocker(
                 $,
                 account_,
                 _utxoIdentifier(txId_, vout_)
-            ) == BsaAssets.StoreRefusal.None;
+            ) == BsaAssets.StoreLockDataBlocker.None;
     }
 
     /**

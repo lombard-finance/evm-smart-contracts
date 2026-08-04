@@ -342,46 +342,47 @@ library BsaAssets {
         return keccak256(abi.encode(txId, vout));
     }
 
-    /// @dev Why {storeLockData} would refuse a utxo for an account, or `None` if it
-    /// would accept it. The single source of truth for that question, so the
-    /// registry's `canStoreLockData` cannot drift from what the write path enforces.
-    enum StoreRefusal {
+    /// @dev What stands in the way of {storeLockData} accepting a utxo for an
+    /// account, or `None` if nothing does. The single source of truth for that
+    /// question, so the registry's `canStoreLockData` cannot drift from what the
+    /// write path enforces. Named after the errors they map onto.
+    enum StoreLockDataBlocker {
         None,
-        AlreadyUsed,
-        Rejected
+        UtxoAlreadyUsed,
+        UtxoRejected
     }
 
-    /// @dev See {StoreRefusal}. `AlreadyUsed` covers both an outpoint already bound
-    /// to somebody and a pre-registration this account already holds; the caller
-    /// maps the reasons onto errors.
+    /// @dev See {StoreLockDataBlocker}. `UtxoAlreadyUsed` covers both an outpoint
+    /// already bound to somebody and a pre-registration this account already holds;
+    /// the caller maps the blockers onto errors.
     /// Exposed as a linked-library entry point so the registry's `canStoreLockData`
     /// is a thin stub rather than a second inlined copy of these reads; the registry
     /// is the contract short of code space, and one DELEGATECALL costs an `eth_call`
     /// nothing. Calls from inside this library stay internal.
-    function storeLockDataRefusal(
+    function getStoreLockDataBlocker(
         SmartAccountsRegistryStorage storage $,
         address account,
         bytes32 utxoId
-    ) public view returns (StoreRefusal) {
+    ) public view returns (StoreLockDataBlocker) {
         if (
             $.utxoRefs[utxoId].status !=
             ISmartAccountRegistry.UTXOStatus.Unknown
         ) {
-            return StoreRefusal.AlreadyUsed;
+            return StoreLockDataBlocker.UtxoAlreadyUsed;
         }
         // Refusing a deposit is final, so there is no point escrowing another fee
         // for it: a mint could only ever take the rejected path. The depositor's
         // remedy after rejecting is on the Bitcoin side, not here.
         if ($.rejectedUtxos[account][utxoId]) {
-            return StoreRefusal.Rejected;
+            return StoreLockDataBlocker.UtxoRejected;
         }
         if (
             $.pendingUtxoStatus[account][utxoId] !=
             ISmartAccountRegistry.UTXOStatus.Unknown
         ) {
-            return StoreRefusal.AlreadyUsed;
+            return StoreLockDataBlocker.UtxoAlreadyUsed;
         }
-        return StoreRefusal.None;
+        return StoreLockDataBlocker.None;
     }
 
     /// @dev Reverts unless the outpoint is still unbound. Both registration paths
@@ -551,15 +552,15 @@ library BsaAssets {
         for (uint256 i; i < lockSet.elements.length; i++) {
             DepositorLockPendingElement memory element = lockSet.elements[i];
             bytes32 utxoId = _utxoId(lockSet.txId, element.vout);
-            StoreRefusal refusal = storeLockDataRefusal(
+            StoreLockDataBlocker blocker = getStoreLockDataBlocker(
                 $,
                 lockSet.defiAddress,
                 utxoId
             );
-            if (refusal == StoreRefusal.Rejected) {
+            if (blocker == StoreLockDataBlocker.UtxoRejected) {
                 revert ISmartAccountRegistry.UTXORejected();
             }
-            if (refusal != StoreRefusal.None) {
+            if (blocker != StoreLockDataBlocker.None) {
                 // An outpoint already bound to somebody, or one this account has
                 // pre-registered already: either way no fee is escrowed for a
                 // registration that could not be minted.
