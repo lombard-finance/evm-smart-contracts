@@ -32,6 +32,7 @@ interface ISmartAccountRegistry {
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
     error TimeLimitNotExpired();
+    error IncorrectTimeLimit();
     error UnexpectedUtxoList();
     error UtxoNotStranded();
 
@@ -100,16 +101,8 @@ interface ISmartAccountRegistry {
         address defiAdapter
     );
 
-    /// @dev Emitted when the depositor discards their pre-registered UTXO lock
-    ///      data that was not completed within the registration time limit.
-    event LockDataDiscarded(
-        address indexed account,
-        bytes32 indexed txId,
-        uint32 indexed vout
-    );
-
-    /// @dev Emitted when an escrowed registration fee is returned to the
-    ///      depositor (discard or reject after the registration time limit).
+    /// @dev Emitted when an escrowed registration fee is settled, the depositor
+    ///      having rejected the registration after the registration time limit.
     ///      `retained` is the part of the escrow kept back and credited to the
     ///      Token Operator, non-zero only when the rejected pre-registration had
     ///      already been completed with the operator signatures.
@@ -178,12 +171,16 @@ interface ISmartAccountRegistry {
         bytes unlockAddressScript;
     }
 
-    /// @dev Registration fee escrowed for a depositor pre-registered UTXO,
-    /// packed into a single slot. `storedAtBlock != 0` marks the record as
-    /// existing (i.e. the fee has been neither claimed nor refunded yet).
+    /// @dev Registration fee escrowed for a depositor pre-registered UTXO, packed
+    /// into a single slot. Both fields are snapshots taken when the fee was paid, so
+    /// later changes to {getUtxoRegistrationFee} or {getUtxoRegistrationTimeLimit}
+    /// leave outstanding escrows alone: `canDiscardAfterBlock` is the block from
+    /// which the depositor may reject the registration and have this settled. It is
+    /// also what marks the record as existing — being a future block number it is
+    /// never zero — i.e. the fee has been neither claimed nor refunded yet.
     struct UtxoRegistrationFee {
         uint192 amount;
-        uint64 storedAtBlock;
+        uint64 canDiscardAfterBlock;
     }
 
     /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
@@ -325,21 +322,21 @@ interface ISmartAccountRegistry {
     /**
      * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
      * the BTC side before they reach the registry.
-     * @dev Also how a depositor takes back a pre-registration made via
-     *      `storeLockData`. One of two things happens per utxo, both only once the
-     *      registration time limit has passed, which is the Token Operator's window
-     *      to act first:
-     *      - the caller has a pre-registration the operator has not signed yet: it
-     *        is deleted and the escrowed fee refunded in full, freeing the utxo id
-     *        for the caller to register again. No rejection is recorded, precisely
-     *        so that a later registration can still be minted.
-     *      - anything else: the utxo is marked rejected for the caller, so a
-     *        LockConfirmed naming them refuses the mint and reports back to the
-     *        Ledger. A completed pre-registration refunds only
-     *        {getUtxoRegistrationRefund}, the rest covering what the operator spent
-     *        posting the signatures.
-     *      Reverts if the utxo has already become collateral for somebody, or if the
-     *      caller has already rejected it.
+     * @dev Refusing a deposit for good. The rejection is recorded per caller, so a
+     *      LockConfirmed naming them refuses the mint and reports the outcome back to
+     *      the Ledger. A pre-registration of the caller's that the Token Operator has
+     *      signed is kept, precisely so that such a LockConfirmed still has something
+     *      to bind and report on; an unsigned one is deleted, nothing being able to
+     *      bind it anyway. Its escrow is settled per {getUtxoRegistrationRefund} once
+     *      the registration time limit has passed, in full if it was never signed.
+     *      Reverts if the caller has already rejected the utxo, or if it has become
+     *      collateral for somebody — unless the caller holds an unsigned
+     *      pre-registration for it, whose escrow stays theirs either way.
+     *      Final: nothing clears the rejection, and `storeLockData` will not register
+     *      the utxo for this account again. From here the depositor reclaims the
+     *      deposit on the Bitcoin side. The Token Operator may still register it —
+     *      that is what lets a LockConfirmed bind and report the refusal to the
+     *      Ledger — but the mint is refused all the same.
      *
      * @param utxos_ the UTXOs to reject
      */
@@ -429,20 +426,17 @@ interface ISmartAccountRegistry {
     ) external view returns (UTXOExtended memory utxo);
 
     /**
-     * Tells whether it is worth `account` pre-registering this utxo via
-     * `storeLockData`, so a caller can check instead of simulating the call.
-     * @dev Covers the two per-utxo conditions `storeLockData` enforces. It is
+     * Tells whether `account` can pre-register this utxo via `storeLockData`, so a
+     * caller can check instead of simulating the call.
+     * @dev Covers the three per-utxo conditions `storeLockData` enforces. It is
      *      false once the utxo is bound to an account — because the Token Operator
      *      registered it in one step, or because the Ledger confirmed it and the
      *      tokens were minted — and false if `account` has pre-registered it
      *      already. It stays true when another account has pre-registered the same
      *      utxo: those records are independent, and the Ledger decides which one
      *      is real.
-     *      It is also false once `account` has rejected the utxo. That is stricter
-     *      than `storeLockData`, which does not consult the rejection: the call
-     *      would be accepted and the fee escrowed, but a LockConfirmed naming this
-     *      account would then take the rejected path, so the registration could
-     *      never be minted.
+     *      It is also false once `account` has rejected the utxo, `storeLockData`
+     *      refusing to register a deposit that account has already refused.
      *      The remaining reverts of `storeLockData` are not covered here, as they
      *      do not depend on (account, txId, vout): the caller must be the
      *      destination account, `msg.value` must equal
@@ -603,8 +597,9 @@ interface ISmartAccountRegistry {
     /**
      * UTXO registration time limit getter.
      * @dev Number of blocks after `storeLockData` during which a depositor
-     *      pre-registered UTXO can neither be discarded nor rejected by the
-     *      depositor. Once passed, both actions refund the escrowed fee.
+     *      pre-registered UTXO cannot be rejected by its depositor. Once passed,
+     *      rejecting it settles the escrowed fee. Each registration snapshots its
+     *      own deadline, so changing this leaves outstanding ones alone.
      */
     function getUtxoRegistrationTimeLimit() external view returns (uint256);
 
@@ -615,7 +610,7 @@ interface ISmartAccountRegistry {
      *      signatures, capped by what that UTXO escrowed. The remainder of the
      *      escrow is credited to the operator, who spent the gas that the fee
      *      exists to compensate. Pre-registrations still awaiting signatures are
-     *      refunded in full, whether rejected or discarded.
+     *      refunded in full.
      */
     function getUtxoRegistrationRefund() external view returns (uint256);
 
@@ -636,7 +631,7 @@ interface ISmartAccountRegistry {
      *        and confiscate a depositor's escrow.
      *      - `account` holds a *completed* pre-registration for it. One the operator
      *        never signed cost the operator nothing and stays the depositor's to
-     *        withdraw in full via {reject}.
+     *        reclaim in full via {reject}.
      *      Until the Ledger confirms, the depositor can still {reject} their own
      *      registration and recover {getUtxoRegistrationRefund} of the escrow.
      *

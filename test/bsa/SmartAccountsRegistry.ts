@@ -1421,8 +1421,9 @@ describe('SmartAccountsRegistry', function () {
 
       // a plain rejection, with nothing of the caller's own registered
       await sar.connect(signer1).reject([{ txId, vout }]);
+      expect(await sar.isUTXORejected(signer1.address, txId, vout)).to.be.true;
       expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
-      // the rejection is the caller's own, so it does not speak for anybody else
+      // one account's rejection never speaks for anybody else
       expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
     });
 
@@ -1816,38 +1817,40 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
     });
 
-    it('reject() of an unsigned pre-registration withdraws it and frees the utxo id', async function () {
+    it('reject() honours the time limit in force when the fee was escrowed', async function () {
       const vout = randomBigInt(6);
       await storeByDepositor([vout]);
+
+      // Raising the limit afterwards does not push this registration's deadline out:
+      // the escrow snapshotted the block it becomes settleable at.
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
       await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
 
-      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(sar, 'LockDataDiscarded')
-        .withArgs(dstAddress, txId, vout);
-      // the operator posted no signatures, so the whole escrow goes back
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
-        .withArgs(dstAddress, txId, vout, registrationFee, 0n);
-      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
-      await expect(tx).to.changeEtherBalance(sar, -registrationFee);
-      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
-
-      // withdrawing is not a rejection: the id is free, and a fresh registration
-      // for it can still be minted
-      await expect(tx).to.not.emit(sar, 'LockRejected');
-      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.false;
-      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
-      await storeByDepositor([vout]);
-      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
+      // and lowering it does not bring a fresh registration's deadline forward
+      const later = randomBigInt(6);
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
+      await storeByDepositor([later]);
+      await setRegistrationParams();
+      await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout: later }])).to.be.revertedWithCustomError(
+        sar,
+        'TimeLimitNotExpired'
+      );
+      await setRegistrationParams();
     });
 
-    it('reject() of an unsigned pre-registration waits for the time limit', async function () {
+    it('changeUtxoRegistrationParams() rejects a time limit that cannot be snapshotted', async function () {
+      await expect(setRegistrationParams(registrationFee, 2n ** 64n, registrationRefund)).to.be.revertedWithCustomError(
+        sar,
+        'IncorrectTimeLimit'
+      );
+    });
+
+    it('reject() waits for the time limit', async function () {
       const vout = randomBigInt(6);
       await storeByDepositor([vout]);
-      // the operator's window to complete it has not passed yet
+      // the operator's window to sign it has not passed yet
       await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
         sar,
         'TimeLimitNotExpired'
@@ -1855,22 +1858,136 @@ describe('SmartAccountsRegistry', function () {
       expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
     });
 
-    it('reject() withdraws only the caller own pre-registration', async function () {
+    it('reject() of an unsigned pre-registration refunds in full and drops the record', async function () {
       const vout = randomBigInt(6);
       await storeByDepositor([vout]);
       await mine(registrationTimeLimit);
 
-      // signer1 has nothing registered here, so there is nothing to withdraw: this
-      // is an ordinary rejection, and the depositor's record is untouched
-      const tx = await sar.connect(signer1).reject([{ txId, vout }]);
-      await expect(tx).to.emit(sar, 'LockRejected').withArgs(signer1.address, txId, vout);
-      await expect(tx).to.not.emit(sar, 'LockDataDiscarded');
-      await expect(tx).to.changeEtherBalance(signer1, 0n);
-      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
-      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(amount);
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockRejected')
+        .withArgs(dstAddress, txId, vout);
+      // nothing was spent on it, so the whole escrow goes back
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+        .withArgs(dstAddress, txId, vout, registrationFee, 0n);
+      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
+      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+
+      // nothing could ever bind an unsigned record, so it is not kept around
+      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(0);
     });
 
-    it('reject() reclaims the escrow even after the outpoint went to someone else', async function () {
+    it('reject() of an unsigned pre-registration still blocks an operator registration', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      // the record is gone, so the depositor's own route to a mint is closed...
+      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+
+      // ...and the flag closes the operator's: nothing stops them registering the
+      // outpoint for this account in one step
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          timestamp,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: tweakLocal,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      // but the confirmation refuses the mint and reports it back to the Ledger
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        timestamp,
+        amount,
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      // ...and the Ledger is told, which is the whole point of letting the operator
+      // register a rejected outpoint: the GMP message is how it learns the outcome.
+      const rejectedBody = getPayloadForAction(
+        [encode(['bytes32'], [txId]), vout, amount, LockDiscardedAction.Rejected],
+        BSA_LOCK_DISCARDED_MSG_SELECTOR
+      );
+      const rejectedPayload = getGMPPayload(
+        encode(['address'], [mailbox.address]),
+        CHAIN_ID,
+        LEDGER_CHAIN_ID,
+        1,
+        encode(['address'], [sar.address]),
+        ASSETS_MODULE_ADDRESS,
+        LEDGER_CALLER,
+        rejectedBody
+      );
+      const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+      await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+      // prettier-ignore
+      await expect(mintTx)
+        .to.emit(mailbox, 'MessageSent')
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rejectedPayload);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+    });
+
+    it('completeLockData() cannot sign a registration the depositor rejected', async function () {
+      // unsigned rejection: the record is gone, so there is nothing to sign
+      const unsigned = randomBigInt(6);
+      await storeByDepositor([unsigned]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: unsigned }]);
+      await expect(
+        sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(unsigned)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+      // signed rejection: the record is kept, but completing it twice was never
+      // allowed either
+      const signed = randomBigInt(6);
+      await storeByDepositor([signed]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] });
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: signed }]);
+      await expect(
+        sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+    });
+
+    it('storeLockData() refuses a utxo the caller has rejected', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+
+      // refusing a deposit is final: the depositor cannot register their way back
+      // in, and the helper says so before any fee is paid
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXORejected');
+
+      // the rejection is the caller's own, so it does not close the utxo to others
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
+    });
+
+    it('reject() settles the caller own registration even after the outpoint went to someone else', async function () {
       const vout = randomBigInt(6);
       const tweakLocal = randomHex(112);
       // the depositor pre-registers, but the Ledger confirms the same outpoint to
@@ -1905,41 +2022,12 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
       await mine(registrationTimeLimit);
 
-      // the stranded escrow is still the depositor's to reclaim: withdrawing looks
-      // only at their own record, never at the outpoint's status
+      // the stranded escrow is still the depositor's to reclaim: an unsigned record
+      // of their own lifts the "already collateral" guard, the operator having spent
+      // nothing on it
       await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
-      expect(await statusForAccount(vout, dstAddress)).to.be.equal(0); // Unknown
-    });
-
-    it('reject() can both withdraw and refuse when the utxo is listed twice', async function () {
-      const vout = randomBigInt(6);
-      await storeByDepositor([vout]);
-      await mine(registrationTimeLimit);
-
-      // First occurrence withdraws the unsigned pre-registration; the second finds
-      // nothing of the caller's own left and so takes the rejection path. This is
-      // how a depositor gets their escrow back *and* refuses the deposit for good.
-      const tx = await sar.connect(recipient).reject([
-        { txId, vout },
-        { txId, vout }
-      ]);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(sar, 'LockDataDiscarded')
-        .withArgs(dstAddress, txId, vout);
-      // prettier-ignore
-      await expect(tx)
-        .to.emit(sar, 'LockRejected')
-        .withArgs(dstAddress, txId, vout);
-      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
-      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
-      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
-      // The id is free of registrations, but pointless for this account to reuse: a
-      // mint would take the rejected path, and canStoreLockData says so even though
-      // `storeLockData` itself would accept the call.
-      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
-      // ...while it stays open to anybody who has not rejected it
-      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
+      // ...whereas somebody with nothing at stake here is refused
+      await expect(sar.connect(pauser).reject([{ txId, vout }])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
     it('reject() of a completed utxo refunds only the refundable part', async function () {

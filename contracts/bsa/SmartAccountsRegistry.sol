@@ -270,9 +270,10 @@ contract SmartAccountsRegistry is
      *   it is escrowed in the registry and compensates the future costs of
      *   the Token Operator completing the registration and executing the mint;
      * - the time limit (in blocks) after `storeLockData` during which a
-     *   pre-registered UTXO can neither be discarded nor rejected by the
-     *   depositor, giving the Token Operator time to complete the
-     *   registration before the depositor can pull the escrowed fee back.
+     *   pre-registered UTXO cannot be rejected by the depositor, giving the Token
+     *   Operator time to complete the registration before the depositor can pull
+     *   the escrowed fee back. Each registration records its own deadline, so
+     *   changing this leaves outstanding ones alone.
      * - the amount (in wei per UTXO) refunded when a depositor rejects a
      *   pre-registration the Token Operator has already completed: posting the
      *   signatures cost the operator gas, so the rest of the escrow is kept and
@@ -291,6 +292,11 @@ contract SmartAccountsRegistry is
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         // The per-UTXO escrow record holds the fee as uint192.
         if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
+        // ...and the `canDiscardAfterBlock` it snapshots as uint64, which the escrow
+        // computes as `block.number + timeLimit_`.
+        if (timeLimit_ > type(uint64).max - block.number) {
+            revert IncorrectTimeLimit();
+        }
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         emit UtxoRegistrationParamsChanged(
@@ -662,17 +668,16 @@ contract SmartAccountsRegistry is
     ) external view override returns (bool) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        // The two per-utxo guards in `storeLockData` — the utxo must not be bound
-        // to any account yet, and this account must not have pre-registered it
-        // already; another account holding a pre-registration is no obstacle —
-        // plus the caller's own rejection, which `storeLockData` does not look at
-        // but which would make the registration unmintable.
+        // Asks `storeLockData` itself, rather than restating its guards here, so the
+        // two cannot drift: the utxo must not be bound to any account yet, this
+        // account must not have pre-registered it already, and must not have rejected
+        // it. Another account holding a pre-registration is no obstacle.
         return
-            $.utxoRefs[utxoIndentifier].status == UTXOStatus.Unknown &&
-            $.pendingUtxoStatus[account_][utxoIndentifier] ==
-            UTXOStatus.Unknown &&
-            !$.rejectedUtxos[account_][utxoIndentifier];
+            BsaAssets.getStoreLockDataBlocker(
+                $,
+                account_,
+                _utxoIdentifier(txId_, vout_)
+            ) == BsaAssets.StoreLockDataBlocker.None;
     }
 
     /**
@@ -781,8 +786,12 @@ contract SmartAccountsRegistry is
      * `SignaturesPending` status and cannot be minted against.
      * The fee is escrowed in the registry: it becomes claimable by the
      * operator once the lock reaches `CollateralActive` with the mint, and is
-     * refunded to the depositor when the UTXO is discarded or rejected after
-     * the registration time limit.
+     * refunded to the depositor when they reject the UTXO after the registration
+     * time limit.
+     * Reverts if the caller has already rejected one of the UTXOs: refusing a
+     * deposit is final, and a mint for it could only ever take the rejected path, so
+     * escrowing another fee would be pointless. The remedy after rejecting is to
+     * reclaim the deposit on the Bitcoin side.
      * The caller must be the destination account (`defiAddress`) itself, and the
      * data is stored under that account rather than in the global list of
      * confirmed UTXOs. Registering an outpoint here therefore claims nothing:
