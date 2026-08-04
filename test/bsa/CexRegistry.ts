@@ -21,6 +21,7 @@ import {
   Signer,
   UNLIMITED_MINTER_CONFIG
 } from '../helpers';
+import { toLockPendingSet } from './helpers';
 import {
   BsaAssets,
   CexRegistry,
@@ -61,8 +62,16 @@ const signatures3: [string, string][] = [
 ];
 const unlockAddressScript = '0x0014dc8d2f99752a7fc3eb0d630afb3b44bf0f671ab3';
 
-function buildLockConfirmedPayload(txid: string, voutN: number | bigint, amount: number | bigint): string {
-  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(['bytes32', 'uint32', 'uint256'], [txid, voutN, amount]);
+function buildLockConfirmedPayload(
+  txid: string,
+  voutN: number | bigint,
+  amount: number | bigint,
+  recipient: string
+): string {
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
+    ['bytes32', 'uint32', 'uint256', 'bytes32'],
+    [txid, voutN, amount, ethers.zeroPadValue(recipient, 32)]
+  );
   return BSA_LOCK_CONFIRMED_SELECTOR + encoded.substring(2);
 }
 
@@ -229,9 +238,13 @@ describe('CexRegistry', () => {
   }
 
   // Builds and consortium-signs a LockConfirmed GMP message for a deposit.
-  async function prepareLockConfirmed(amount: bigint, vout: bigint): Promise<{ payloadDC: string; proofDC: string }> {
+  async function prepareLockConfirmed(
+    amount: bigint,
+    vout: bigint,
+    recipient: string
+  ): Promise<{ payloadDC: string; proofDC: string }> {
     const msgNonce = Number(randomBigInt(8));
-    const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
+    const bodyDC = buildLockConfirmedPayload(txId, vout, amount, recipient);
     const payloadDC = getGMPPayload(
       LEDGER_MAILBOX,
       LEDGER_CHAIN_ID,
@@ -248,20 +261,21 @@ describe('CexRegistry', () => {
 
   // Deposits `amount` of btcb to `defiAddr` via the SAR lock flow.
   async function depositToDefi(defiAddr: string, amount: bigint, vout: bigint) {
-    await sar.connect(owner).verifyAndStoreLockData({
-      txId,
-      vout,
-      timestamp: depositTimestamp,
-      value: amount,
-      defiAddress: defiAddr,
-      defiAdapterAddress: ethers.ZeroAddress,
-      tweak,
-      operatorUnlockSig: signatures3[0],
-      unlockingChallengeResolutionSig: signatures3[1],
-      rebalanceChallengeResolutionSig: signatures3[2],
-      unlockAddressScript
-    });
-    const { payloadDC, proofDC } = await prepareLockConfirmed(amount, vout);
+    await sar.connect(owner).verifyAndStoreLockData(
+      toLockPendingSet({
+        txId,
+        vout,
+        value: amount,
+        defiAddress: defiAddr,
+        defiAdapterAddress: ethers.ZeroAddress,
+        tweak,
+        operatorUnlockSig: signatures3[0],
+        unlockingChallengeResolutionSig: signatures3[1],
+        rebalanceChallengeResolutionSig: signatures3[2],
+        unlockAddressScript
+      })
+    );
+    const { payloadDC, proofDC } = await prepareLockConfirmed(amount, vout, defiAddr);
     await mailbox.connect(defiAccount).deliverAndHandle(payloadDC, proofDC);
     expect(await sar.getUTXOStatus(txId, vout)).to.equal(2);
   }

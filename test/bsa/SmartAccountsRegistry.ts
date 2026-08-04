@@ -1,6 +1,6 @@
 import { ethers, network } from 'hardhat';
 import { expect } from 'chai';
-import { takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
+import { mine, takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import { anyValue } from '@nomicfoundation/hardhat-chai-matchers/withArgs';
 import {
   Addressable,
@@ -57,7 +57,7 @@ import {
   signature2,
   signature3,
   signatures3,
-  timestamp,
+  toLockPendingSet,
   tweak,
   txId,
   txId2,
@@ -89,6 +89,8 @@ describe('SmartAccountsRegistry', function () {
   let mailbox: Mailbox & Addressable;
   let ratioFeed: RatioFeedMock & Addressable;
   let sar: SmartAccountsRegistry & Addressable;
+  // the linked library, needed to assert on errors it declares
+  let bsaAssets: BsaAssets;
   let sarConfig: SarConfig & Addressable;
   let sarBytes: string;
   let depositKit: BsaDepositKit;
@@ -152,8 +154,8 @@ describe('SmartAccountsRegistry', function () {
     ratioFeed.address = await ratioFeed.getAddress();
 
     // SmartAccountsRegistry
-    const bsaAssetsLib = await deployContract<BsaAssets>('BsaAssets', [], false);
-    const bsaAssetLibAddress = await bsaAssetsLib.getAddress();
+    bsaAssets = await deployContract<BsaAssets>('BsaAssets', [], false);
+    const bsaAssetLibAddress = await bsaAssets.getAddress();
     sarConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
       'SarConfig',
       [owner.address, 0n, operator.address],
@@ -178,6 +180,7 @@ describe('SmartAccountsRegistry', function () {
     await sar.connect(owner).grantRole(await sar.OPERATOR_ROLE(), operator.address);
     await sar.connect(owner).grantRole(await sar.DEFI_ADMIN_ROLE(), defiAdmin.address);
     await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), rebalancer.address);
+    await sar.connect(owner).grantRole(await sar.TREASURER_ROLE(), treasury.address);
 
     await sarConfig.connect(owner).setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, nonce);
 
@@ -592,7 +595,6 @@ describe('SmartAccountsRegistry', function () {
       ({ payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -604,12 +606,12 @@ describe('SmartAccountsRegistry', function () {
     it('getUTXOStatus before lock', async () => {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       expect(details.status).to.be.equal(0n); // Unknown
       expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
       expect(details.utxo.vout).to.be.equal(0n);
       expect(details.utxo.tweakKey).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
-      expect(details.utxo.dstAddress).to.be.equal('0x0000000000000000000000000000000000000000');
+      expect(details.account).to.be.equal('0x0000000000000000000000000000000000000000');
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal([
         '0x0000000000000000000000000000000000000000000000000000000000000000',
         '0x0000000000000000000000000000000000000000000000000000000000000000'
@@ -638,19 +640,20 @@ describe('SmartAccountsRegistry', function () {
     it('verifyAndStoreLockData() operator can store LockPending', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-      const txDP = await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: ethers.ZeroAddress,
-        tweak,
-        operatorUnlockSig: signature1,
-        unlockingChallengeResolutionSig: signature2,
-        rebalanceChallengeResolutionSig: signature3,
-        unlockAddressScript
-      });
+      const txDP = await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
       // prettier-ignore
       await expect(txDP)
         .to.emit(sar, 'LockPending')
@@ -659,13 +662,13 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
-      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.account).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
@@ -680,19 +683,20 @@ describe('SmartAccountsRegistry', function () {
 
     it('verifyAndStoreLockData() rejects repeated LockPending', async function () {
       await expect(
-        sar.connect(signer1).verifyAndStoreLockData({
-          txId,
-          vout: randomBigInt(6),
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signature1,
-          unlockingChallengeResolutionSig: signature2,
-          rebalanceChallengeResolutionSig: signature3,
-          unlockAddressScript
-        })
+        sar.connect(signer1).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout: randomBigInt(6),
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        )
       ).to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount');
     });
 
@@ -702,24 +706,24 @@ describe('SmartAccountsRegistry', function () {
       const wrongAmount = amount + 1;
       const newVout = randomBigInt(6);
 
-      await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout: newVout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: ethers.ZeroAddress,
-        tweak,
-        operatorUnlockSig: signature1,
-        unlockingChallengeResolutionSig: signature2,
-        rebalanceChallengeResolutionSig: signature3,
-        unlockAddressScript
-      });
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout: newVout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
 
       const { payloadDC: pDCwrong, proofDC: proofDCwong } = await depositKit.prepareDepositMsgs(
         txId,
         newVout,
-        timestamp,
         wrongAmount,
         dstAddress,
         tweak,
@@ -770,13 +774,13 @@ describe('SmartAccountsRegistry', function () {
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(2); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
       expect(details.utxo.vout).to.be.equal(vout);
       expect(details.utxo.tweakKey).to.be.equal(ethers.keccak256(tweakWithAddons));
-      expect(details.utxo.dstAddress).to.be.equal(dstAddress);
+      expect(details.account).to.be.equal(dstAddress);
       expect(details.utxo.operatorUnlockSig).to.be.deep.equal(signature1);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(signature2);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(signature3);
@@ -804,7 +808,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: pDC, proofDC: prDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -815,37 +818,39 @@ describe('SmartAccountsRegistry', function () {
       );
       await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
       await expect(
-        sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        })
+        sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        )
       ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
     it('verifyAndStoreLockData() when called by not an operator', async function () {
       await expect(
-        sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signature1,
-          unlockingChallengeResolutionSig: signature2,
-          rebalanceChallengeResolutionSig: signature3,
-          unlockAddressScript
-        })
+        sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        )
       ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
@@ -855,7 +860,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: pDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -907,7 +911,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -933,7 +936,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         randomBigInt(6),
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -971,14 +973,13 @@ describe('SmartAccountsRegistry', function () {
       await snapshot.restore();
     });
 
-    it('verifyAndStoreLockDataBatch() reports a single utxo', async function () {
+    it('verifyAndStoreLockData() reports a single utxo', async function () {
       const tweak = randomHex(112);
       const vout = randomBigInt(6);
       const lock = lockElement(vout);
 
-      const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
+      const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -991,13 +992,14 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
 
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
-      const details = await sar.getUTXODetails(txId, vout);
+      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
 
       expect(details.utxo.value).to.be.eq(lock.value);
       expect(details.utxo.txId).to.be.eq(txId);
       expect(details.utxo.vout).to.be.eq(lock.vout);
-      expect(details.utxo.timestamp).to.be.eq(timestamp);
-      expect(details.utxo.dstAddress).to.be.eq(dstAddress);
+      // stamped from the block, not from anything the caller supplied
+      expect(details.utxo.timestamp).to.be.eq(await time.latest());
+      expect(details.account).to.be.eq(dstAddress);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(lock.unlockingChallengeResolutionSig);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(lock.rebalanceChallengeResolutionSig);
       expect(details.utxo.operatorUnlockSig).to.be.deep.eq(lock.operatorUnlockSig);
@@ -1005,13 +1007,12 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
     });
 
-    it('verifyAndStoreLockDataBatch() reports several utxos under one tweak', async function () {
+    it('verifyAndStoreLockData() reports several utxos under one tweak', async function () {
       const tweak = randomHex(112);
       const vouts = [randomBigInt(6), randomBigInt(6)];
 
-      const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
+      const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1020,31 +1021,29 @@ describe('SmartAccountsRegistry', function () {
       });
       await expect(tx).to.emit(sar, 'LockPending');
 
-      const firstKey = (await sar.getUTXODetails(txId, vouts[0])).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(txId, vouts[1])).utxo.tweakKey;
+      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[0])).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[1])).utxo.tweakKey;
       expect(await sar.getUTXOStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
       expect(await sar.getUTXOStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
 
-    it('verifyAndStoreLockDataBatch() can report more utxos to existing tweak', async function () {
+    it('verifyAndStoreLockData() can report more utxos to existing tweak', async function () {
       const tweak = randomHex(112);
       const firstVout = randomBigInt(6);
       const secondVout = randomBigInt(6);
 
-      await sar.connect(operator).verifyAndStoreLockDataBatch({
+      await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
         unlockAddressScript,
         elements: [lockElement(firstVout)]
       });
-      await sar.connect(operator).verifyAndStoreLockDataBatch({
+      await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1052,8 +1051,8 @@ describe('SmartAccountsRegistry', function () {
         elements: [lockElement(secondVout)]
       });
 
-      const firstKey = (await sar.getUTXODetails(txId, firstVout)).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(txId, secondVout)).utxo.tweakKey;
+      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, firstVout)).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, secondVout)).utxo.tweakKey;
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
@@ -1062,9 +1061,8 @@ describe('SmartAccountsRegistry', function () {
       const tweak = randomHex(112);
       const vouts = [randomBigInt(6), randomBigInt(6)];
 
-      await sar.connect(operator).verifyAndStoreLockDataBatch({
+      await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1079,7 +1077,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vouts[i],
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1098,12 +1095,11 @@ describe('SmartAccountsRegistry', function () {
       expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount * vouts.length);
     });
 
-    it('verifyAndStoreLockDataBatch() rejects duplicate utxos in the set', async function () {
+    it('verifyAndStoreLockData() rejects duplicate utxos in the set', async function () {
       const vout = randomBigInt(6);
       await expect(
-        sar.connect(operator).verifyAndStoreLockDataBatch({
+        sar.connect(operator).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1113,11 +1109,10 @@ describe('SmartAccountsRegistry', function () {
       ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
-    it('verifyAndStoreLockDataBatch() no-ops on an empty locks list', async function () {
+    it('verifyAndStoreLockData() no-ops on an empty locks list', async function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
-      const tx = await sar.connect(operator).verifyAndStoreLockDataBatch({
+      const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak: randomHex(112),
@@ -1128,11 +1123,10 @@ describe('SmartAccountsRegistry', function () {
       expect(await nativeLbtc.totalSupply()).to.be.equal(totalSupplyBefore);
     });
 
-    it('verifyAndStoreLockDataBatch() rejects a mismatched unlock script in the set', async function () {
+    it('verifyAndStoreLockData() rejects a mismatched unlock script in the set', async function () {
       const tweakLocal = randomHex(112);
-      await sar.connect(operator).verifyAndStoreLockDataBatch({
+      await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak: tweakLocal,
@@ -1141,9 +1135,8 @@ describe('SmartAccountsRegistry', function () {
       });
       // Every element in a batch shares one tweak key, so their unlock scripts must match.
       await expect(
-        sar.connect(operator).verifyAndStoreLockDataBatch({
+        sar.connect(operator).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: tweakLocal,
@@ -1153,12 +1146,34 @@ describe('SmartAccountsRegistry', function () {
       ).to.be.revertedWithCustomError(sar, 'WrongUnlockScriptAddress');
     });
 
-    it('verifyAndStoreLockDataBatch() rejects when called by not an operator', async function () {
+    it('verifyAndStoreLockData() rejects the zero address destination', async function () {
+      // an unbound outpoint is marked by owner == address(0), so nothing may be
+      // registered under that address
+      await expect(
+        sar.connect(operator).verifyAndStoreLockData({
+          txId,
+          defiAddress: ethers.ZeroAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: randomHex(112),
+          unlockAddressScript,
+          elements: [
+            {
+              vout: randomBigInt(6),
+              value: amount,
+              operatorUnlockSig: signature1,
+              unlockingChallengeResolutionSig: signature2,
+              rebalanceChallengeResolutionSig: signature3
+            }
+          ]
+        })
+      ).to.be.revertedWithCustomError(bsaAssets, 'BsaAssets_ZeroAddress');
+    });
+
+    it('verifyAndStoreLockData() rejects when called by not an operator', async function () {
       // prettier-ignore
       await expect(
-        sar.connect(signer1).verifyAndStoreLockDataBatch({
+        sar.connect(signer1).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1171,6 +1186,1417 @@ describe('SmartAccountsRegistry', function () {
     });
   });
 
+  describe('Depositor UTXO registration', function () {
+    // 0.001 ETH per utxo, escrowed by the depositor on storeLockData
+    const registrationFee = 10n ** 15n;
+    // blocks the depositor must wait before rejecting settles the escrowed fee
+    const registrationTimeLimit = 10n;
+    // refunded per utxo when rejecting an already-completed pre-registration; the
+    // rest of the escrow is kept back for the operator's signature-posting gas
+    const registrationRefund = 10n ** 14n;
+    const SIGNATURES_PENDING = 6; // UTXOStatus.SignaturesPending
+    const zeroSig = [ethers.ZeroHash, ethers.ZeroHash];
+
+    const depositorElement = (vout: bigint) => ({ vout, value: amount });
+    const completionElement = (vout: bigint) => ({
+      vout,
+      operatorUnlockSig: [randomHex(32), randomHex(32)] as [string, string],
+      unlockingChallengeResolutionSig: [randomHex(32), randomHex(32)] as [string, string],
+      rebalanceChallengeResolutionSig: [randomHex(32), randomHex(32)] as [string, string]
+    });
+
+    // Pre-registered lock data lives under the destination account rather than in
+    // the global list, so lookups have to name the account. These report the
+    // confirmed record once there is one for that account, and the account's
+    // pre-registration otherwise — see getUTXODetails.
+    const detailsForAccount = async (vout: bigint, account: string = dstAddress) =>
+      sar.getUTXODetails(account, txId, vout);
+    const statusForAccount = async (vout: bigint, account: string = dstAddress) =>
+      Number((await detailsForAccount(vout, account)).status);
+    // the account an outpoint is bound to, resolved through the global getter
+    const ownerOf = async (vout: bigint) => (await sar.getUTXODetails(ethers.ZeroAddress, txId, vout)).account;
+
+    // Depositor-side half of the flow with the shared fixture values; tests vary the vouts.
+    const storeByDepositor = (vouts: bigint[], overrides: { tweak?: string; value?: bigint } = {}) =>
+      sar.connect(recipient).storeLockData(
+        {
+          txId,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: overrides.tweak ?? randomHex(112),
+          unlockAddressScript,
+          elements: vouts.map(vout => depositorElement(vout))
+        },
+        { value: overrides.value ?? registrationFee * BigInt(vouts.length) }
+      );
+
+    const setRegistrationParams = (
+      fee = registrationFee,
+      timeLimit = registrationTimeLimit,
+      refund = registrationRefund
+    ) => sar.connect(owner).changeUtxoRegistrationParams(fee, timeLimit, refund);
+
+    before(async () => {
+      await snapshot.restore();
+      await setRegistrationParams();
+    });
+
+    it('changeUtxoRegistrationParams() admin sets fee, time limit and refund', async function () {
+      const newFee = registrationFee * 2n;
+      const newTimeLimit = registrationTimeLimit * 2n;
+      const newRefund = registrationRefund * 2n;
+      await expect(setRegistrationParams(newFee, newTimeLimit, newRefund))
+        .to.emit(sar, 'UtxoRegistrationParamsChanged')
+        .withArgs(registrationFee, newFee, registrationTimeLimit, newTimeLimit, registrationRefund, newRefund);
+      expect(await sar.getUtxoRegistrationFee()).to.be.equal(newFee);
+      expect(await sar.getUtxoRegistrationTimeLimit()).to.be.equal(newTimeLimit);
+      expect(await sar.getUtxoRegistrationRefund()).to.be.equal(newRefund);
+      await setRegistrationParams();
+    });
+
+    it('changeUtxoRegistrationParams() rejects a refund above the fee', async function () {
+      await expect(
+        setRegistrationParams(registrationFee, registrationTimeLimit, registrationFee + 1n)
+      ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+    });
+
+    it('changeUtxoRegistrationParams() rejects when called by not the admin', async function () {
+      // holding OPERATOR_ROLE is not enough: these are admin parameters
+      for (const caller of [signer1, operator]) {
+        await expect(sar.connect(caller).changeUtxoRegistrationParams(1n, 1n, 0n))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(caller.address, await sar.DEFAULT_ADMIN_ROLE());
+      }
+    });
+
+    it('storeLockData() stores utxos awaiting signatures and escrows the fee', async function () {
+      const tweak = randomHex(112);
+      const vouts = [randomBigInt(6), randomBigInt(6)];
+
+      const tx = await storeByDepositor(vouts, { tweak });
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockDataStored')
+        .withArgs(dstAddress, txId, vouts[0], amount, ethers.ZeroAddress);
+      // the fee is escrowed in the registry, not forwarded anywhere
+      await expect(tx).to.changeEtherBalance(sar, registrationFee * 2n);
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
+      await expect(tx).to.not.emit(sar, 'LockPending');
+      // nothing is claimable by the operator until the mint
+      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(0n);
+
+      for (const vout of vouts) {
+        // the outpoint is not in the global list at all: it is bound to an
+        // account only once the Ledger confirms it
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+        const details = await sar.getUTXODetails(dstAddress, txId, vout);
+        expect(details.status).to.be.equal(SIGNATURES_PENDING);
+        // not bound to anybody yet
+        expect(await ownerOf(vout)).to.be.equal(ethers.ZeroAddress);
+        expect(details.utxo.value).to.be.eq(amount);
+        expect(details.utxo.txId).to.be.eq(txId);
+        // stamped from the block, not from anything the depositor supplied
+        expect(details.utxo.timestamp).to.be.eq(await time.latest());
+        expect(details.account).to.be.eq(dstAddress);
+        // the three operator signatures are not set yet
+        expect(details.utxo.operatorUnlockSig).to.be.deep.eq(zeroSig);
+        expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(zeroSig);
+        expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(zeroSig);
+        expect(await sar.getTweakByKey(details.utxo.tweakKey)).to.be.equal(tweak);
+      }
+    });
+
+    it('getUTXODetailsWithTweak() serves the depositor before the BTC deposit', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout], { tweak: tweakLocal });
+      const completion = completionElement(vout);
+      await sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [completion] });
+
+      // The outpoint is not bound to anybody yet — this is exactly the moment the
+      // depositor checks the signatures and the unlock script against the tweak
+      // they are about to pay to.
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+      const [details, tweakOut, unlockScriptOut] = await sar.getUTXODetailsWithTweak(dstAddress, txId, vout);
+      expect(details.status).to.be.equal(1); // CollateralPending
+      expect(details.utxo.value).to.be.equal(amount);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.equal(completion.operatorUnlockSig);
+      expect(tweakOut).to.be.equal(tweakLocal);
+      expect(unlockScriptOut).to.be.equal(unlockAddressScript);
+
+      // another account has nothing registered for the same outpoint, and the utxo
+      // is bound to nobody, so there is nothing to fall back to either
+      const [otherDetails, otherTweak] = await sar.getUTXODetailsWithTweak(signer1.address, txId, vout);
+      expect(otherDetails.status).to.be.equal(0); // Unknown
+      expect(otherTweak).to.be.equal('0x');
+    });
+
+    it('getUTXODetailsWithTweak() resolves the bound account for the zero address', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout], { tweak: tweakLocal });
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+
+      // "whose is this outpoint?" — asked without knowing the account
+      const [details, tweakOut] = await sar.getUTXODetailsWithTweak(ethers.ZeroAddress, txId, vout);
+      expect(details.status).to.be.equal(2); // CollateralActive
+      expect(details.account).to.be.equal(dstAddress);
+      expect(tweakOut).to.be.equal(tweakLocal);
+
+      // naming an account that holds nothing answers nothing, rather than
+      // handing back somebody else's record
+      const [viaOther, viaOtherTweak] = await sar.getUTXODetailsWithTweak(signer1.address, txId, vout);
+      expect(viaOther.status).to.be.equal(0); // Unknown
+      expect(viaOther.account).to.be.equal(ethers.ZeroAddress);
+      expect(viaOtherTweak).to.be.equal('0x');
+    });
+
+    it('canStoreLockData() tracks exactly what storeLockData() accepts', async function () {
+      const vout = randomBigInt(6);
+      // nobody has touched this outpoint
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
+
+      // another account pre-registering it is no obstacle: the records are
+      // independent and the Ledger decides which one is real
+      await sar.connect(signer1).storeLockData(
+        {
+          txId,
+          defiAddress: signer1.address,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: randomHex(112),
+          unlockAddressScript,
+          elements: [depositorElement(vout)]
+        },
+        { value: registrationFee }
+      );
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
+      // ...but the account that stored it cannot store it twice
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+
+      await storeByDepositor([vout]);
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+    });
+
+    it('canStoreLockData() is false once the caller has rejected the utxo', async function () {
+      const vout = randomBigInt(6);
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
+
+      // a plain rejection, with nothing of the caller's own registered
+      await sar.connect(signer1).reject([{ txId, vout }]);
+      expect(await sar.isUTXORejected(signer1.address, txId, vout)).to.be.true;
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+      // one account's rejection never speaks for anybody else
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
+    });
+
+    it('canStoreLockData() is false once the utxo is bound to an account', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      // the operator registering it in one step binds it immediately
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: signer1.address,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: tweakLocal,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      // false for everyone, not just the account it is bound to
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+
+      // and still false after the tokens have been minted
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        signer1.address,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+    });
+
+    it('storeLockData() rejects a wrong fee', async function () {
+      await expect(storeByDepositor([randomBigInt(6)], { value: registrationFee - 1n })).to.be.revertedWithCustomError(
+        sar,
+        'IncorrectFee'
+      );
+    });
+
+    it('storeLockData() rejects a caller other than the destination account', async function () {
+      await expect(
+        sar.connect(signer1).storeLockData(
+          {
+            txId,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: randomHex(112),
+            unlockAddressScript,
+            elements: [depositorElement(randomBigInt(6))]
+          },
+          { value: registrationFee }
+        )
+      ).to.be.revertedWithCustomError(sar, 'Unauthorized');
+    });
+
+    it('storeLockData() rejects an empty locks list', async function () {
+      await expect(storeByDepositor([], { value: 0n })).to.be.revertedWithCustomError(sar, 'EmptyArray');
+    });
+
+    it('storeLockData() rejects an already registered utxo', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+    });
+
+    it('completeLockData() attaches signatures, then LockConfirmed mints', async function () {
+      const tweak = randomHex(112);
+      const vouts = [randomBigInt(6), randomBigInt(6)];
+      await storeByDepositor(vouts, { tweak });
+
+      const completions = vouts.map(vout => completionElement(vout));
+      const tx = await sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: completions });
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockPending')
+        .withArgs(dstAddress, txId, vouts[0], amount, ethers.ZeroAddress);
+
+      for (let i = 0; i < vouts.length; i++) {
+        // completed, but still the depositor's own record awaiting the Ledger
+        expect(await statusForAccount(vouts[i])).to.be.equal(1); // CollateralPending
+        expect(await sar.getUTXOStatus(txId, vouts[i])).to.be.equal(0); // Unknown
+        const details = await detailsForAccount(vouts[i]);
+        expect(details.utxo.operatorUnlockSig).to.be.deep.eq(completions[i].operatorUnlockSig);
+        expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(
+          completions[i].unlockingChallengeResolutionSig
+        );
+        expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(
+          completions[i].rebalanceChallengeResolutionSig
+        );
+      }
+
+      const totalSupplyBefore = await nativeLbtc.totalSupply();
+      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      for (const vout of vouts) {
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          tweak,
+          signatures3,
+          unlockAddressScript
+        );
+        const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        // prettier-ignore
+        await expect(mintTx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, recipient, amount);
+        // the record has moved from the depositor's namespace into the global list
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await ownerOf(vout)).to.be.equal(dstAddress);
+        expect(await statusForAccount(vout)).to.be.equal(2); // CollateralActive
+      }
+      expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount * vouts.length);
+      // the escrowed fees became claimable by the operator
+      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(
+        registrationFee * BigInt(vouts.length)
+      );
+    });
+
+    // A and B both pre-register the same outpoint; the Ledger binds it to B. A's
+    // registration is dead — `utxoRefs` never unbinds — so its escrow would sit
+    // there forever, since `reject` refuses to touch a bound outpoint.
+    describe('stranded registration fees', function () {
+      // Mocha runs the parent suite's own tests first, so the gas reports have
+      // already rotated the validator set by now: restore the snapshot to get
+      // `depositKit`'s 2-notary proofs verifying again.
+      before(async () => {
+        await snapshot.restore();
+        await setRegistrationParams();
+      });
+
+      // A is the shared depositor, B is signer1.
+      const strand = async (vout: bigint, completeForA = true) => {
+        const tweakLocal = randomHex(112);
+        await storeByDepositor([vout]);
+        if (completeForA) {
+          await sar
+            .connect(operator)
+            .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+        }
+        // B gets the outpoint: registered in one step and confirmed by the Ledger
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          signer1.address,
+          tweakLocal,
+          signatures3,
+          unlockAddressScript
+        );
+        await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      };
+
+      it('releases the escrow of a completed registration to the treasurer', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout);
+        await mine(registrationTimeLimit);
+
+        // the depositor cannot reclaim it: the outpoint is collateral for somebody
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
+          sar,
+          'UTXOAlreadyUsed'
+        );
+
+        const claimableBefore = await sar.claimableUtxoRegistrationFees();
+        const tx = await sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }]);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(sar, 'StrandedRegistrationFeeReleased')
+          .withArgs(dstAddress, txId, vout, registrationFee);
+        // the escrow stays in the contract, it only becomes claimable
+        await expect(tx).to.changeEtherBalance(sar, 0n);
+        await expect(tx).to.changeEtherBalance(recipient, 0n);
+        expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
+
+        // the dead lock data is gone, so it cannot be released twice
+        expect(await statusForAccount(vout, dstAddress)).to.be.equal(0); // Unknown
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+      });
+
+      it('leaves an unsigned registration for the depositor to withdraw', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout, false); // the operator never signed A's registration
+        await mine(registrationTimeLimit);
+
+        // nothing was spent on it, so it is not the operator's to take
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+        // and the depositor can still get it back in full
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
+      });
+
+      it('refuses a utxo that is unbound or bound to that same account', async function () {
+        // unbound: the registration may still be confirmed to this account
+        const pending = randomBigInt(6);
+        await storeByDepositor([pending]);
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(pending)] });
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout: pending }])
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
+
+        // bound to the account itself: that is an ordinary, live lock
+        const mine_ = randomBigInt(6);
+        await strand(mine_);
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(signer1.address, [{ txId, vout: mine_ }])
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
+      });
+
+      it('refuses a utxo the operator has only registered, not had confirmed', async function () {
+        const vout = randomBigInt(6);
+        const tweakLocal = randomHex(112);
+        await storeByDepositor([vout]);
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+
+        // The operator binds the outpoint to an address of their own choosing. Were
+        // that enough, operator and treasurer together could confiscate the escrow
+        // of a depositor whose deposit is still perfectly valid.
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
+        ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
+
+        // meanwhile the depositor can still recover the refundable part themselves
+        await mine(registrationTimeLimit);
+        await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(
+          recipient,
+          registrationRefund
+        );
+
+        // only once the Ledger has confirmed it does the rest become releasable —
+        // shown here on a second utxo, this one not rejected by the depositor
+        const confirmed = randomBigInt(6);
+        await strand(confirmed);
+        await expect(
+          sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout: confirmed }])
+        ).to.emit(sar, 'StrandedRegistrationFeeReleased');
+      });
+
+      it('rejects when called by not the treasurer', async function () {
+        const vout = randomBigInt(6);
+        await strand(vout);
+        for (const caller of [signer1, operator, recipient]) {
+          await expect(sar.connect(caller).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }]))
+            .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+            .withArgs(caller.address, await sar.TREASURER_ROLE());
+        }
+      });
+    });
+
+    it('claimUtxoRegistrationFees() treasurer withdraws fees of minted locks', async function () {
+      const claimable = await sar.claimableUtxoRegistrationFees();
+      expect(claimable).to.be.greaterThan(0n); // accrued by the previous test
+
+      const tx = await sar.connect(treasury).claimUtxoRegistrationFees(signer1.address);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeesClaimed')
+        .withArgs(signer1.address, claimable);
+      await expect(tx).to.changeEtherBalance(signer1, claimable);
+      await expect(tx).to.changeEtherBalance(sar, -claimable);
+      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(0n);
+
+      // nothing left to claim
+      await expect(sar.connect(treasury).claimUtxoRegistrationFees(signer1.address)).to.be.revertedWithCustomError(
+        sar,
+        'ZeroValue'
+      );
+    });
+
+    it('claimUtxoRegistrationFees() rejects when called by not the treasurer', async function () {
+      // holding OPERATOR_ROLE is not enough: claiming has its own role
+      for (const caller of [signer1, operator]) {
+        await expect(sar.connect(caller).claimUtxoRegistrationFees(caller.address))
+          .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+          .withArgs(caller.address, await sar.TREASURER_ROLE());
+      }
+    });
+
+    it('claimUtxoRegistrationFees() rejects the zero address recipient', async function () {
+      await expect(sar.connect(treasury).claimUtxoRegistrationFees(ethers.ZeroAddress)).to.be.revertedWithCustomError(
+        sar,
+        'ZeroAddress'
+      );
+    });
+
+    it('completeLockData() rejects when called by not an operator', async function () {
+      await expect(
+        sar
+          .connect(signer1)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(randomBigInt(6))] })
+      )
+        .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
+        .withArgs(signer1.address, await sar.OPERATOR_ROLE());
+    });
+
+    it('completeLockData() rejects a utxo not awaiting signatures', async function () {
+      // unknown utxo
+      await expect(
+        sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(randomBigInt(6))] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+      // already completed utxo
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      await expect(
+        sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+    });
+
+    it('LockConfirmed does not mint before the signatures are provided', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+
+      const { payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        dstAddress,
+        tweak,
+        signatures3,
+        unlockAddressScript
+      );
+      await expect(mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC))
+        .to.emit(mailbox, 'MessageHandleError')
+        .withArgs(payloadDChash, signer1.address, '', WRONG_UTXO_STATUS_ERROR);
+      // the pre-registration is untouched and can still be completed, so the
+      // message is simply redeliverable once the operator has signed
+      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+    });
+
+    it('reject() honours the time limit in force when the fee was escrowed', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+
+      // Raising the limit afterwards does not push this registration's deadline out:
+      // the escrow snapshotted the block it becomes settleable at.
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
+      await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
+
+      // and lowering it does not bring a fresh registration's deadline forward
+      const later = randomBigInt(6);
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
+      await storeByDepositor([later]);
+      await setRegistrationParams();
+      await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout: later }])).to.be.revertedWithCustomError(
+        sar,
+        'TimeLimitNotExpired'
+      );
+      await setRegistrationParams();
+    });
+
+    it('changeUtxoRegistrationParams() rejects a time limit that cannot be snapshotted', async function () {
+      await expect(setRegistrationParams(registrationFee, 2n ** 64n, registrationRefund)).to.be.revertedWithCustomError(
+        sar,
+        'IncorrectTimeLimit'
+      );
+    });
+
+    it('reject() waits for the time limit', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      // the operator's window to sign it has not passed yet
+      await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
+        sar,
+        'TimeLimitNotExpired'
+      );
+      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
+    });
+
+    it('reject() of an unsigned pre-registration refunds in full and drops the record', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockRejected')
+        .withArgs(dstAddress, txId, vout);
+      // nothing was spent on it, so the whole escrow goes back
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+        .withArgs(dstAddress, txId, vout, registrationFee, 0n);
+      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
+      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+
+      // nothing could ever bind an unsigned record, so it is not kept around
+      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(0);
+    });
+
+    it('reject() of an unsigned pre-registration still blocks an operator registration', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      // the record is gone, so the depositor's own route to a mint is closed...
+      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+
+      // ...and the flag closes the operator's: nothing stops them registering the
+      // outpoint for this account in one step
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: tweakLocal,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+
+      // but the confirmation refuses the mint and reports it back to the Ledger
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      // ...and the Ledger is told, which is the whole point of letting the operator
+      // register a rejected outpoint: the GMP message is how it learns the outcome.
+      const rejectedBody = getPayloadForAction(
+        [encode(['bytes32'], [txId]), vout, amount, LockDiscardedAction.Rejected],
+        BSA_LOCK_DISCARDED_MSG_SELECTOR
+      );
+      const rejectedPayload = getGMPPayload(
+        encode(['address'], [mailbox.address]),
+        CHAIN_ID,
+        LEDGER_CHAIN_ID,
+        1,
+        encode(['address'], [sar.address]),
+        ASSETS_MODULE_ADDRESS,
+        LEDGER_CALLER,
+        rejectedBody
+      );
+      const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+      await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+      // prettier-ignore
+      await expect(mintTx)
+        .to.emit(mailbox, 'MessageSent')
+        .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rejectedPayload);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+    });
+
+    it('completeLockData() cannot sign a registration the depositor rejected', async function () {
+      // unsigned rejection: the record is gone, so there is nothing to sign
+      const unsigned = randomBigInt(6);
+      await storeByDepositor([unsigned]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: unsigned }]);
+      await expect(
+        sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(unsigned)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+
+      // signed rejection: the record is kept, but completing it twice was never
+      // allowed either
+      const signed = randomBigInt(6);
+      await storeByDepositor([signed]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] });
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout: signed }]);
+      await expect(
+        sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(signed)] })
+      ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
+    });
+
+    it('storeLockData() refuses a utxo the caller has rejected', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+
+      // refusing a deposit is final: the depositor cannot register their way back
+      // in, and the helper says so before any fee is paid
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXORejected');
+
+      // the rejection is the caller's own, so it does not close the utxo to others
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
+    });
+
+    it('reject() settles the caller own registration even after the outpoint went to someone else', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      // the depositor pre-registers, but the Ledger confirms the same outpoint to
+      // another account entirely
+      await storeByDepositor([vout]);
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: signer1.address,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: tweakLocal,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        signer1.address,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      await mine(registrationTimeLimit);
+
+      // the stranded escrow is still the depositor's to reclaim: an unsigned record
+      // of their own lifts the "already collateral" guard, the operator having spent
+      // nothing on it
+      await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
+      // ...whereas somebody with nothing at stake here is refused
+      await expect(sar.connect(pauser).reject([{ txId, vout }])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+    });
+
+    it('reject() of a completed utxo refunds only the refundable part', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      await mine(registrationTimeLimit);
+
+      const retained = registrationFee - registrationRefund;
+      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+        .withArgs(dstAddress, txId, vout, registrationRefund, retained);
+      await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
+      // what the operator spent posting the signatures stays behind for them
+      await expect(tx).to.changeEtherBalance(sar, -registrationRefund);
+      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(retained);
+    });
+
+    it('reject() of a completed utxo caps the refund at what was escrowed', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      // the refund is raised above what this utxo escrowed, e.g. after a fee rise
+      await setRegistrationParams(registrationFee * 3n, registrationTimeLimit, registrationFee * 2n);
+      await mine(registrationTimeLimit);
+
+      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      // capped: the depositor gets back the escrow, never more, and nothing is
+      // retained because there is nothing left over
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+        .withArgs(dstAddress, txId, vout, registrationFee, 0n);
+      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
+      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(claimableBefore);
+      await setRegistrationParams();
+    });
+
+    it('reject() works for a completed utxo after the time limit and blocks the mint', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout], { tweak: tweakLocal });
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      await mine(registrationTimeLimit);
+
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
+
+      // an incoming LockConfirmed now takes the rejected path and does not
+      // credit the operator any further (the escrow was already settled)
+      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount,
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+      await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(claimableBefore);
+    });
+
+    it('reject() by a third party does not touch the escrowed fee', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      // no time limit applies and no refund is paid: signer1 is not the depositor
+      const tx = await sar.connect(signer1).reject([{ txId, vout }]);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(sar, 'LockRejected')
+        .withArgs(signer1.address, txId, vout);
+      await expect(tx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+      // the fee stays escrowed in the registry
+      await expect(tx).to.changeEtherBalance(sar, 0n);
+    });
+
+    it('LockConfirmed with a mismatched value forfeits the fee to the operator', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout], { tweak: tweakLocal });
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+
+      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+        txId,
+        vout,
+        amount + 1, // consortium reports a different value: the depositor stored a wrong amount
+        dstAddress,
+        tweakLocal,
+        signatures3,
+        unlockAddressScript
+      );
+      const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+      // the depositor is at fault, so no refund is paid...
+      await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+      await expect(mintTx).to.changeEtherBalance(recipient, 0n);
+      await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      // ...and the fee still compensates the operator's processing costs
+      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
+    });
+
+    // The depositor half of the two-step flow is open to anyone, so an attacker
+    // can always pre-register somebody else's outpoint — after seeing it in the
+    // mempool, or (in the CEX flow, where the depositor does not build the BTC
+    // tx) just from watching the Bitcoin network. These tests pin down that
+    // doing so gains them nothing: pre-registrations are namespaced per
+    // destination account, and the recipient the Ledger reports in LockConfirmed
+    // is what binds an outpoint to an account.
+    describe('front-running of storeLockData()', function () {
+      // The attacker copies the victim's set verbatim except `defiAddress`,
+      // which points at themselves.
+      const storeByAttacker = (vouts: bigint[], tweak: string) =>
+        sar.connect(signer1).storeLockData(
+          {
+            txId,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            unlockAddressScript,
+            elements: vouts.map(vout => depositorElement(vout))
+          },
+          { value: registrationFee * BigInt(vouts.length) }
+        );
+
+      const completeFor = (account: string, vout: bigint) =>
+        sar.connect(operator).completeLockData({ txId, defiAddress: account, elements: [completionElement(vout)] });
+
+      // Mocha runs the parent suite's own tests before this nested one, so the
+      // gas-report test has already rotated the validator set by now: restore
+      // the snapshot to get `depositKit`'s 2-notary proofs verifying again.
+      before(async () => {
+        await snapshot.restore();
+        await setRegistrationParams();
+      });
+
+      it('does not block the victim from registering the same outpoint', async function () {
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+
+        // The attacker registers first...
+        await storeByAttacker([vout], victimTweak);
+        // ...and the victim's own registration still goes through: the two
+        // records coexist under their respective accounts.
+        await storeByDepositor([vout], { tweak: victimTweak });
+
+        expect(await statusForAccount(vout, signer1.address)).to.be.equal(SIGNATURES_PENDING);
+        expect(await statusForAccount(vout, dstAddress)).to.be.equal(SIGNATURES_PENDING);
+        expect((await detailsForAccount(vout, signer1.address)).account).to.be.equal(signer1.address);
+        expect((await detailsForAccount(vout, dstAddress)).account).to.be.equal(dstAddress);
+        // and nothing is claimed in the global list yet
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+      });
+
+      it('mints to the recipient the Ledger names, not to the front-runner', async function () {
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+        await storeByAttacker([vout], victimTweak);
+        await storeByDepositor([vout], { tweak: victimTweak });
+
+        // Both registrations get completed — the operator cannot be relied on to
+        // tell them apart, and it does not have to.
+        await completeFor(signer1.address, vout);
+        await completeFor(dstAddress, vout);
+
+        const attackerBalanceBefore = await nativeLbtc.balanceOf(signer1.address);
+        const victimBalanceBefore = await nativeLbtc.balanceOf(dstAddress);
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript
+        );
+        const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+
+        // prettier-ignore
+        await expect(mintTx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, dstAddress, amount);
+        expect((await nativeLbtc.balanceOf(dstAddress)) - victimBalanceBefore).to.be.equal(amount);
+        expect((await nativeLbtc.balanceOf(signer1.address)) - attackerBalanceBefore).to.be.equal(0n);
+
+        // the victim's record moved into the global list...
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await ownerOf(vout)).to.be.equal(dstAddress);
+        // ...while the attacker's is left where it was, unreachable
+        expect(await statusForAccount(vout, signer1.address)).to.be.equal(1); // CollateralPending
+        expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+      });
+
+      it('cannot be minted a second time by a LockConfirmed naming the front-runner', async function () {
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+        await storeByAttacker([vout], victimTweak);
+        await storeByDepositor([vout], { tweak: victimTweak });
+        await completeFor(signer1.address, vout);
+        await completeFor(dstAddress, vout);
+
+        const victimMsgs = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript
+        );
+        await mailbox.connect(operator).deliverAndHandle(victimMsgs.payloadDC, victimMsgs.proofDC);
+
+        // A forged-looking second confirmation for the same outpoint, this time
+        // naming the attacker, cannot promote their leftover record: the outpoint
+        // is already spoken for in the global list.
+        const attackerMsgs = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript,
+          undefined,
+          undefined,
+          signer1.address
+        );
+        const balanceBefore = await nativeLbtc.balanceOf(signer1.address);
+        await expect(mailbox.connect(operator).deliverAndHandle(attackerMsgs.payloadDC, attackerMsgs.proofDC))
+          .to.emit(mailbox, 'MessageHandleError')
+          .withArgs(attackerMsgs.payloadDChash, operator.address, '', WRONG_UTXO_STATUS_ERROR);
+        expect((await nativeLbtc.balanceOf(signer1.address)) - balanceBefore).to.be.equal(0n);
+      });
+
+      it('reject() by the victim blocks the mint of their own registration', async function () {
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+        await storeByDepositor([vout], { tweak: victimTweak });
+        await completeFor(dstAddress, vout);
+        await mine(registrationTimeLimit);
+
+        // The rejection is recorded for the victim, and the promotion reads the
+        // flag of the very account the Ledger named — so it now takes effect
+        // (before, the mint followed a stored dstAddress the victim could not
+        // influence, and the flag was checked against that instead).
+        await sar.connect(recipient).reject([{ txId, vout }]);
+        expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript
+        );
+        const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      });
+
+      it('a LockConfirmed disagreeing with operator-stored lock data is refused', async function () {
+        // Same guard on the single-step flow: the Ledger's recipient is checked
+        // against the record the operator stored, so a wrong destination is
+        // rejected rather than minted to.
+        const vout = randomBigInt(6);
+        const tweakLocal = randomHex(112);
+        const msgs = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          tweakLocal,
+          signatures3,
+          unlockAddressScript,
+          undefined,
+          undefined,
+          signer1.address // the Ledger says the deposit belongs to somebody else
+        );
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+
+        const mintTx = await mailbox.connect(operator).deliverAndHandle(msgs.payloadDC, msgs.proofDC);
+        await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      });
+
+      it("reusing the victim's tweak gains the attacker nothing", async function () {
+        const victimTweak = randomHex(112);
+        const victimVout = randomBigInt(6);
+        const attackerVout = randomBigInt(6);
+
+        await storeByDepositor([victimVout], { tweak: victimTweak });
+        // Re-registering the same tweak from another account is still allowed —
+        // the tweak key mixes in defiAddress — but it no longer matters: the
+        // tweak the deposit actually paid to is resolved by the Ledger.
+        await storeByAttacker([attackerVout], victimTweak);
+
+        const victimKey = (await detailsForAccount(victimVout, dstAddress)).utxo.tweakKey;
+        const attackerKey = (await detailsForAccount(attackerVout, signer1.address)).utxo.tweakKey;
+        expect(attackerKey).to.not.be.equal(victimKey);
+        expect(await sar.getTweakByKey(victimKey)).to.be.equal(victimTweak);
+        expect(await sar.getTweakByKey(attackerKey)).to.be.equal(victimTweak);
+      });
+    });
+
+    it('gas report: store + complete + mint (15 notaries) for 1, 2, 3, 7 and 10 utxos', async function () {
+      // Rotate the snapshot's 2-notary set (epoch 1) to a 15-validator set so the
+      // mint step pays a realistic proof-verification cost: 11-of-15 signatures.
+      const notaryCount = 15;
+      const threshold = Math.ceil(notaryCount * 0.7); // 11
+      const notaries = (await getSignersWithPrivateKeys()).slice(0, notaryCount);
+      const valsetPayload = getPayloadForAction(
+        [2, notaries.map(s => s.publicKey), new Array<number>(notaryCount).fill(1), threshold, 100],
+        NEW_VALSET
+      );
+      const { proof: valsetProof } = await signPayload([notary1, notary2], [true, true], valsetPayload);
+      await consortium.setNextValidatorSet(valsetPayload, valsetProof);
+      const sigFlags = new Array<boolean>(notaryCount).fill(true, 0, threshold).fill(false, threshold, notaryCount);
+
+      console.log(`mint proofs signed by ${threshold} of ${notaryCount} notaries`);
+      console.log('utxos\tstore\t\tcomplete\tmint\t\ttotal\t\ttotal/utxo');
+      for (const batchSize of [1, 2, 3, 7, 10]) {
+        const vouts = Array.from({ length: batchSize }, () => randomBigInt(6));
+
+        const storeTx = await storeByDepositor(vouts);
+        const storeGas = (await storeTx.wait())!.gasUsed;
+
+        const completeTx = await sar.connect(operator).completeLockData({
+          txId,
+          defiAddress: dstAddress,
+          elements: vouts.map(vout => completionElement(vout))
+        });
+        const completeGas = (await completeTx.wait())!.gasUsed;
+
+        // Mint is one LockConfirmed GMP message per utxo, delivered through the
+        // mailbox; the measured gas includes proof verification and handlePayload.
+        let mintGas = 0n;
+        for (const vout of vouts) {
+          const payloadDC = getGMPPayload(
+            LEDGER_MAILBOX,
+            LEDGER_CHAIN_ID,
+            CHAIN_ID,
+            Number(randomBigInt(8)),
+            ASSETS_MODULE_ADDRESS,
+            sarBytes,
+            encode(['address'], [ethers.ZeroAddress]),
+            buildLockConfirmedPayload(txId, vout, amount, dstAddress)
+          );
+          const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
+          const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+          mintGas += (await mintTx.wait())!.gasUsed;
+          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        }
+
+        const total = storeGas + completeGas + mintGas;
+        console.log(
+          `${batchSize}\t${storeGas}\t\t${completeGas}\t\t${mintGas}\t\t${total}\t\t${total / BigInt(batchSize)}`
+        );
+      }
+    });
+
+    // Guards the cost of confirming a depositor pre-registration. Lock data has a
+    // single home, `utxos[account][utxoId]`, so confirming it only binds the
+    // outpoint by writing `utxoRefs[utxoId]` — it does not move the record. If
+    // that ever regresses into copying the 11-slot UTXO struct again, the overhead
+    // measured here jumps by ~200k and this test fails.
+    it('gas report: 1-step vs 2-step confirmation on equal footing', async function () {
+      // Delivered straight to the handler from the mailbox address rather than
+      // through `deliverAndHandle`, so consortium proof verification is excluded.
+      // That cost is payload-dependent — it moves in ~3.8k steps with the payload
+      // hash — and would otherwise swamp the storage difference being measured.
+      const oneStepAccount = signer1.address;
+      const twoStepAccount = dstAddress;
+      // A fresh destination per flow: whichever account is minted to first pays
+      // the one-time accountInfo/balance initialisation (~37k), which would
+      // otherwise flatter the flow that runs second.
+      const oneStepVout = 101n;
+      const twoStepVout = 102n;
+      const oneStepTweak = `0x${'11'.repeat(56)}`;
+      const twoStepTweak = `0x${'22'.repeat(56)}`;
+      // Measures 23,607 at the time of writing, which is the worst case: the
+      // residual is a fresh `utxoRefs` slot (the single-step flow already paid for
+      // it at registration and only updates it here) plus the very first
+      // `claimableUtxoRegistrationFees` credit, less the refunds from deleting the
+      // pending status and escrow records. Once that fee counter is non-zero the
+      // overhead is materially smaller. The bound leaves room for a storage write
+      // or two while still failing loudly if confirmation goes back to copying the
+      // 11-slot UTXO struct, which costs ~200k.
+      const maxTwoStepOverhead = 40_000n;
+
+      await snapshot.restore();
+      await setRegistrationParams();
+
+      const messagePath = ethers.keccak256(
+        encode(['bytes32', 'bytes32', 'bytes32'], [LEDGER_MAILBOX, LEDGER_CHAIN_ID, CHAIN_ID])
+      );
+      // Impersonate the mailbox by writing its balance directly: it has no
+      // receive function, so it cannot be funded by a transfer.
+      await network.provider.request({ method: 'hardhat_impersonateAccount', params: [mailbox.address] });
+      await network.provider.request({
+        method: 'hardhat_setBalance',
+        params: [mailbox.address, '0xde0b6b3a7640000']
+      });
+      const asMailbox = await ethers.getSigner(mailbox.address);
+      const confirmAndMeasure = async (vout: bigint, account: string, msgNonce: number) => {
+        const payload: GMPUtils.PayloadStruct = {
+          id: ethers.zeroPadValue(ethers.toBeHex(msgNonce), 32),
+          msgPath: messagePath,
+          msgNonce,
+          msgSender: ASSETS_MODULE_ADDRESS,
+          msgRecipient: sar.address,
+          msgDestinationCaller: ethers.ZeroAddress,
+          msgBody: buildLockConfirmedPayload(txId, vout, amount, account)
+        };
+        const tx = await sar.connect(asMailbox).handlePayload(payload);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        return (await tx.wait())!.gasUsed;
+      };
+
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout: oneStepVout,
+          value: amount,
+          defiAddress: oneStepAccount,
+          defiAdapterAddress: ethers.ZeroAddress,
+          tweak: oneStepTweak,
+          operatorUnlockSig: signature1,
+          unlockingChallengeResolutionSig: signature2,
+          rebalanceChallengeResolutionSig: signature3,
+          unlockAddressScript
+        })
+      );
+      const oneStep = await confirmAndMeasure(oneStepVout, oneStepAccount, 1001);
+
+      await storeByDepositor([twoStepVout], { tweak: twoStepTweak });
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: twoStepAccount, elements: [completionElement(twoStepVout)] });
+      const twoStep = await confirmAndMeasure(twoStepVout, twoStepAccount, 1002);
+
+      const overhead = twoStep - oneStep;
+      console.log('confirmation	gas		vs 1-step');
+      console.log(`1-step		${oneStep}		-`);
+      console.log(`2-step		${twoStep}		+${overhead}`);
+
+      expect(overhead).to.be.lessThan(maxTwoStepOverhead);
+    });
+
+    // Companion to the proof-free comparison above: what a mint actually costs
+    // end to end, proof verification included. Reported as a median over several
+    // samples because verifying the consortium proof is payload-dependent and
+    // moves in ~3.8k steps, so any single sample is arbitrary within that band.
+    // Inputs are fixed so the figures are reproducible across branches.
+    it('gas report: 1-step vs 2-step mint through the mailbox (11-of-15 proofs)', async function () {
+      const samples = 7;
+      const oneStepAccount = signer1.address;
+      const twoStepAccount = dstAddress;
+      const oneStepTweak = `0x${'31'.repeat(56)}`;
+      const twoStepTweak = `0x${'32'.repeat(56)}`;
+
+      await snapshot.restore();
+      await setRegistrationParams();
+
+      const notaryCount = 15;
+      const threshold = Math.ceil(notaryCount * 0.7);
+      const notaries = (await getSignersWithPrivateKeys()).slice(0, notaryCount);
+      const valsetPayload = getPayloadForAction(
+        [2, notaries.map(sg => sg.publicKey), new Array<number>(notaryCount).fill(1), threshold, 100],
+        NEW_VALSET
+      );
+      const { proof: valsetProof } = await signPayload([notary1, notary2], [true, true], valsetPayload);
+      await consortium.setNextValidatorSet(valsetPayload, valsetProof);
+      const sigFlags = new Array<boolean>(notaryCount).fill(true, 0, threshold).fill(false, threshold, notaryCount);
+
+      const mintThroughMailbox = async (vout: bigint, account: string, msgNonce: number) => {
+        const payloadDC = getGMPPayload(
+          LEDGER_MAILBOX,
+          LEDGER_CHAIN_ID,
+          CHAIN_ID,
+          msgNonce,
+          ASSETS_MODULE_ADDRESS,
+          sarBytes,
+          encode(['address'], [ethers.ZeroAddress]),
+          buildLockConfirmedPayload(txId, vout, amount, account)
+        );
+        const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
+        const tx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        return (await tx.wait())!.gasUsed;
+      };
+
+      const oneStep: bigint[] = [];
+      const twoStep: bigint[] = [];
+      for (let i = 0; i < samples; i++) {
+        const oneStepVout = 2000n + BigInt(i);
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout: oneStepVout,
+            value: amount,
+            defiAddress: oneStepAccount,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: oneStepTweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        oneStep.push(await mintThroughMailbox(oneStepVout, oneStepAccount, 5000 + i * 2));
+
+        const twoStepVout = 3000n + BigInt(i);
+        await storeByDepositor([twoStepVout], { tweak: twoStepTweak });
+        await sar
+          .connect(operator)
+          .completeLockData({ txId, defiAddress: twoStepAccount, elements: [completionElement(twoStepVout)] });
+        twoStep.push(await mintThroughMailbox(twoStepVout, twoStepAccount, 5001 + i * 2));
+      }
+
+      // The first mint to an account costs ~76k more than the rest — its LBTC
+      // balance, `utxoIds` array and `expectedBalance` all go 0 -> non-zero — so it
+      // is reported apart from the steady-state figures rather than skewing them.
+      const report = (label: string, xs: bigint[]) => {
+        const sorted = [...xs.slice(1)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const median = sorted[Math.floor(sorted.length / 2)];
+        console.log(`${label}\t\t${xs[0]}\t\t${sorted[0]}\t${median}\t${sorted[sorted.length - 1]}`);
+      };
+      console.log(`mint\t\tfirst to account\tmin\tmedian\tmax\t(${samples - 1} steady-state samples)`);
+      report('1-step', oneStep);
+      report('2-step', twoStep);
+
+      // Sanity only: the storage difference between the flows is measured without
+      // proof noise by the test above, not by subtracting these medians.
+      expect(oneStep).to.have.lengthOf(samples);
+      expect(twoStep).to.have.lengthOf(samples);
+    });
+
+    it('verifyAndStoreLockData() refuses to overwrite the account own pre-registration', async function () {
+      const vout = randomBigInt(6);
+      const tweakLocal = randomHex(112);
+      await storeByDepositor([vout], { tweak: tweakLocal });
+
+      const oneStepForAccount = (account: string) =>
+        sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: account,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: tweakLocal,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+
+      // Overwriting the depositor's record would strand its escrow and leave a
+      // pre-registration status behind that later lets the depositor reject it and,
+      // in doing so, delete live collateral data. completeLockData is the tool for
+      // this case.
+      await expect(oneStepForAccount(dstAddress)).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+      // the pre-registration is untouched, and its escrow still refundable
+      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
+      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(amount);
+
+      // another account's records are a separate namespace: not blocked
+      await oneStepForAccount(signer1.address);
+      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      expect(await ownerOf(vout)).to.be.equal(signer1.address);
+    });
+  });
+
   describe('Defi adapter', function () {
     it('deliverAndHandle() LockConfirmed to unsupported defi address', async function () {
       await snapshot.restore();
@@ -1178,7 +2604,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -1186,19 +2611,20 @@ describe('SmartAccountsRegistry', function () {
         unlockAddressScript,
         adapterAddress
       );
-      await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: adapterAddress,
-        tweak,
-        operatorUnlockSig: signatures3[0],
-        unlockingChallengeResolutionSig: signatures3[1],
-        rebalanceChallengeResolutionSig: signatures3[2],
-        unlockAddressScript
-      });
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: adapterAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        })
+      );
       const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
       // prettier-ignore
       await expect(tx)
@@ -1217,7 +2643,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -1225,22 +2650,23 @@ describe('SmartAccountsRegistry', function () {
         unlockAddressScript,
         adapterAddress
       );
-      await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: adapterAddress,
-        tweak,
-        operatorUnlockSig: signatures3[0],
-        unlockingChallengeResolutionSig: signatures3[1],
-        rebalanceChallengeResolutionSig: signatures3[2],
-        unlockAddressScript
-      });
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: adapterAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        })
+      );
 
       //Defi adapter address is stored
-      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
+      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(dstAddress, txId, vout);
       expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
 
       const adapterBalanceBefore = await nativeLbtc.balanceOf(mockAdapter);
@@ -1275,7 +2701,6 @@ describe('SmartAccountsRegistry', function () {
       const msgs1 = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount1,
         dstAddress,
         tweak,
@@ -1289,7 +2714,6 @@ describe('SmartAccountsRegistry', function () {
       const msgs2 = await depositKit.prepareDepositMsgs(
         txId2,
         vout,
-        timestamp,
         amount2,
         dstAddress,
         tweak,
@@ -1316,7 +2740,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -1324,22 +2747,23 @@ describe('SmartAccountsRegistry', function () {
         unlockAddressScript,
         adapterAddress
       );
-      await sar.connect(operator).verifyAndStoreLockData({
-        txId,
-        vout,
-        timestamp,
-        value: amount,
-        defiAddress: dstAddress,
-        defiAdapterAddress: adapterAddress,
-        tweak,
-        operatorUnlockSig: signatures3[0],
-        unlockingChallengeResolutionSig: signatures3[1],
-        rebalanceChallengeResolutionSig: signatures3[2],
-        unlockAddressScript
-      });
+      await sar.connect(operator).verifyAndStoreLockData(
+        toLockPendingSet({
+          txId,
+          vout,
+          value: amount,
+          defiAddress: dstAddress,
+          defiAdapterAddress: adapterAddress,
+          tweak,
+          operatorUnlockSig: signatures3[0],
+          unlockingChallengeResolutionSig: signatures3[1],
+          rebalanceChallengeResolutionSig: signatures3[2],
+          unlockAddressScript
+        })
+      );
 
       //Defi adapter address is stored
-      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(txId, vout);
+      const utxoWithTweaks = await sar.getUTXODetailsWithTweak(dstAddress, txId, vout);
       expect(utxoWithTweaks[0].utxo.defiAdapterAddress).to.be.eq(adapterAddress);
 
       //Set the adapter's capacity below the amount
@@ -1368,7 +2792,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         depositAmount,
         dstAddress,
         tweak,
@@ -1403,7 +2826,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1423,19 +2845,20 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('deliverAndHandle() verifyAndStoreLockData() does NOT revert', async function () {
-        const tx = await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        });
+        const tx = await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
@@ -1467,7 +2890,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC: pDC, proofDC: prDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1478,19 +2900,20 @@ describe('SmartAccountsRegistry', function () {
         );
         await mailbox.connect(signer1).deliverAndHandle(pDC, prDC);
         await expect(
-          sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript
-          })
+          sar.connect(operator).verifyAndStoreLockData(
+            toLockPendingSet({
+              txId,
+              vout,
+              value: amount,
+              defiAddress: dstAddress,
+              defiAdapterAddress: ethers.ZeroAddress,
+              tweak,
+              operatorUnlockSig: signatures3[0],
+              unlockingChallengeResolutionSig: signatures3[1],
+              rebalanceChallengeResolutionSig: signatures3[2],
+              unlockAddressScript
+            })
+          )
         ).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
       });
     });
@@ -1505,7 +2928,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1515,19 +2937,20 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('deliverAndHandle() deliver LockPending', async function () {
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
 
@@ -1574,19 +2997,20 @@ describe('SmartAccountsRegistry', function () {
       it('deliverAndHandle() verifyAndStoreLockData does NOT revert if public script key is different', async function () {
         const vout1 = vout + 10;
         await expect(
-          sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout: vout1,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript: unlockAddressScript1
-          })
+          sar.connect(operator).verifyAndStoreLockData(
+            toLockPendingSet({
+              txId,
+              vout: vout1,
+              value: amount,
+              defiAddress: dstAddress,
+              defiAdapterAddress: ethers.ZeroAddress,
+              tweak,
+              operatorUnlockSig: signatures3[0],
+              unlockingChallengeResolutionSig: signatures3[1],
+              rebalanceChallengeResolutionSig: signatures3[2],
+              unlockAddressScript: unlockAddressScript1
+            })
+          )
         ).to.be.revertedWithCustomError(sar, 'WrongUnlockScriptAddress');
 
         expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(0);
@@ -1610,7 +3034,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1620,19 +3043,20 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('reject() reverts after lock confirmed', async function () {
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         // prettier-ignore
@@ -1663,19 +3087,20 @@ describe('SmartAccountsRegistry', function () {
         }
 
         for (let i = 0; i < numberOfUtxos; i++) {
-          await sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout: i,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signatures3[0],
-            unlockingChallengeResolutionSig: signatures3[1],
-            rebalanceChallengeResolutionSig: signatures3[2],
-            unlockAddressScript: unlockAddressScript1
-          });
+          await sar.connect(operator).verifyAndStoreLockData(
+            toLockPendingSet({
+              txId,
+              vout: i,
+              value: amount,
+              defiAddress: dstAddress,
+              defiAdapterAddress: ethers.ZeroAddress,
+              tweak,
+              operatorUnlockSig: signatures3[0],
+              unlockingChallengeResolutionSig: signatures3[1],
+              rebalanceChallengeResolutionSig: signatures3[2],
+              unlockAddressScript: unlockAddressScript1
+            })
+          );
 
           expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
         }
@@ -1707,7 +3132,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1719,10 +3143,9 @@ describe('SmartAccountsRegistry', function () {
       it('reject() before LockPending', async function () {
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
-        const tx = await sar.connect(operator).verifyAndStoreLockData({
+        const tx = await sar.connect(operator).verifyAndStoreLockData(toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -1731,7 +3154,7 @@ describe('SmartAccountsRegistry', function () {
           unlockingChallengeResolutionSig: signatures3[1],
           rebalanceChallengeResolutionSig: signatures3[2],
           unlockAddressScript
-        }); // prettier-ignore
+        })); // prettier-ignore
         await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
@@ -1739,19 +3162,20 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('reject() between LockPending and LockConfirmed', async function () {
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
 
         await sar.connect(signer1).reject([{ txId, vout: 0 }]);
 
@@ -1783,19 +3207,20 @@ describe('SmartAccountsRegistry', function () {
           rBody
         );
 
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript: unlockAddressScript1
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript: unlockAddressScript1
+          })
+        );
 
         expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
       });
@@ -1810,7 +3235,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1820,19 +3244,20 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('reject reverts when UTXO is rebalanced', async function () {
-        await sar.connect(operator).verifyAndStoreLockData({
-          txId,
-          vout,
-          timestamp,
-          value: amount,
-          defiAddress: dstAddress,
-          defiAdapterAddress: ethers.ZeroAddress,
-          tweak,
-          operatorUnlockSig: signatures3[0],
-          unlockingChallengeResolutionSig: signatures3[1],
-          rebalanceChallengeResolutionSig: signatures3[2],
-          unlockAddressScript
-        });
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
@@ -1877,14 +3302,12 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(8);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             await deliverUtxoData(
               sar,
               operator,
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               dstAddress,
               ethers.ZeroAddress,
@@ -1949,7 +3372,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(8);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             utxos.push({
               txId,
               vout,
@@ -1962,7 +3384,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               recipient.address,
               ethers.ZeroAddress,
@@ -2027,7 +3448,6 @@ describe('SmartAccountsRegistry', function () {
           // Build and deliver locks
           const vout = randomBigInt(8);
           const value = 100_000n * BigInt(i + 1);
-          const timestamp = Date.now() / 1000 - i;
           utxos.push({
             txId,
             vout,
@@ -2040,7 +3460,6 @@ describe('SmartAccountsRegistry', function () {
             mailbox,
             txId,
             vout,
-            timestamp,
             value,
             recipient.address,
             ethers.ZeroAddress,
@@ -2096,7 +3515,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           ethers.ZeroAddress,
@@ -2125,7 +3543,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           vout,
-          timestamp,
           randomBigInt(8),
           dstAddress,
           ethers.ZeroAddress,
@@ -2159,7 +3576,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           depositAmount,
           dstAddress,
           tweak,
@@ -2238,7 +3654,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = BigInt(i);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             utxos.push({
               txId,
               vout
@@ -2250,7 +3665,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               recipient.address,
               ethers.ZeroAddress,
@@ -2361,7 +3775,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(i);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             totalDeposited += value;
             await deliverUtxoData(
               sar,
@@ -2369,7 +3782,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               dstAddress,
               ethers.ZeroAddress,
@@ -2418,7 +3830,6 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < numberOfUtxos; i++) {
         const vout = BigInt(i);
         const value = 100_000n * BigInt(i + 1);
-        const timestamp = Date.now() / 1000 - i;
         totalDeposited += value;
         utxos.push({
           txId,
@@ -2433,7 +3844,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(vout),
-          Number(timestamp),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -2610,7 +4020,7 @@ describe('SmartAccountsRegistry', function () {
             txId: u.utxo.txId,
             vout: u.utxo.vout,
             value: u.utxo.value,
-            account: u.utxo.dstAddress
+            account: u.account
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
@@ -2670,7 +4080,7 @@ describe('SmartAccountsRegistry', function () {
             txId: u.utxo.txId,
             vout: u.utxo.vout,
             value: u.utxo.value,
-            account: u.utxo.dstAddress
+            account: u.account
           }));
         expect(activeUtxos).to.have.deep.members(expectedActiveUtxos);
       });
@@ -2786,7 +4196,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(v),
-          Number(ts),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -2909,7 +4318,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(v),
-          Number(ts),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -3090,7 +4498,7 @@ describe('SmartAccountsRegistry', function () {
         for (let j = 0n; j < tries; j++) {
           let nonce = Number(randomBigInt(8));
 
-          const bodyDC = buildLockConfirmedPayload(txId, vout, amount);
+          const bodyDC = buildLockConfirmedPayload(txId, vout, amount, dstAddress);
           const payloadDC = getGMPPayload(
             LEDGER_MAILBOX,
             LEDGER_CHAIN_ID,
@@ -3104,19 +4512,20 @@ describe('SmartAccountsRegistry', function () {
           const { proof: proofDC } = await signPayload(validators, sigs, payloadDC);
 
           const sender = signer1;
-          const txPending = await sar.connect(operator).verifyAndStoreLockData({
-            txId,
-            vout,
-            timestamp,
-            value: amount,
-            defiAddress: dstAddress,
-            defiAdapterAddress: ethers.ZeroAddress,
-            tweak,
-            operatorUnlockSig: signature1,
-            unlockingChallengeResolutionSig: signature2,
-            rebalanceChallengeResolutionSig: signature3,
-            unlockAddressScript
-          });
+          const txPending = await sar.connect(operator).verifyAndStoreLockData(
+            toLockPendingSet({
+              txId,
+              vout,
+              value: amount,
+              defiAddress: dstAddress,
+              defiAdapterAddress: ethers.ZeroAddress,
+              tweak,
+              operatorUnlockSig: signature1,
+              unlockingChallengeResolutionSig: signature2,
+              rebalanceChallengeResolutionSig: signature3,
+              unlockAddressScript
+            })
+          );
           const txConfirmed = await mailbox.connect(sender).deliverAndHandle(payloadDC, proofDC);
           vout++;
 
