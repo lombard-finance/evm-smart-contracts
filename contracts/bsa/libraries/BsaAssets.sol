@@ -342,6 +342,48 @@ library BsaAssets {
         return keccak256(abi.encode(txId, vout));
     }
 
+    /// @dev Why {storeLockData} would refuse a utxo for an account, or `None` if it
+    /// would accept it. The single source of truth for that question, so the
+    /// registry's `canStoreLockData` cannot drift from what the write path enforces.
+    enum StoreRefusal {
+        None,
+        AlreadyUsed,
+        Rejected
+    }
+
+    /// @dev See {StoreRefusal}. `AlreadyUsed` covers both an outpoint already bound
+    /// to somebody and a pre-registration this account already holds; the caller
+    /// maps the reasons onto errors.
+    /// Exposed as a linked-library entry point so the registry's `canStoreLockData`
+    /// is a thin stub rather than a second inlined copy of these reads; the registry
+    /// is the contract short of code space, and one DELEGATECALL costs an `eth_call`
+    /// nothing. Calls from inside this library stay internal.
+    function storeLockDataRefusal(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        bytes32 utxoId
+    ) public view returns (StoreRefusal) {
+        if (
+            $.utxoRefs[utxoId].status !=
+            ISmartAccountRegistry.UTXOStatus.Unknown
+        ) {
+            return StoreRefusal.AlreadyUsed;
+        }
+        // Refusing a deposit is final, so there is no point escrowing another fee
+        // for it: a mint could only ever take the rejected path. The depositor's
+        // remedy after rejecting is on the Bitcoin side, not here.
+        if ($.rejectedUtxos[account][utxoId]) {
+            return StoreRefusal.Rejected;
+        }
+        if (
+            $.pendingUtxoStatus[account][utxoId] !=
+            ISmartAccountRegistry.UTXOStatus.Unknown
+        ) {
+            return StoreRefusal.AlreadyUsed;
+        }
+        return StoreRefusal.None;
+    }
+
     /// @dev Reverts unless the outpoint is still unbound. Both registration paths
     /// start here: once the Ledger has bound an outpoint to an account, no further
     /// lock data may be registered for it.
@@ -369,8 +411,15 @@ library BsaAssets {
         // The destination account may have pre-registered this outpoint itself.
         // That record lives at the very same key, so overwriting it would strand
         // the escrowed fee and leave a pre-registration status behind that lets
-        // the depositor later discard — and so delete — live collateral data. The
+        // the depositor later reject it — and so delete — live collateral data. The
         // operator's tool for an existing pre-registration is completeLockData.
+        //
+        // A rejection by that account is deliberately *not* refused here, unlike in
+        // {storeLockData}: registering is what gives a later LockConfirmed something
+        // to bind, and binding is what sends the Ledger the LockDiscarded(Rejected)
+        // message it relies on to learn the deposit was refused. The asymmetry is the
+        // point — the operator registers so the refusal can be reported, while the
+        // depositor cannot register their way out of it.
         if (
             $.pendingUtxoStatus[account][utxoId] !=
             ISmartAccountRegistry.UTXOStatus.Unknown
@@ -470,7 +519,7 @@ library BsaAssets {
     /// `SignaturesPending` — not mintable — until the Token Operator finalizes
     /// them via {completeLockData}. The per-UTXO fee is escrowed in the registry:
     /// it becomes claimable by the operator once the lock reaches
-    /// `CollateralActive`, or is refunded to the depositor on discard/reject
+    /// `CollateralActive`, or is refunded to the depositor when they {reject} it
     /// after the registration time limit. Fee amount validation and caller
     /// authorization are enforced by the registry wrapper.
     /// @dev Because this entry point is open to anyone, the records are written
@@ -495,23 +544,25 @@ library BsaAssets {
             storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
         bytes32[2] memory emptySig;
         uint192 feePerUtxo = uint192($.utxoRegistrationFee);
+        // Bounded to uint64 by `changeUtxoRegistrationParams`, so the cast is safe.
+        uint64 canDiscardAfterBlock = uint64(
+            block.number + $.utxoRegistrationTimeLimit
+        );
         for (uint256 i; i < lockSet.elements.length; i++) {
             DepositorLockPendingElement memory element = lockSet.elements[i];
             bytes32 utxoId = _utxoId(lockSet.txId, element.vout);
-            // Outpoints already bound to somebody are refused, so that a fee is
-            // never escrowed for a registration that can no longer be minted.
-            _checkUtxoUnbound($, utxoId);
-            if ($.rejectedUtxos[lockSet.defiAddress][utxoId]) {
-                // Registering again reverses the account's own refusal, which would
-                // otherwise leave it unable to ever mint this outpoint. Whatever
-                // record the rejection left behind is replaced below; its escrow was
-                // settled back then, so there is none to strand.
-                delete $.rejectedUtxos[lockSet.defiAddress][utxoId];
-            } else if (
-                accountStatus[utxoId] !=
-                ISmartAccountRegistry.UTXOStatus.Unknown
-            ) {
-                // Otherwise this account's own duplicate registrations are refused.
+            StoreRefusal refusal = storeLockDataRefusal(
+                $,
+                lockSet.defiAddress,
+                utxoId
+            );
+            if (refusal == StoreRefusal.Rejected) {
+                revert ISmartAccountRegistry.UTXORejected();
+            }
+            if (refusal != StoreRefusal.None) {
+                // An outpoint already bound to somebody, or one this account has
+                // pre-registered already: either way no fee is escrowed for a
+                // registration that could not be minted.
                 revert ISmartAccountRegistry.UTXOAlreadyUsed(utxoId);
             }
 
@@ -529,13 +580,15 @@ library BsaAssets {
             accountStatus[utxoId] = ISmartAccountRegistry
                 .UTXOStatus
                 .SignaturesPending;
-            // Escrow the fee paid for this UTXO. The record also timestamps the
-            // registration for the discard/reject time limit.
+            // Escrow the fee paid for this UTXO, along with the block from which the
+            // depositor may reject it and have the escrow settled. The deadline is
+            // fixed here rather than derived at settlement time, so that changing
+            // the time limit later leaves outstanding registrations alone.
             $.utxoRegistrationFees[lockSet.defiAddress][
                 utxoId
             ] = ISmartAccountRegistry.UtxoRegistrationFee(
                 feePerUtxo,
-                uint64(block.number)
+                canDiscardAfterBlock
             );
 
             emit ISmartAccountRegistry.LockDataStored(
@@ -596,9 +649,10 @@ library BsaAssets {
         }
     }
 
-    /// @dev Settles the escrow of `account`'s pre-registration, shared by {reject}
-    /// and {discardLockData}. Nothing is released before the registration time
-    /// limit, which is the Token Operator's window to act first. A registration the
+    /// @dev Settles the escrow of `account`'s pre-registration for {reject}, kept
+    /// apart from the state changes around it so each reads on its own. Nothing is
+    /// released before the block the escrow recorded as its deadline, which is the
+    /// Token Operator's window to act first. A registration the
     /// operator has signed refunds only `utxoRegistrationRefund`, the rest being
     /// credited to them for the gas they spent on it; one they never signed cost
     /// them nothing and comes back in full. Returns what is owed to `account`, for
@@ -612,13 +666,10 @@ library BsaAssets {
     ) private returns (uint256 refund) {
         ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.storedAtBlock == 0) {
+        if (feeRecord.canDiscardAfterBlock == 0) {
             return 0;
         }
-        if (
-            block.number <
-            uint256(feeRecord.storedAtBlock) + $.utxoRegistrationTimeLimit
-        ) {
+        if (block.number < feeRecord.canDiscardAfterBlock) {
             revert ISmartAccountRegistry.TimeLimitNotExpired();
         }
         delete $.utxoRegistrationFees[account][utxoId];
@@ -658,8 +709,11 @@ library BsaAssets {
     /// naming this account can then still bind it and take the rejected path, so the
     /// Ledger learns where the deposit ended up instead of retrying forever. An
     /// unsigned one is deleted, nothing being able to bind it anyway.
-    /// Nothing here is a dead end — a depositor who changes their mind just calls
-    /// {storeLockData} again, which reverses the refusal and replaces any record.
+    /// Refusing is final: nothing clears the flag, and {storeLockData} will not
+    /// register the outpoint for this account again. From here the depositor reclaims
+    /// the deposit on the Bitcoin side.
+    /// An outpoint already collateral for somebody is refused, save when the caller
+    /// holds an unsigned pre-registration for it — see the guard below.
     function reject(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -723,7 +777,7 @@ library BsaAssets {
     /// depositor. It is not refunded, because the operator already spent the gas
     /// posting the signatures that the fee exists to compensate. A registration the
     /// operator never signed is left alone: it cost the operator nothing and stays
-    /// the depositor's to withdraw via {reject}, whatever happened to the outpoint.
+    /// the depositor's to reclaim via {reject}, whatever happened to the outpoint.
     /// The dead lock data is deleted along the way, since nothing can ever read it
     /// again.
     function releaseStrandedRegistrationFees(
@@ -886,7 +940,7 @@ library BsaAssets {
 
         ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.storedAtBlock != 0) {
+        if (feeRecord.canDiscardAfterBlock != 0) {
             delete $.utxoRegistrationFees[account][utxoId];
             if (feeRecord.amount > 0) {
                 $.claimableUtxoRegistrationFees += feeRecord.amount;

@@ -1415,17 +1415,15 @@ describe('SmartAccountsRegistry', function () {
       await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
     });
 
-    it('canStoreLockData() stays true for a utxo the caller has rejected', async function () {
+    it('canStoreLockData() is false once the caller has rejected the utxo', async function () {
       const vout = randomBigInt(6);
       expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
 
       // a plain rejection, with nothing of the caller's own registered
       await sar.connect(signer1).reject([{ txId, vout }]);
       expect(await sar.isUTXORejected(signer1.address, txId, vout)).to.be.true;
-      // registering again is how the caller reverses their own refusal, so the
-      // helper keeps saying yes rather than reporting a dead end
-      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
-      // and one account's rejection never speaks for anybody else
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
+      // one account's rejection never speaks for anybody else
       expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
     });
 
@@ -1819,6 +1817,36 @@ describe('SmartAccountsRegistry', function () {
       expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
     });
 
+    it('reject() honours the time limit in force when the fee was escrowed', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+
+      // Raising the limit afterwards does not push this registration's deadline out:
+      // the escrow snapshotted the block it becomes settleable at.
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
+      await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(recipient, registrationFee);
+
+      // and lowering it does not bring a fresh registration's deadline forward
+      const later = randomBigInt(6);
+      await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
+      await storeByDepositor([later]);
+      await setRegistrationParams();
+      await mine(registrationTimeLimit);
+      await expect(sar.connect(recipient).reject([{ txId, vout: later }])).to.be.revertedWithCustomError(
+        sar,
+        'TimeLimitNotExpired'
+      );
+      await setRegistrationParams();
+    });
+
+    it('changeUtxoRegistrationParams() rejects a time limit that cannot be snapshotted', async function () {
+      await expect(setRegistrationParams(registrationFee, 2n ** 64n, registrationRefund)).to.be.revertedWithCustomError(
+        sar,
+        'IncorrectTimeLimit'
+      );
+    });
+
     it('reject() waits for the time limit', async function () {
       const vout = randomBigInt(6);
       await storeByDepositor([vout]);
@@ -1943,40 +1971,20 @@ describe('SmartAccountsRegistry', function () {
       ).to.be.revertedWithCustomError(sar, 'WrongUtxoStatus');
     });
 
-    it('storeLockData() after a rejection reverses it', async function () {
+    it('storeLockData() refuses a utxo the caller has rejected', async function () {
       const vout = randomBigInt(6);
-      const tweakLocal = randomHex(112);
       await storeByDepositor([vout]);
       await mine(registrationTimeLimit);
       await sar.connect(recipient).reject([{ txId, vout }]);
       expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
 
-      // changing your mind is just registering again — no dead end, and the helper
-      // says so rather than reporting a utxo you can never use
-      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true;
-      await storeByDepositor([vout], { tweak: tweakLocal });
-      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.false;
-      expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
+      // refusing a deposit is final: the depositor cannot register their way back
+      // in, and the helper says so before any fee is paid
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
+      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXORejected');
 
-      // and the replacement registration mints like any other
-      await sar
-        .connect(operator)
-        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
-      const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
-        txId,
-        vout,
-        timestamp,
-        amount,
-        dstAddress,
-        tweakLocal,
-        signatures3,
-        unlockAddressScript
-      );
-      // prettier-ignore
-      await expect(mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC))
-        .to.emit(nativeLbtc, 'Transfer')
-        .withArgs(ethers.ZeroAddress, dstAddress, amount);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      // the rejection is the caller's own, so it does not close the utxo to others
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.true;
     });
 
     it('reject() settles the caller own registration even after the outpoint went to someone else', async function () {

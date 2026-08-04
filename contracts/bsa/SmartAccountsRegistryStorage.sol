@@ -61,14 +61,14 @@ struct SmartAccountsRegistryStorage {
     /// the getters and setter that access them live in the registry, which is the
     /// contract short of code space.
     uint256 utxoRegistrationFee;
-    /// @dev Blocks after `storeLockData` before the depositor may discard or
-    /// reject the pre-registration.
+    /// @dev Blocks after `storeLockData` before the depositor may reject the
+    /// pre-registration and have its escrow settled. Snapshotted into each escrow
+    /// record, so changing this leaves outstanding registrations alone.
     uint256 utxoRegistrationTimeLimit;
     /// @dev Amount in wei refunded per UTXO when the depositor rejects a
     /// pre-registration the Token Operator has already completed, capped by what
     /// that UTXO escrowed. Posting the signatures cost the operator gas, so the
     /// remainder of the escrow is kept and credited to them. A registration still
-    /// awaiting signatures cost the operator nothing and is always refunded in
-    /// full, whether rejected or discarded.
+    /// awaiting signatures cost the operator nothing and is refunded in full.
     uint256 utxoRegistrationRefund;
 }
