@@ -174,13 +174,14 @@ interface ISmartAccountRegistry {
     /// @dev Registration fee escrowed for a depositor pre-registered UTXO, packed
     /// into a single slot. Both fields are snapshots taken when the fee was paid, so
     /// later changes to {getUtxoRegistrationFee} or {getUtxoRegistrationTimeLimit}
-    /// leave outstanding escrows alone: `canDiscardAfterBlock` is the block from
-    /// which the depositor may reject the registration and have this settled. It is
-    /// also what marks the record as existing — being a future block number it is
-    /// never zero — i.e. the fee has been neither claimed nor refunded yet.
+    /// leave outstanding escrows alone: `canRejectAfterBlock` is the block from which
+    /// the depositor may reject the registration and have this settled, rejecting
+    /// being their only unwind path. It is also what marks the record as existing —
+    /// being a future block number it is never zero — i.e. the fee has been neither
+    /// claimed nor refunded yet.
     struct UtxoRegistrationFee {
         uint192 amount;
-        uint64 canDiscardAfterBlock;
+        uint64 canRejectAfterBlock;
     }
 
     /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's

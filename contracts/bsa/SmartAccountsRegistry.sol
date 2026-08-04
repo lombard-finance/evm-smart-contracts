@@ -292,7 +292,7 @@ contract SmartAccountsRegistry is
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         // The per-UTXO escrow record holds the fee as uint192.
         if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
-        // ...and the `canDiscardAfterBlock` it snapshots as uint64, which the escrow
+        // ...and the `canRejectAfterBlock` it snapshots as uint64, which the escrow
         // computes as `block.number + timeLimit_`.
         if (timeLimit_ > type(uint64).max - block.number) {
             revert IncorrectTimeLimit();

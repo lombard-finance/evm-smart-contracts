@@ -546,7 +546,7 @@ library BsaAssets {
         bytes32[2] memory emptySig;
         uint192 feePerUtxo = uint192($.utxoRegistrationFee);
         // Bounded to uint64 by `changeUtxoRegistrationParams`, so the cast is safe.
-        uint64 canDiscardAfterBlock = uint64(
+        uint64 canRejectAfterBlock = uint64(
             block.number + $.utxoRegistrationTimeLimit
         );
         for (uint256 i; i < lockSet.elements.length; i++) {
@@ -589,7 +589,7 @@ library BsaAssets {
                 utxoId
             ] = ISmartAccountRegistry.UtxoRegistrationFee(
                 feePerUtxo,
-                canDiscardAfterBlock
+                canRejectAfterBlock
             );
 
             emit ISmartAccountRegistry.LockDataStored(
@@ -667,10 +667,10 @@ library BsaAssets {
     ) private returns (uint256 refund) {
         ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.canDiscardAfterBlock == 0) {
+        if (feeRecord.canRejectAfterBlock == 0) {
             return 0;
         }
-        if (block.number < feeRecord.canDiscardAfterBlock) {
+        if (block.number < feeRecord.canRejectAfterBlock) {
             revert ISmartAccountRegistry.TimeLimitNotExpired();
         }
         delete $.utxoRegistrationFees[account][utxoId];
@@ -941,7 +941,7 @@ library BsaAssets {
 
         ISmartAccountRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.canDiscardAfterBlock != 0) {
+        if (feeRecord.canRejectAfterBlock != 0) {
             delete $.utxoRegistrationFees[account][utxoId];
             if (feeRecord.amount > 0) {
                 $.claimableUtxoRegistrationFees += feeRecord.amount;

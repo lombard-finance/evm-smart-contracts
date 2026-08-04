@@ -1212,7 +1212,7 @@ describe('SmartAccountsRegistry', function () {
   describe('Depositor UTXO registration', function () {
     // 0.001 ETH per utxo, escrowed by the depositor on storeLockData
     const registrationFee = 10n ** 15n;
-    // blocks the depositor must wait before discard/reject refunds the fee
+    // blocks the depositor must wait before rejecting settles the escrowed fee
     const registrationTimeLimit = 10n;
     // refunded per utxo when rejecting an already-completed pre-registration; the
     // rest of the escrow is kept back for the operator's signature-posting gas
@@ -2631,8 +2631,9 @@ describe('SmartAccountsRegistry', function () {
         );
 
       // Overwriting the depositor's record would strand its escrow and leave a
-      // pre-registration status behind that later lets discardLockData delete
-      // live collateral data. completeLockData is the tool for this case.
+      // pre-registration status behind that later lets the depositor reject it and,
+      // in doing so, delete live collateral data. completeLockData is the tool for
+      // this case.
       await expect(oneStepForAccount(dstAddress)).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
       // the pre-registration is untouched, and its escrow still refundable
       expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
