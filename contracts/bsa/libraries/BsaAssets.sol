@@ -32,17 +32,17 @@ library BsaAssets {
     error BsaAssets_UnexpectedSigArrayLength();
     error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
-    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid,
-    /// timestamp, defi, defiAdapter, tweak, unlockAddressScript); the per-UTXO
-    /// fields (vout, value, signatures (3×64)) live in `elements`. A single
-    /// UTXO is registered as a one-element set.
+    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid, defi,
+    /// defiAdapter, tweak, unlockAddressScript); the per-UTXO fields (vout, value,
+    /// signatures (3×64)) live in `elements`. A single UTXO is registered as a
+    /// one-element set. The UTXO's timestamp is not among them: it is taken from the
+    /// block, so nobody can choose which fee epoch their lock data falls into.
     /// `defiAddress` is the destination account. It keeps the Ledger's field name
     /// here, and in the structs below, because these mirror its message shape; the
     /// registry's own state, events and getters call the same thing `account` — see
     /// the convention note on {ISmartAccountRegistry}.
     struct LockPendingSet {
         bytes32 txId;
-        uint64 timestamp;
         address defiAddress;
         /// @dev Not part of tweak data; lock-related only (zero if not set).
         address defiAdapterAddress;
@@ -64,7 +64,6 @@ library BsaAssets {
     /// Operator adds later via {completeLockData}.
     struct DepositorLockPendingSet {
         bytes32 txId;
-        uint64 timestamp;
         address defiAddress;
         /// @dev Not part of tweak data; lock-related only (zero if not set).
         address defiAdapterAddress;
@@ -494,7 +493,7 @@ library BsaAssets {
                     element.value,
                     lockSet.txId,
                     element.vout,
-                    lockSet.timestamp,
+                    uint64(block.timestamp),
                     lockSet.defiAdapterAddress,
                     tweakKey,
                     element.unlockingChallengeResolutionSig,
@@ -571,7 +570,7 @@ library BsaAssets {
                 element.value,
                 lockSet.txId,
                 element.vout,
-                lockSet.timestamp,
+                uint64(block.timestamp),
                 lockSet.defiAdapterAddress,
                 tweakKey,
                 emptySig,

@@ -57,7 +57,6 @@ import {
   signature2,
   signature3,
   signatures3,
-  timestamp,
   toLockPendingSet,
   tweak,
   txId,
@@ -596,7 +595,6 @@ describe('SmartAccountsRegistry', function () {
       ({ payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -646,7 +644,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -690,7 +687,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout: randomBigInt(6),
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -714,7 +710,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout: newVout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -729,7 +724,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: pDCwrong, proofDC: proofDCwong } = await depositKit.prepareDepositMsgs(
         txId,
         newVout,
-        timestamp,
         wrongAmount,
         dstAddress,
         tweak,
@@ -814,7 +808,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: pDC, proofDC: prDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -829,7 +822,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -849,7 +841,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -869,7 +860,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: pDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -921,7 +911,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -947,7 +936,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         randomBigInt(6),
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -992,7 +980,6 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1010,7 +997,8 @@ describe('SmartAccountsRegistry', function () {
       expect(details.utxo.value).to.be.eq(lock.value);
       expect(details.utxo.txId).to.be.eq(txId);
       expect(details.utxo.vout).to.be.eq(lock.vout);
-      expect(details.utxo.timestamp).to.be.eq(timestamp);
+      // stamped from the block, not from anything the caller supplied
+      expect(details.utxo.timestamp).to.be.eq(await time.latest());
       expect(details.account).to.be.eq(dstAddress);
       expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(lock.unlockingChallengeResolutionSig);
       expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.eq(lock.rebalanceChallengeResolutionSig);
@@ -1025,7 +1013,6 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1049,7 +1036,6 @@ describe('SmartAccountsRegistry', function () {
 
       await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1058,7 +1044,6 @@ describe('SmartAccountsRegistry', function () {
       });
       await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1078,7 +1063,6 @@ describe('SmartAccountsRegistry', function () {
 
       await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak,
@@ -1093,7 +1077,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vouts[i],
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1117,7 +1100,6 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         sar.connect(operator).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1131,7 +1113,6 @@ describe('SmartAccountsRegistry', function () {
       const totalSupplyBefore = await nativeLbtc.totalSupply();
       const tx = await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak: randomHex(112),
@@ -1146,7 +1127,6 @@ describe('SmartAccountsRegistry', function () {
       const tweakLocal = randomHex(112);
       await sar.connect(operator).verifyAndStoreLockData({
         txId,
-        timestamp,
         defiAddress: dstAddress,
         defiAdapterAddress: ethers.ZeroAddress,
         tweak: tweakLocal,
@@ -1157,7 +1137,6 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         sar.connect(operator).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: tweakLocal,
@@ -1173,7 +1152,6 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         sar.connect(operator).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: ethers.ZeroAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1196,7 +1174,6 @@ describe('SmartAccountsRegistry', function () {
       await expect(
         sar.connect(signer1).verifyAndStoreLockData({
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1244,7 +1221,6 @@ describe('SmartAccountsRegistry', function () {
       sar.connect(recipient).storeLockData(
         {
           txId,
-          timestamp,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: overrides.tweak ?? randomHex(112),
@@ -1319,7 +1295,8 @@ describe('SmartAccountsRegistry', function () {
         expect(await ownerOf(vout)).to.be.equal(ethers.ZeroAddress);
         expect(details.utxo.value).to.be.eq(amount);
         expect(details.utxo.txId).to.be.eq(txId);
-        expect(details.utxo.timestamp).to.be.eq(timestamp);
+        // stamped from the block, not from anything the depositor supplied
+        expect(details.utxo.timestamp).to.be.eq(await time.latest());
         expect(details.account).to.be.eq(dstAddress);
         // the three operator signatures are not set yet
         expect(details.utxo.operatorUnlockSig).to.be.deep.eq(zeroSig);
@@ -1364,7 +1341,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweakLocal,
@@ -1397,7 +1373,6 @@ describe('SmartAccountsRegistry', function () {
       await sar.connect(signer1).storeLockData(
         {
           txId,
-          timestamp,
           defiAddress: signer1.address,
           defiAdapterAddress: ethers.ZeroAddress,
           tweak: randomHex(112),
@@ -1435,7 +1410,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: signer1.address,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -1455,7 +1429,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         signer1.address,
         tweakLocal,
@@ -1480,7 +1453,6 @@ describe('SmartAccountsRegistry', function () {
         sar.connect(signer1).storeLockData(
           {
             txId,
-            timestamp,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
             tweak: randomHex(112),
@@ -1534,7 +1506,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -1584,7 +1555,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: signer1.address,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -1598,7 +1568,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           signer1.address,
           tweakLocal,
@@ -1686,7 +1655,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: signer1.address,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -1801,7 +1769,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -1896,7 +1863,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -1913,7 +1879,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweakLocal,
@@ -1997,7 +1962,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: signer1.address,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -2011,7 +1975,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         signer1.address,
         tweakLocal,
@@ -2092,7 +2055,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweakLocal,
@@ -2132,7 +2094,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount + 1, // consortium reports a different value: the depositor stored a wrong amount
         dstAddress,
         tweakLocal,
@@ -2163,7 +2124,6 @@ describe('SmartAccountsRegistry', function () {
         sar.connect(signer1).storeLockData(
           {
             txId,
-            timestamp,
             defiAddress: signer1.address,
             defiAdapterAddress: ethers.ZeroAddress,
             tweak,
@@ -2218,7 +2178,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           victimTweak,
@@ -2253,7 +2212,6 @@ describe('SmartAccountsRegistry', function () {
         const victimMsgs = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           victimTweak,
@@ -2268,7 +2226,6 @@ describe('SmartAccountsRegistry', function () {
         const attackerMsgs = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           victimTweak,
@@ -2302,7 +2259,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           victimTweak,
@@ -2323,7 +2279,6 @@ describe('SmartAccountsRegistry', function () {
         const msgs = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweakLocal,
@@ -2337,7 +2292,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -2491,7 +2445,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout: oneStepVout,
-          timestamp,
           value: amount,
           defiAddress: oneStepAccount,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -2569,7 +2522,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout: oneStepVout,
-            timestamp,
             value: amount,
             defiAddress: oneStepAccount,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -2618,7 +2570,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: account,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -2653,7 +2604,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -2665,7 +2615,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: adapterAddress,
@@ -2694,7 +2643,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -2706,7 +2654,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: adapterAddress,
@@ -2754,7 +2701,6 @@ describe('SmartAccountsRegistry', function () {
       const msgs1 = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount1,
         dstAddress,
         tweak,
@@ -2768,7 +2714,6 @@ describe('SmartAccountsRegistry', function () {
       const msgs2 = await depositKit.prepareDepositMsgs(
         txId2,
         vout,
-        timestamp,
         amount2,
         dstAddress,
         tweak,
@@ -2795,7 +2740,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         amount,
         dstAddress,
         tweak,
@@ -2807,7 +2751,6 @@ describe('SmartAccountsRegistry', function () {
         toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: adapterAddress,
@@ -2849,7 +2792,6 @@ describe('SmartAccountsRegistry', function () {
       const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
-        timestamp,
         depositAmount,
         dstAddress,
         tweak,
@@ -2884,7 +2826,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -2908,7 +2849,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -2950,7 +2890,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC: pDC, proofDC: prDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -2965,7 +2904,6 @@ describe('SmartAccountsRegistry', function () {
             toLockPendingSet({
               txId,
               vout,
-              timestamp,
               value: amount,
               defiAddress: dstAddress,
               defiAdapterAddress: ethers.ZeroAddress,
@@ -2990,7 +2928,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, payloadDChash, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -3004,7 +2941,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -3065,7 +3001,6 @@ describe('SmartAccountsRegistry', function () {
             toLockPendingSet({
               txId,
               vout: vout1,
-              timestamp,
               value: amount,
               defiAddress: dstAddress,
               defiAdapterAddress: ethers.ZeroAddress,
@@ -3099,7 +3034,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -3113,7 +3047,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -3158,7 +3091,6 @@ describe('SmartAccountsRegistry', function () {
             toLockPendingSet({
               txId,
               vout: i,
-              timestamp,
               value: amount,
               defiAddress: dstAddress,
               defiAdapterAddress: ethers.ZeroAddress,
@@ -3200,7 +3132,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -3215,7 +3146,6 @@ describe('SmartAccountsRegistry', function () {
         const tx = await sar.connect(operator).verifyAndStoreLockData(toLockPendingSet({
           txId,
           vout,
-          timestamp,
           value: amount,
           defiAddress: dstAddress,
           defiAdapterAddress: ethers.ZeroAddress,
@@ -3236,7 +3166,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -3282,7 +3211,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -3307,7 +3235,6 @@ describe('SmartAccountsRegistry', function () {
         ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           tweak,
@@ -3321,7 +3248,6 @@ describe('SmartAccountsRegistry', function () {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress: ethers.ZeroAddress,
@@ -3376,14 +3302,12 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(8);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             await deliverUtxoData(
               sar,
               operator,
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               dstAddress,
               ethers.ZeroAddress,
@@ -3448,7 +3372,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(8);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             utxos.push({
               txId,
               vout,
@@ -3461,7 +3384,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               recipient.address,
               ethers.ZeroAddress,
@@ -3526,7 +3448,6 @@ describe('SmartAccountsRegistry', function () {
           // Build and deliver locks
           const vout = randomBigInt(8);
           const value = 100_000n * BigInt(i + 1);
-          const timestamp = Date.now() / 1000 - i;
           utxos.push({
             txId,
             vout,
@@ -3539,7 +3460,6 @@ describe('SmartAccountsRegistry', function () {
             mailbox,
             txId,
             vout,
-            timestamp,
             value,
             recipient.address,
             ethers.ZeroAddress,
@@ -3595,7 +3515,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           vout,
-          timestamp,
           amount,
           dstAddress,
           ethers.ZeroAddress,
@@ -3624,7 +3543,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           vout,
-          timestamp,
           randomBigInt(8),
           dstAddress,
           ethers.ZeroAddress,
@@ -3658,7 +3576,6 @@ describe('SmartAccountsRegistry', function () {
         const { payloadDC: payloadDCAdapter, proofDC: proofDCAdapter } = await depositKit.prepareDepositMsgs(
           txId,
           vout,
-          timestamp,
           depositAmount,
           dstAddress,
           tweak,
@@ -3737,7 +3654,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = BigInt(i);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             utxos.push({
               txId,
               vout
@@ -3749,7 +3665,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               recipient.address,
               ethers.ZeroAddress,
@@ -3860,7 +3775,6 @@ describe('SmartAccountsRegistry', function () {
             // Build and deliver locks
             const vout = randomBigInt(i);
             const value = 100_000n * BigInt(i + 1);
-            const timestamp = Date.now() / 1000 - i;
             totalDeposited += value;
             await deliverUtxoData(
               sar,
@@ -3868,7 +3782,6 @@ describe('SmartAccountsRegistry', function () {
               mailbox,
               txId,
               vout,
-              timestamp,
               value,
               dstAddress,
               ethers.ZeroAddress,
@@ -3917,7 +3830,6 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < numberOfUtxos; i++) {
         const vout = BigInt(i);
         const value = 100_000n * BigInt(i + 1);
-        const timestamp = Date.now() / 1000 - i;
         totalDeposited += value;
         utxos.push({
           txId,
@@ -3932,7 +3844,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(vout),
-          Number(timestamp),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -4285,7 +4196,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(v),
-          Number(ts),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -4408,7 +4318,6 @@ describe('SmartAccountsRegistry', function () {
           mailbox,
           txId,
           Number(v),
-          Number(ts),
           Number(value),
           dstAddress,
           ethers.ZeroAddress,
@@ -4607,7 +4516,6 @@ describe('SmartAccountsRegistry', function () {
             toLockPendingSet({
               txId,
               vout,
-              timestamp,
               value: amount,
               defiAddress: dstAddress,
               defiAdapterAddress: ethers.ZeroAddress,

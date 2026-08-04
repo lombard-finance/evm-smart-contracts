@@ -41,7 +41,6 @@ export const RECIPIENT_ADDRESS = '0x2A022C1B66b03798d47cFc5527B57009dAE33688';
 export const txId = '0x76b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e'; // TxId in reversed byte order
 export const txId2 = '0x77b7f1d06f5cd3545bb4cab220644b392fe4f9d82d377a01032040dc4d02bb0e';
 export const vout = 0;
-export const timestamp = Math.round(Date.now() / 1000) - 1;
 export const amount = 12345;
 export const dstAddress = RECIPIENT_ADDRESS;
 export const pubKey = '0xb54c968d620c7af3ab52442c001a439ecfc1bedfa2dba675fe046b2dc61b9616';
@@ -66,7 +65,6 @@ export const unlockAddressScript1 = '0x001482fdc2096f676b2110b4b8443b74a1acc3669
 export function toLockPendingSet(msg: {
   txId: string;
   vout: number | bigint;
-  timestamp: number | bigint;
   value: number | bigint;
   defiAddress: string;
   defiAdapterAddress: string;
@@ -117,7 +115,6 @@ export async function deliverUtxoData(
   mailbox: Mailbox & Addressable,
   txId: string,
   vout: number | bigint,
-  timestamp: number,
   amount: number | bigint,
   dstAddress: string,
   defiAdapterAddress: string,
@@ -130,7 +127,6 @@ export async function deliverUtxoData(
   signer: Signer
 ): Promise<ContractTransactionResponse> {
   const nonce = Number(randomBigInt(8));
-  const ts = Math.round(timestamp);
   const payloadDC = getGMPPayload(
     LEDGER_MAILBOX,
     LEDGER_CHAIN_ID,
@@ -151,7 +147,6 @@ export async function deliverUtxoData(
     toLockPendingSet({
       txId,
       vout,
-      timestamp: ts,
       value: amount,
       defiAddress: dstAddress,
       defiAdapterAddress,
@@ -175,7 +170,6 @@ export interface BsaDepositKit {
   prepareDepositMsgs(
     txId: string,
     vout: number | bigint,
-    timestamp: number,
     amount: number | bigint,
     dstAddress: string,
     tweak: string,
@@ -206,7 +200,6 @@ export function createBsaDepositKit(ctx: {
     async prepareDepositMsgs(
       txId,
       vout,
-      timestamp,
       amount,
       dstAddress,
       tweak,
@@ -239,7 +232,6 @@ export function createBsaDepositKit(ctx: {
           toLockPendingSet({
             txId,
             vout,
-            timestamp,
             value: amount,
             defiAddress: dstAddress,
             defiAdapterAddress,

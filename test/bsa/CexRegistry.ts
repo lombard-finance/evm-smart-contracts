@@ -265,7 +265,6 @@ describe('CexRegistry', () => {
       toLockPendingSet({
         txId,
         vout,
-        timestamp: depositTimestamp,
         value: amount,
         defiAddress: defiAddr,
         defiAdapterAddress: ethers.ZeroAddress,
