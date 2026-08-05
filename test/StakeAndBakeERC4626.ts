@@ -21,7 +21,8 @@ import {
   NEW_VALSET,
   randomBigInt,
   Signer,
-  signPayload
+  signPayload,
+  UNLIMITED_MINTER_CONFIG
 } from './helpers';
 import {
   AssetRouter,
@@ -70,7 +71,7 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
 
     [_, owner, signer1, signer2, signer3, notary1, operator, pauser, treasury] = await getSignersWithPrivateKeys();
 
-    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address], true, true);
     consortium.address = await consortium.getAddress();
     await consortium
       .connect(owner)
@@ -79,19 +80,21 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
     stakedLbtc = await initStakedLBTC(owner.address, treasury.address);
     stakedLbtcBytes = encode(['address'], [stakedLbtc.address]);
 
-    stakeAndBake = await deployContract<StakeAndBake & Addressable>('StakeAndBake', [
-      stakedLbtc.address,
-      owner.address,
-      operator.address,
-      1,
-      owner.address,
-      pauser.address,
-      1_000_000
-    ]);
+    stakeAndBake = await deployContract<StakeAndBake & Addressable>(
+      'StakeAndBake',
+      [stakedLbtc.address, owner.address, operator.address, 1, owner.address, pauser.address, 1_000_000],
+      true,
+      true
+    );
     stakeAndBake.address = await stakeAndBake.getAddress();
 
     // Mailbox
-    mailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+    mailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, 0n, 0n],
+      true,
+      true
+    );
     mailbox.address = await mailbox.getAddress();
     await mailbox.connect(owner).grantRole(await mailbox.TREASURER_ROLE(), treasury);
     await mailbox.connect(owner).grantRole(await mailbox.PAUSER_ROLE(), pauser);
@@ -102,14 +105,12 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
     ratioFeed.address = await ratioFeed.getAddress();
 
     // AssetRouter
-    assetRouter = await deployContract<AssetRouter & Addressable>('AssetRouter', [
-      owner.address,
-      0n,
-      LEDGER_CHAIN_ID,
-      BITCOIN_CHAIN_ID,
-      mailbox.address,
-      ethers.ZeroAddress
-    ]);
+    assetRouter = await deployContract<AssetRouter & Addressable>(
+      'AssetRouter',
+      [owner.address, 0n, LEDGER_CHAIN_ID, BITCOIN_CHAIN_ID, mailbox.address, ethers.ZeroAddress],
+      true,
+      true
+    );
     assetRouter.address = await assetRouter.getAddress();
     assetRouterBytes = encode(['address'], [assetRouter.address]);
     await assetRouter.connect(owner).changeOracle(stakedLbtc.address, ratioFeed.address);
@@ -121,6 +122,8 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
     await mailbox.connect(owner).setSenderConfig(assetRouter.address, 516, true);
     await stakedLbtc.connect(owner).changeAssetRouter(assetRouter.address);
     await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), assetRouter.address);
+    await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MANAGER_ROLE(), owner);
+    await stakedLbtc.connect(owner).setMinterLimit(assetRouter.address, UNLIMITED_MINTER_CONFIG);
 
     vault = await deployContract<ERC4626Mock & Addressable>('ERC4626Mock', [stakedLbtc.address], false);
     vault.address = await vault.getAddress();

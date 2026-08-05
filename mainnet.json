@@ -15,7 +15,8 @@
       "LombardTokenPool": "0xac82d09D3BaE049C2119f5940ad517E6f1e9E453"
     },
     "lombard": {
-      "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_general": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_strategies": "0x4cfdca28291f796e4ad511521c90da56206b075d",
       "StakedLBTC": "0x8236a87084f8B84306f72007F36F2618A5634494",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
@@ -23,8 +24,29 @@
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
       "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
       "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
-      "GMPBasculeV1": "0xC3ecFE771564e3f28CFB7a9b203F4d10279338eD"
+      "GMPBasculeV1": "0xC3ecFE771564e3f28CFB7a9b203F4d10279338eD",
+      "BlocklistOracle": "0xc94B1E74aa3B5695D25b323cd0333fc2dBaada16",
+      "DirectConverter": "0x6647Bf1C4214096B97145E0B23CF41C54A46CDd3",
+      "ChainlinkConverter_StakedLBTC": "0xecc0282C71bA63d58c0dD2282125566045A8F777"
     },
+    "implementations": {
+      "MAWARS-0.0.1": "0xd0cda8cd1a9e2f33b0c18521707ada3aa1947fe2",
+      "Shard": "0x7500d12d1fe6405376fFceB184f71C3112D40A4c"
+    },
+    "strategies": [
+      {
+        "symbol": "BTCoc",
+        "address": "0xf14F678d9c05798ba61652a950a05D74aD2E0A6C",
+        "implementation": "MAWARS-0.0.1",
+        "shards": {
+          "btcoc-main": {
+            "network": "mainnet",
+            "Shard": "0xDde9898A9f80aF2d9fbBb48B92FB2677a3b62dFD",
+            "MerkleAllowlistValidator": "0x5D84449068792B56663e4796A5AC117D90D06602"
+          }
+        }
+      }
+    ],
     "fbtc": {
       "FBTCPartnerVault": "0x838F0C257aB27856EE9be57f776b186140834b58",
       "FBTC": "0xC96dE26018A54D51c097160568752c4E3BD6C364",
@@ -35,7 +57,8 @@
       "Router": "0x80226fc0Ee2b096224EeAc085Bb9a8cba1146f7D",
       "RMN": "0x411dE17f12D1A34ecC7F45f49844626267c75e81",
       "LombardTokenPoolV2_stakedLBTC": "0x88E18636EfFC3b3cd520FC72B710eb99C0017BC7",
-      "LombardTokenPoolV2_nativeLBTC": "0xBA59cF1c1563a9B93A8C5D70F8E445eaCa9842D0"
+      "LombardTokenPoolV2_nativeLBTC": "0xBA59cF1c1563a9B93A8C5D70F8E445eaCa9842D0",
+      "LombardCrossChainVaultAdapter_btcoc": "0x33d25a5766708e84a55004b63f9affd97c96a5e8"
     },
     "stakeAndBake": {
       "StakeAndBake_stakedLBTC_Veda": "0xC8bbF6153D7Ba105f1399D992ebd32B0541996ef",
@@ -263,18 +286,20 @@
       "TimeLock": "0x",
       "Deployer": ["0x3f6bf1c36ccbb59eaf8415301a0cec73c344a079"]
     },
+    "deprecated": {
+      "Bridge": "0xA869817b48b25EeE986bdF4bE04062e6fd2C418B",
+      "CLAdapter": "0x80A23cB6eCEDa270889Eb165C41f55bcd300053c",
+      "LombardTokenPool": "0xe361310Fa58841F323638d4ab5E2032F94F790D6"
+    },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
-      "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
-      "Bridge": "0xA869817b48b25EeE986bdF4bE04062e6fd2C418B"
+      "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4"
     },
     "chainlink": {
       "ChainSelector": "3461204551265785888",
       "Router": "0xca7c90A52B44E301AC01Cb5EB99b2fD99339433A",
-      "RMN": "0x3A293fa336E118900AD0f2EcfeC0DAa6A4DeDaA1",
-      "CLAdapter": "0x80A23cB6eCEDa270889Eb165C41f55bcd300053c",
-      "LombardTokenPool": "0xe361310Fa58841F323638d4ab5E2032F94F790D6"
+      "RMN": "0x3A293fa336E118900AD0f2EcfeC0DAa6A4DeDaA1"
     },
     "cubist": {
       "BasculeV2": "0x862Cbca3a521858416EE08208455984EE6681420"
@@ -288,7 +313,9 @@
       "Deployer": ["0x3f6bf1c36ccbb59eaf8415301a0cec73c344a079"]
     },
     "deprecated": {
-      "Bridge": "0xA869817b48b25EeE986bdF4bE04062e6fd2C418B"
+      "Bridge": "0xA869817b48b25EeE986bdF4bE04062e6fd2C418B",
+      "CLAdapter": "0xc329793Df473B8422efE6652bfDCb5fC6c8C2037",
+      "LombardTokenPool": "0x087ae6eD810A22A4Ec26c4ef1A59D79d48a16B5C"
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
@@ -305,8 +332,6 @@
       "ChainSelector": "2459028469735686113",
       "Router": "0x7c19b79D2a054114Ab36ad758A36e92376e267DA",
       "RMN": "0x32270E4FA459cA47ae0334488e27ffb9bC9aB4a1",
-      "CLAdapter": "0xc329793Df473B8422efE6652bfDCb5fC6c8C2037",
-      "LombardTokenPool": "0x087ae6eD810A22A4Ec26c4ef1A59D79d48a16B5C",
       "LombardTokenPoolV2_stakedLBTC": "0xE4B5166b1D60C2208A934176522461c470A37d56",
       "LombardTokenPoolV2_nativeLBTC": "0xf1fc1bE000Db6fa2193aB75E461a5603400d031F"
     },
@@ -345,10 +370,12 @@
       "TimeLock": "0x2e1871Fc8ac793dCf2A74Ce004eE21D913763565",
       "Deployer": ["0x3f6bf1c36ccbb59eaf8415301a0cec73c344a079"]
     },
+    "deprecated": {
+      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF"
+    },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
-      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF"
+      "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4"
     }
   },
   "bob": {
@@ -372,7 +399,8 @@
       "Deployer": ["0x3f6bf1c36ccbb59eaf8415301a0cec73c344a079"]
     },
     "lombard": {
-      "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_general": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_strategies": "0x4cfdca28291f796e4ad511521c90da56206b075d",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -380,7 +408,14 @@
       "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
       "BridgeTokenAdapter": "0x85D1D52e11290F174444d21C2a167bEDBE36e4d2",
       "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
-      "GMPBasculeV1": "0xC409f4a25065e64eA754dDa4fA8c3Ea6544fcF2F"
+      "GMPBasculeV1": "0xC409f4a25065e64eA754dDa4fA8c3Ea6544fcF2F",
+      "ShareToken_BTCoc": "0xf14F678d9c05798ba61652a950a05D74aD2E0A6C"
+    },
+    "libraries": {
+      "RateLimitsV2": "0xa75f006ecD8d157E336a4238f0e7Eb54dff3CA58"
+    },
+    "implementations": {
+      "ShareToken": "0xdBa5238aF3644c64D3A2f2bEd4577Dd487bEed44"
     },
     "avalanche": {
       "BridgeToken": "0x152b9d0FdC40C096757F570A51E494bd4b943E50"

@@ -17,7 +17,8 @@ import {
   NEW_VALSET,
   randomBigInt,
   Signer,
-  signPayload
+  signPayload,
+  UNLIMITED_MINTER_CONFIG
 } from './helpers';
 
 const GLOBAL_MAX_PAYLOAD_SIZE = 10000n;
@@ -52,23 +53,28 @@ describe('Mailbox', function () {
     lChainId = encode(['uint256'], [chainId]);
 
     // for both chains
-    consortium = await deployContract<Consortium & Addressable>('Consortium', [deployer.address]);
+    consortium = await deployContract<Consortium & Addressable>('Consortium', [deployer.address], true, true);
     consortium.address = await consortium.getAddress();
     await consortium.setInitialValidatorSet(getPayloadForAction([1, [notary.publicKey], [1], 1, 1], NEW_VALSET));
 
-    smailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-      owner.address,
-      consortium.address,
-      DEFAULT_FEE_PER_BYTE,
-      0n
-    ]);
+    smailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, DEFAULT_FEE_PER_BYTE, 0n],
+      true,
+      true
+    );
     smailbox.address = await smailbox.getAddress();
     sMailboxBytes = encode(['address'], [smailbox.address]);
     await smailbox.connect(owner).grantRole(await smailbox.PAUSER_ROLE(), pauser);
     await smailbox.connect(owner).grantRole(await smailbox.TREASURER_ROLE(), treasury);
     await smailbox.connect(owner).setDefaultMaxPayloadSize(1000);
 
-    dmailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+    dmailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, 0n, 0n],
+      true,
+      true
+    );
     dmailbox.address = await dmailbox.getAddress();
     dMailboxBytes = encode(['address'], [dmailbox.address]);
     await dmailbox.connect(owner).grantRole(await smailbox.PAUSER_ROLE(), pauser);
@@ -340,7 +346,12 @@ describe('Mailbox', function () {
       before(async () => {
         await snapshot.restore();
         globalNonce = 1;
-        smailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+        smailbox = await deployContract<Mailbox & Addressable>(
+          'Mailbox',
+          [owner.address, consortium.address, 0n, 0n],
+          true,
+          true
+        );
         smailbox.address = await smailbox.getAddress();
         await smailbox.connect(owner).enableMessagePath(lChainId, dMailboxBytes, 1);
       });
@@ -402,7 +413,12 @@ describe('Mailbox', function () {
         await snapshot.restore();
         globalNonce = 1;
         configSender = signer2;
-        smailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+        smailbox = await deployContract<Mailbox & Addressable>(
+          'Mailbox',
+          [owner.address, consortium.address, 0n, 0n],
+          true,
+          true
+        );
         smailbox.address = await smailbox.getAddress();
         await smailbox.connect(owner).enableMessagePath(lChainId, dMailboxBytes, 1);
 
@@ -618,6 +634,7 @@ describe('Mailbox', function () {
       token = await initStakedLBTC(owner.address, rndAddr.address);
       dummy = signer2;
       await token.connect(owner).grantRole(await token.MINTER_ROLE(), owner.address);
+      await token.connect(owner).setMinterLimit(owner.address, UNLIMITED_MINTER_CONFIG);
       await token.connect(owner)['mint(address,uint256)'](dummy, e18);
     });
 
@@ -1000,12 +1017,12 @@ describe('Mailbox', function () {
       });
 
       it('other mailbox on dst chain can receive this message', async () => {
-        const newDstMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-          owner.address,
-          consortium.address,
-          0n,
-          0n
-        ]);
+        const newDstMailbox = await deployContract<Mailbox & Addressable>(
+          'Mailbox',
+          [owner.address, consortium.address, 0n, 0n],
+          true,
+          true
+        );
         newDstMailbox.address = await newDstMailbox.getAddress();
         await newDstMailbox.connect(owner).enableMessagePath(lChainId, encode(['address'], [smailbox.address]), 2);
 
@@ -1194,12 +1211,12 @@ describe('Mailbox', function () {
 
       before(async () => {
         await snapshot.restore();
-        unknownMailbox = await deployContract<Mailbox & Addressable>('Mailbox', [
-          owner.address,
-          consortium.address,
-          0,
-          0n
-        ]);
+        unknownMailbox = await deployContract<Mailbox & Addressable>(
+          'Mailbox',
+          [owner.address, consortium.address, 0, 0n],
+          true,
+          true
+        );
         unknownMailbox.address = await unknownMailbox.getAddress();
       });
       let nonce = 1;
