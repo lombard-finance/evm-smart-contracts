@@ -121,7 +121,6 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     console.log(`Signer:     ${accounts.signer.address}`);
     console.log(`Minter:     ${accounts.minter.address}`);
     console.log(`Claimer:    ${accounts.claimer.address}`);
-    console.log(`Rebalancer: ${accounts.rebalancer.address}`);
     console.log(`DeFi admin: ${accounts.defiAdmin.address}`);
 
     const addresses: DeployedAddresses = {};
@@ -223,7 +222,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     await tx.wait();
     tx = await smartAccountsRegistry
       .connect(accounts.owner)
-      .grantRole(await smartAccountsRegistry.REBALANCE_ADMIN_ROLE(), accounts.rebalancer.address);
+      .grantRole(await smartAccountsRegistry.REBALANCE_ADMIN_ROLE(), accounts.operator.address);
     await tx.wait();
     tx = await smartAccountsRegistry
       .connect(accounts.owner)
