@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.24;
 
-import {IAdvancedPoolHooks} from "@chainlink/contracts-ccip-2.0.0/contracts/interfaces/IAdvancedPoolHooks.sol";
-import {IPoolV2} from "@chainlink/contracts-ccip-2.0.0/contracts/interfaces/IPoolV2.sol";
+import {IAdvancedPoolHooks} from "@chainlink/contracts-ccip-2.1.0/contracts/interfaces/IAdvancedPoolHooks.sol";
+import {IPoolV2} from "@chainlink/contracts-ccip-2.1.0/contracts/interfaces/IPoolV2.sol";
 import {ITypeAndVersion} from "@chainlink/contracts/src/v0.8/shared/interfaces/ITypeAndVersion.sol";
 import {IPolicyEngine} from "@chainlink/ace/packages/policy-management/src/interfaces/IPolicyEngine.sol";
 
-import {CCVConfigValidation} from "@chainlink/contracts-ccip-2.0.0/contracts/libraries/CCVConfigValidation.sol";
-import {Pool} from "@chainlink/contracts-ccip-2.0.0/contracts/libraries/Pool.sol";
+import {CCVConfigValidation} from "@chainlink/contracts-ccip-2.1.0/contracts/libraries/CCVConfigValidation.sol";
+import {Pool} from "@chainlink/contracts-ccip-2.1.0/contracts/libraries/Pool.sol";
 import {AuthorizedCallers} from "@chainlink/contracts/src/v0.8/shared/access/AuthorizedCallers.sol";
 
 import {EnumerableSet} from "@openzeppelin/contracts-5.3.0/utils/structs/EnumerableSet.sol";

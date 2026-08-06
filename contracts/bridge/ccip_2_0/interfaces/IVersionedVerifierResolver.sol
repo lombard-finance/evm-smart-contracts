@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {ICrossChainVerifierResolver} from "@chainlink/contracts-ccip-2.0.0/contracts/interfaces/ICrossChainVerifierResolver.sol";
+import {ICrossChainVerifierResolver} from "@chainlink/contracts-ccip-2.1.0/contracts/interfaces/ICrossChainVerifierResolver.sol";
 
 interface IVersionedVerifierResolver is ICrossChainVerifierResolver {
 
