@@ -277,7 +277,7 @@ describe('CexRegistry', () => {
     );
     const { payloadDC, proofDC } = await prepareLockConfirmed(amount, vout, defiAddr);
     await mailbox.connect(defiAccount).deliverAndHandle(payloadDC, proofDC);
-    expect(await sar.getUTXOStatus(txId, vout)).to.equal(2);
+    expect((await sar.getUTXODetails(ethers.ZeroAddress, txId, vout)).status).to.equal(2);
   }
 
   describe('Deployment', () => {

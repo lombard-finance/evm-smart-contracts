@@ -99,6 +99,11 @@ describe('SmartAccountsRegistry', function () {
   const anchorValue = 330;
   const nonce = 1;
 
+  // A utxo's outpoint-wide status, which `getUTXODetails` reports for the zero
+  // address — there is no dedicated status getter.
+  const utxoStatus = async (txIdArg: string, voutArg: number | bigint) =>
+    (await sar.getUTXODetails(ethers.ZeroAddress, txIdArg, voutArg)).status;
+
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
     [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, rebalancer, defiAdmin] =
@@ -603,9 +608,7 @@ describe('SmartAccountsRegistry', function () {
       ));
     });
 
-    it('getUTXOStatus before lock', async () => {
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
-
+    it('getUTXODetails before lock', async () => {
       const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       expect(details.status).to.be.equal(0n); // Unknown
       expect(details.utxo.txId).to.be.equal('0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -660,7 +663,7 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
       await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
 
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
@@ -752,7 +755,7 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(mailbox, 'MessageSent')
         .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
 
-      expect(await sar.getUTXOStatus(txId, newVout)).to.be.equal(5); // Rejected
+      expect(await utxoStatus(txId, newVout)).to.be.equal(5); // Rejected
 
       const balanceAfter = await sar.currentBalance(recipient);
       expect(balanceAfter - balanceBefore).to.be.eq(0);
@@ -772,7 +775,7 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(ethers.ZeroAddress, recipient, amount);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
 
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
 
       const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
@@ -991,7 +994,7 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(sar, 'LockPending')
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
 
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
       const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
 
       expect(details.utxo.value).to.be.eq(lock.value);
@@ -1023,8 +1026,8 @@ describe('SmartAccountsRegistry', function () {
 
       const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[0])).utxo.tweakKey;
       const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[1])).utxo.tweakKey;
-      expect(await sar.getUTXOStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
-      expect(await sar.getUTXOStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
@@ -1088,7 +1091,7 @@ describe('SmartAccountsRegistry', function () {
         await expect(tx)
           .to.emit(nativeLbtc, 'Transfer')
           .withArgs(ethers.ZeroAddress, recipient, amount);
-        expect(await sar.getUTXOStatus(txId, vouts[i])).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vouts[i])).to.be.equal(2); // CollateralActive
       }
 
       expect((await sar.currentBalance(recipient)) - balanceBefore).to.be.eq(amount * vouts.length);
@@ -1288,7 +1291,7 @@ describe('SmartAccountsRegistry', function () {
       for (const vout of vouts) {
         // the outpoint is not in the global list at all: it is bound to an
         // account only once the Ledger confirms it
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+        expect(await utxoStatus(txId, vout)).to.be.equal(0); // Unknown
         const details = await sar.getUTXODetails(dstAddress, txId, vout);
         expect(details.status).to.be.equal(SIGNATURES_PENDING);
         // not bound to anybody yet
@@ -1316,7 +1319,7 @@ describe('SmartAccountsRegistry', function () {
       // The outpoint is not bound to anybody yet — this is exactly the moment the
       // depositor checks the signatures and the unlock script against the tweak
       // they are about to pay to.
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+      expect(await utxoStatus(txId, vout)).to.be.equal(0); // Unknown
       const [details, tweakOut, unlockScriptOut] = await sar.getUTXODetailsWithTweak(dstAddress, txId, vout);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.value).to.be.equal(amount);
@@ -1436,7 +1439,7 @@ describe('SmartAccountsRegistry', function () {
         unlockAddressScript
       );
       await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
       expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
       expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
     });
@@ -1489,7 +1492,7 @@ describe('SmartAccountsRegistry', function () {
       for (let i = 0; i < vouts.length; i++) {
         // completed, but still the depositor's own record awaiting the Ledger
         expect(await statusForAccount(vouts[i])).to.be.equal(1); // CollateralPending
-        expect(await sar.getUTXOStatus(txId, vouts[i])).to.be.equal(0); // Unknown
+        expect(await utxoStatus(txId, vouts[i])).to.be.equal(0); // Unknown
         const details = await detailsForAccount(vouts[i]);
         expect(details.utxo.operatorUnlockSig).to.be.deep.eq(completions[i].operatorUnlockSig);
         expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.eq(
@@ -1518,7 +1521,7 @@ describe('SmartAccountsRegistry', function () {
           .to.emit(nativeLbtc, 'Transfer')
           .withArgs(ethers.ZeroAddress, recipient, amount);
         // the record has moved from the depositor's namespace into the global list
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
         expect(await ownerOf(vout)).to.be.equal(dstAddress);
         expect(await statusForAccount(vout)).to.be.equal(2); // CollateralActive
       }
@@ -1575,7 +1578,7 @@ describe('SmartAccountsRegistry', function () {
           unlockAddressScript
         );
         await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
       };
 
       it('releases the escrow of a completed registration to the treasurer', async function () {
@@ -1665,7 +1668,7 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           })
         );
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
         await expect(
           sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
         ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
@@ -1781,7 +1784,7 @@ describe('SmartAccountsRegistry', function () {
       // the pre-registration is untouched and can still be completed, so the
       // message is simply redeliverable once the operator has signed
       expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+      expect(await utxoStatus(txId, vout)).to.be.equal(0); // Unknown
     });
 
     it('reject() honours the time limit in force when the fee was escrowed', async function () {
@@ -1873,7 +1876,7 @@ describe('SmartAccountsRegistry', function () {
           unlockAddressScript
         })
       );
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
 
       // but the confirmation refuses the mint and reports it back to the Ledger
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
@@ -1907,7 +1910,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx)
         .to.emit(mailbox, 'MessageSent')
         .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rejectedPayload);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
     });
 
     it('completeLockData() cannot sign a registration the depositor rejected', async function () {
@@ -1982,7 +1985,7 @@ describe('SmartAccountsRegistry', function () {
         unlockAddressScript
       );
       await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+      expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
       await mine(registrationTimeLimit);
 
       // the stranded escrow is still the depositor's to reclaim: an unsigned record
@@ -2064,7 +2067,7 @@ describe('SmartAccountsRegistry', function () {
       const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
       await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(claimableBefore);
     });
 
@@ -2105,7 +2108,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
       await expect(mintTx).to.changeEtherBalance(recipient, 0n);
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+      expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       // ...and the fee still compensates the operator's processing costs
       expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
     });
@@ -2159,7 +2162,7 @@ describe('SmartAccountsRegistry', function () {
         expect((await detailsForAccount(vout, signer1.address)).account).to.be.equal(signer1.address);
         expect((await detailsForAccount(vout, dstAddress)).account).to.be.equal(dstAddress);
         // and nothing is claimed in the global list yet
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0); // Unknown
+        expect(await utxoStatus(txId, vout)).to.be.equal(0); // Unknown
       });
 
       it('mints to the recipient the Ledger names, not to the front-runner', async function () {
@@ -2194,7 +2197,7 @@ describe('SmartAccountsRegistry', function () {
         expect((await nativeLbtc.balanceOf(signer1.address)) - attackerBalanceBefore).to.be.equal(0n);
 
         // the victim's record moved into the global list...
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
         expect(await ownerOf(vout)).to.be.equal(dstAddress);
         // ...while the attacker's is left where it was, unreachable
         expect(await statusForAccount(vout, signer1.address)).to.be.equal(1); // CollateralPending
@@ -2267,7 +2270,7 @@ describe('SmartAccountsRegistry', function () {
         );
         const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
         await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+        expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       });
 
       it('a LockConfirmed disagreeing with operator-stored lock data is refused', async function () {
@@ -2305,7 +2308,7 @@ describe('SmartAccountsRegistry', function () {
 
         const mintTx = await mailbox.connect(operator).deliverAndHandle(msgs.payloadDC, msgs.proofDC);
         await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5); // Rejected
+        expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       });
 
       it("reusing the victim's tweak gains the attacker nothing", async function () {
@@ -2373,7 +2376,7 @@ describe('SmartAccountsRegistry', function () {
           const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
           const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
           mintGas += (await mintTx.wait())!.gasUsed;
-          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+          expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
         }
 
         const total = storeGas + completeGas + mintGas;
@@ -2437,7 +2440,7 @@ describe('SmartAccountsRegistry', function () {
           msgBody: buildLockConfirmedPayload(txId, vout, amount, account)
         };
         const tx = await sar.connect(asMailbox).handlePayload(payload);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
         return (await tx.wait())!.gasUsed;
       };
 
@@ -2510,7 +2513,7 @@ describe('SmartAccountsRegistry', function () {
         );
         const { proof: proofDC } = await signPayload(notaries, sigFlags, payloadDC);
         const tx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
         return (await tx.wait())!.gasUsed;
       };
 
@@ -2592,7 +2595,7 @@ describe('SmartAccountsRegistry', function () {
 
       // another account's records are a separate namespace: not blocked
       await oneStepForAccount(signer1.address);
-      expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
       expect(await ownerOf(vout)).to.be.equal(signer1.address);
     });
   });
@@ -2840,7 +2843,7 @@ describe('SmartAccountsRegistry', function () {
         await expect(rTx)
           .to.emit(sar, 'LockRejected')
           .withArgs(recipient.address, txId, 0);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(0);
+        expect(await utxoStatus(txId, vout)).to.be.equal(0);
         expect(await sar.isUTXORejected(recipient, txId, vout)).to.be.true;
       });
 
@@ -2860,7 +2863,7 @@ describe('SmartAccountsRegistry', function () {
           })
         );
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        expect(await utxoStatus(txId, vout)).to.be.equal(1);
       });
 
       it('deliverAndHandle() rejects LockCompleted', async function () {
@@ -2951,7 +2954,7 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           })
         );
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        expect(await utxoStatus(txId, vout)).to.be.equal(1);
       });
 
       it('reject() by recipient after LockPending delivered', async function () {
@@ -2960,7 +2963,7 @@ describe('SmartAccountsRegistry', function () {
         await expect(rTx)
           .to.emit(sar, 'LockRejected')
           .withArgs(recipient.address, txId, 0);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        expect(await utxoStatus(txId, vout)).to.be.equal(1);
       });
 
       it('deliverAndHandle() LockConfirmed sends back GMP LockDiscarded', async function () {
@@ -2989,7 +2992,7 @@ describe('SmartAccountsRegistry', function () {
           .to.emit(mailbox, 'MessageSent')
           .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(5);
+        expect(await utxoStatus(txId, vout)).to.be.equal(5);
 
         expect(await nativeLbtc.totalSupply()).to.be.eq(totalSupplyBefore);
       });
@@ -3013,7 +3016,7 @@ describe('SmartAccountsRegistry', function () {
           )
         ).to.be.revertedWithCustomError(sar, 'WrongUnlockScriptAddress');
 
-        expect(await sar.getUTXOStatus(txId, vout1)).to.be.equal(0);
+        expect(await utxoStatus(txId, vout1)).to.be.equal(0);
       });
 
       it('deliverAndHandle() rejects repeated LockConfirmed', async function () {
@@ -3083,7 +3086,7 @@ describe('SmartAccountsRegistry', function () {
           await expect(tx)
             .to.emit(sar, 'LockRejected')
             .withArgs(recipient.address, utxo.txId, utxo.vout);
-          expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.equal(0);
+          expect(await utxoStatus(utxo.txId, utxo.vout)).to.be.equal(0);
         }
 
         for (let i = 0; i < numberOfUtxos; i++) {
@@ -3102,7 +3105,7 @@ describe('SmartAccountsRegistry', function () {
             })
           );
 
-          expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+          expect(await utxoStatus(txId, vout)).to.be.equal(1);
         }
       });
 
@@ -3158,7 +3161,7 @@ describe('SmartAccountsRegistry', function () {
         await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
       });
 
       it('reject() between LockPending and LockConfirmed', async function () {
@@ -3222,7 +3225,7 @@ describe('SmartAccountsRegistry', function () {
           })
         );
 
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.equal(1);
+        expect(await utxoStatus(txId, vout)).to.be.equal(1);
       });
     });
 
@@ -3262,7 +3265,7 @@ describe('SmartAccountsRegistry', function () {
 
         await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
         await sar.connect(rebalancer).rebalance(recipient, 100);
-        expect(await sar.getUTXOStatus(txId, vout)).to.be.eq(3n);
+        expect(await utxoStatus(txId, vout)).to.be.eq(3n);
 
         // prettier-ignore
         await expect(sar.connect(recipient).reject([{ txId, vout }]))
@@ -3355,7 +3358,7 @@ describe('SmartAccountsRegistry', function () {
               .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
           }
           for (const utxo of utxos) {
-            expect(await sar.getUTXOStatus(utxo.txId, utxo.vout)).to.be.eq(3n);
+            expect(await utxoStatus(utxo.txId, utxo.vout)).to.be.eq(3n);
           }
           const actualUtxos = await sar['getUTXOsForAccount(address)'](recipient);
           expect(actualUtxos).to.be.empty;
@@ -3901,7 +3904,7 @@ describe('SmartAccountsRegistry', function () {
           .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
-        const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
+        const status = await utxoStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
       }
       printMaxAndP95(gas);
@@ -3941,7 +3944,7 @@ describe('SmartAccountsRegistry', function () {
           .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, rPayload);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
 
-        const status = await sar.getUTXOStatus(utxo.txId, utxo.vout);
+        const status = await utxoStatus(utxo.txId, utxo.vout);
         expect(status).to.be.equal(4); // Unlocked
       }
       printMaxAndP95(gas);

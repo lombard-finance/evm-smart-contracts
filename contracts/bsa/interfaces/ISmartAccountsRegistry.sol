@@ -387,18 +387,6 @@ interface ISmartAccountRegistry {
     ) external view returns (bool isRejected_);
 
     /**
-     * Returns the status of a utxo.
-     *
-     * @param txId the txId of the utxo
-     * @param vout the vout of the utxo
-     * @return status the status of the utxo
-     */
-    function getUTXOStatus(
-        bytes32 txId,
-        uint32 vout
-    ) external view returns (UTXOStatus status);
-
-    /**
      * Returns the lock data of a utxo as seen by one account: the confirmed data
      * once the Ledger has bound this utxo to that account, and the data the
      * account pre-registered via `storeLockData` until then.
@@ -412,7 +400,8 @@ interface ISmartAccountRegistry {
      *      that account holds nothing for this utxo, even if the utxo is bound to
      *      somebody else. Pass the zero address to ask across accounts instead —
      *      "whose is this outpoint?" — which returns the bound account's data, with
-     *      `utxo.account` naming it.
+     *      `utxo.account` naming it. That zero-address form is also how to read a
+     *      utxo's outpoint-wide status, this being the only getter reporting it.
      *
      * @param account the destination account to look the utxo up for, or the zero
      *        address for whichever account the utxo is bound to
