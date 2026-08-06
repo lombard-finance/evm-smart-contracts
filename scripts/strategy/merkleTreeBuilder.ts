@@ -21,9 +21,8 @@
  *
  * Ruleset file resolution (in order of priority):
  *   1. --rules <path>       — use this file directly
- *   2. --chain-id + --contract — derive:
+ *   2. --chain-id + --contract — derive (requires STRATEGY_RULESET_ROOT):
  *        ${STRATEGY_RULESET_ROOT}/<chainId-32-byte-hex>/<validatorAddress>.[json|yaml]
- *      STRATEGY_RULESET_ROOT defaults to scripts/strategy/ruleset/
  *
  * Rule flags are inferred from field presence:
  *   - sender, to, value : flag set when the field is present and non-empty
@@ -31,6 +30,7 @@
  *   - selector          : flag set when present and non-empty — human-readable signature or hex bytes4 (pins data[0:4])
  */
 
+import './loadEnv';
 import { ethers } from 'ethers';
 import {
   loadRulesFile,
@@ -91,7 +91,8 @@ function main() {
     console.error('Error: --rule-name is required in proof mode');
     process.exit(1);
   }
-  if (!(ruleName in encoded)) {
+  // Object.hasOwn needs lib es2022+; ts-node uses project target es2020.
+  if (!Object.prototype.hasOwnProperty.call(encoded, ruleName)) {
     console.error(`Error: rule "${ruleName}" not found in rules file`);
     console.error('Available rules:', Object.keys(rules).join(', '));
     process.exit(1);

@@ -32,7 +32,7 @@ The tree is bound to a specific chain and deployed validator address (via `domai
 | `--mode`         | yes                             | `build` or `proof`                          |
 | `--rules`        | one of `--rules` / `--contract` | Path to the ruleset file                    |
 | `--rule-name`    | proof mode only                 | Name of the rule to prove                   |
-| `--validate-pps` | optional                        | When present (any value), runs the PPS-completeness gate before building. Fails with exit code 1 if any active rule lacks the per-venue information vault-manager's `CalculatePPS` needs (wildcard `to` on a venue, unpinned `CcipBridge` chainSelector/recipient/token, unpinned `Morpho_blue` MarketParams). Mirrors vault-manager's `RULESET_KEEPER_VALIDATE` startup gate. |
+| `--validate-pps` | optional                        | When present (any value), runs the PPS-completeness gate before building. Fails with exit code 1 if any active rule lacks the per-venue information vault-manager's `CalculatePPS` needs (wildcard `to` on a venue, or `CcipBridge` / `Morpho_blue` fields without a **full-word** pin: `mask` must be `0xff…ff` and `expected` non-zero — partial masks do not count). Mirrors vault-manager's `RULESET_KEEPER_VALIDATE` startup gate. |
 
 ### Rule file format
 
@@ -55,7 +55,7 @@ old_rule:
   value: "0"
 ```
 
-Flags are inferred from field presence: absent or empty string → wildcard (no flag); present and non-empty → exact match (flag set). `dataLength: 0` is a valid exact-length constraint and sets the flag. Optional **`selector`** pins `data[0:4]` and sets flag **`0x10`**. Write it as `name(types)` (`transfer(address,uint256)`), no `function` prefix, or hex `bytes4` (`0xa9059cbb`). Omit / `""` for wildcard; use literal **`0x00000000`** only when pinning an all-zero selector (distinct from wildcard in tooling). Constraint **`offset`** values are relative to **`data[4:]`** (ABI arguments).
+Flags are inferred from field presence: absent or empty string → wildcard (no flag); present and non-empty → exact match (flag set). `value` and `dataLength` must be decimal strings (e.g. `"0"`, `"68"`) — bare numbers are rejected. `dataLength: "0"` is a valid exact-length constraint and sets the flag. Optional **`selector`** pins `data[0:4]` and sets flag **`0x10`**. Write it as `name(types)` (`transfer(address,uint256)`), no `function` prefix, or hex `bytes4` (`0xa9059cbb`). Omit / `""` for wildcard; use literal **`0x00000000`** only when pinning an all-zero selector (distinct from wildcard in tooling). Constraint **`offset`** values are relative to **`data[4:]`** (ABI arguments). Duplicate object keys are rejected for both JSON and YAML.
 
 #### Optional metadata fields
 
@@ -64,9 +64,9 @@ These two fields are never encoded into the Merkle leaf and have no effect on pr
 | Field             | Type    | Description                                                                                      |
 | ----------------- | ------- | ------------------------------------------------------------------------------------------------ |
 | `disabled`        | boolean | When `true`, the rule is excluded from the tree entirely. Use to retire a rule without deleting it. Rules with `disabled: true` are listed separately in the build output. |
-| `destinationType` | string  | Human-readable label for the `to` address (e.g. `AAVE_v3`, `ERC20`). Validated at build time against the vocabulary in `scripts/strategy/destinationTypes.yaml`; the build fails if the value is not in the list. Omit when the target is a wildcard or the type is unknown. |
+| `destinationType` | string  | Human-readable label for the `to` address (e.g. `AAVE_v3`, `ERC20`). Validated at build time against the vocabulary at `STRATEGY_DESTINATION_TYPES_PATH`; the build fails if the value is not in the list. Omit when the target is a wildcard or the type is unknown. |
 
-Known `destinationType` values (from `destinationTypes.yaml`): `ERC20`, `AAVE_v3`, `AAVE_v4`, `Morpho`, `Uniswap_v2`, `Uniswap_v3`, `Compound_v2`, `Compound_v3`, `Curve`, `Balancer`, `BoringVault`. Add new entries to the vocabulary file when integrating a new protocol.
+Set `STRATEGY_DESTINATION_TYPES_PATH` to the absolute path of `destinationTypes.yaml` in the live ruleset repository. Add new entries to that file when integrating a new protocol.
 
 ---
 
