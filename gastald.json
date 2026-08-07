@@ -78,6 +78,13 @@
         "AdvancedPoolHooks": "0x689388AA2f3345C9A67B23C3018aF67aA3840C9F",
         "LombardTokenPool_LBTC": "0xf855c07be77849Ef6723b8bB6ee85496a3A9Dd34",
         "LombardTokenPool_BTCb": "0x2C62091ab72C6070271738C910d97cb2116D6f2f"
+      },
+      "v2.1": {
+        "VersionedVerifierResolver": "0xa46D127C760898A71d764Bea7173EA09D5e7C0F9",
+        "LombardVerifier": "0x06B4e2F034E3EbB9a075eA9219B2507156139945",
+        "AdvancedPoolHooks": "0x29031A70e04b99aC64379e28cf616c45782aB309",
+        "LombardTokenPool_LBTC": "0x695067cB87573472c5E2d75042d86619b8EbE1a4",
+        "LombardTokenPool_BTCb": "0xFB96B42354E4239c8394cc5812cc8B003b6B82e5"
       }
     }
   },
