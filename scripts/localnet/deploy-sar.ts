@@ -67,7 +67,7 @@ interface DeployedAddresses {
 // are taken from `libraries` and any missing one is deployed on the fly.
 async function deployProxy<T extends BaseContract>(
   contractName: string,
-  args: any[],
+  args: unknown[],
   hre: HardhatRuntimeEnvironment,
   libraries: LinkedLibraries = {}
 ): Promise<T> {
@@ -83,7 +83,7 @@ async function deployProxy<T extends BaseContract>(
 // Helper to deploy regular (non-proxy) contracts
 async function deploy<T extends BaseContract>(
   contractName: string,
-  args: any[],
+  args: unknown[],
   hre: HardhatRuntimeEnvironment
 ): Promise<T> {
   console.log(`Deploying ${contractName}...`);

@@ -21,7 +21,7 @@ export type Signer = HardhatEthersSigner & {
   privateKey: string;
 };
 
-export const encode = (types: string[], values: any[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
+export const encode = (types: string[], values: unknown[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
 
 export const CHAIN_ID: string = encode(['uint256'], [1]);
 
@@ -89,7 +89,7 @@ export function getGMPPayload(
   );
 }
 
-export function getPayloadForAction(data: any[], action: string) {
+export function getPayloadForAction(data: unknown[], action: string) {
   return ACTIONS_IFACE.encodeFunctionData(action, data);
 }
 
@@ -316,7 +316,7 @@ export const proxyOpts: DeployProxyOptions = { initializer: 'initialize', unsafe
 
 export async function deployContract<T extends BaseContract>(
   contractName: string,
-  args: any[],
+  args: unknown[],
   isProxy: boolean = true,
   proxyOpts: boolean | DeployProxyOptions = false
 ): Promise<T & Addressable> {
@@ -333,7 +333,7 @@ export async function deployContract<T extends BaseContract>(
 
 export async function deployContractWithExternalLibs<T extends BaseContract>(
   contractName: string,
-  args: any[],
+  args: unknown[],
   isProxy: boolean = true,
   opts: DeployProxyOptions = {},
   libs?: Libraries

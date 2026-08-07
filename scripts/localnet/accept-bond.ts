@@ -10,7 +10,7 @@ import { SmartAccountsRegistry } from '../../typechain-types';
  *   npx hardhat accept-bond --payload 0x... --signatures "0x...,0x...,0x..." --network localhost
  */
 
-const encode = (types: string[], values: any[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
+const encode = (types: string[], values: unknown[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
 
 function genProof(signatures: string[]): string {
   const ethSigs: string[] = [];
