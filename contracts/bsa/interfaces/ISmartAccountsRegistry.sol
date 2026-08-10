@@ -243,9 +243,9 @@ interface ISmartAccountRegistry {
      * Adds a new defi protocol to the registry in order to
      * count the deposited collateral as funds under user control.
      *
-     * @param protocol_ the defi protocol to add
+     * @param protocol the defi protocol to add
      */
-    function addDefiProtocol(address protocol_) external;
+    function addDefiProtocol(address protocol) external;
 
     /**
      * Removes a defi protocol from the registry.
@@ -253,9 +253,9 @@ interface ISmartAccountRegistry {
      * @dev ATTENTION: this function will potentially lower the controlled amount of all
      * accounts, potentially triggering rebalance for all of them.
      *
-     * @param protocol_ address of the defi protocol adapter to remove
+     * @param protocol address of the defi protocol adapter to remove
      */
-    function removeDefiProtocol(address protocol_) external;
+    function removeDefiProtocol(address protocol) external;
 
     /**
      * ERC-20 token (e.g. LBTC) whose balances and DeFi positions are tracked by this registry.
@@ -273,42 +273,42 @@ interface ISmartAccountRegistry {
      * This function allows current balance to be less that expected balance by amount of rebalance
      * threshold configured by contract admin.
      *
-     * @param account_ the account to rebalance
-     * @param utxoLimit_ the max number of UTXO to be the target for rebalance
+     * @param account the account to rebalance
+     * @param utxoLimit the max number of UTXO to be the target for rebalance
      */
-    function rebalance(address account_, uint256 utxoLimit_) external;
+    function rebalance(address account, uint256 utxoLimit) external;
 
     /**
      * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
      * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
-     * @param amount_ the total amount of BTC caller is willing to unlock
+     * @param utxoIndexes the indexes of the UTXOs to withdraw
+     * @param amount the total amount of BTC caller is willing to unlock
      */
     function unlock(
-        uint256[] calldata utxoIndexes_,
-        uint256 amount_
+        uint256[] calldata utxoIndexes,
+        uint256 amount
     ) external payable;
 
     /**
      * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
      * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
      *
-     * @param utxos_ the the UTXOs to withdraw
+     * @param utxos the UTXOs to withdraw
      */
-    function unlock(UTXOshort[] calldata utxos_) external payable;
+    function unlock(UTXOshort[] calldata utxos) external payable;
 
     /**
      * @dev unlocks the specified UTXOs from the account, without any involvement from the
      * Token Operator. The depositor is responsible for both spending native unbond transactions
      * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
      *
-     * @param utxoIndexes_ the indexes of the UTXOs to withdraw
-     * @param amount_ the total amount of BTC caller is willing to unlock
+     * @param utxoIndexes the indexes of the UTXOs to withdraw
+     * @param amount the total amount of BTC caller is willing to unlock
      */
     function unilateralUnlock(
-        uint256[] calldata utxoIndexes_,
-        uint256 amount_
+        uint256[] calldata utxoIndexes,
+        uint256 amount
     ) external;
 
     /**
@@ -316,9 +316,9 @@ interface ISmartAccountRegistry {
      * Token Operator. The depositor is responsible for both spending native unbond transactions
      * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
      *
-     * @param utxos_ the the UTXOs to withdraw
+     * @param utxos the UTXOs to withdraw
      */
-    function unilateralUnlock(UTXOshort[] calldata utxos_) external;
+    function unilateralUnlock(UTXOshort[] calldata utxos) external;
 
     /**
      * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
@@ -339,27 +339,27 @@ interface ISmartAccountRegistry {
      *      that is what lets a LockConfirmed bind and report the refusal to the
      *      Ledger — but the mint is refused all the same.
      *
-     * @param utxos_ the UTXOs to reject
+     * @param utxos the UTXOs to reject
      */
-    function reject(UTXOshort[] calldata utxos_) external;
+    function reject(UTXOshort[] calldata utxos) external;
 
     /**
      * Returns the balance of an account according to controlled funds in supported defi protocols.
      *
-     * @param account_ the account to get the balance of
-     * @return balance_ the current balance of the account
+     * @param account the account to get the balance of
+     * @return balance the current balance of the account
      */
     function currentBalance(
-        address account_
-    ) external view returns (uint256 balance_);
+        address account
+    ) external view returns (uint256 balance);
 
     /**
      * Checks if the account is imbalanced.
      *
-     * @param account_ the account to check the balance of
-     * @return isImbalanced_ true if the account is imbalanced, false otherwise
+     * @param account the account to check the balance of
+     * @return isImbalanced true if the account is imbalanced, false otherwise
      */
-    function isImbalanced(address account_) external view returns (bool);
+    function isImbalanced(address account) external view returns (bool);
 
     /**
      * Checks imbalance amount for each of addresses in the list.
@@ -375,16 +375,16 @@ interface ISmartAccountRegistry {
     /**
      * Checks if a utxo has been rejected by the user.
      *
-     * @param account_ the account to check the utxo of
-     * @param txId_ the txId of the utxo
-     * @param vout_ the vout of the utxo
-     * @return isRejected_ true if the utxo has been rejected, false otherwise
+     * @param account the account to check the utxo of
+     * @param txId the txId of the utxo
+     * @param vout the vout of the utxo
+     * @return isRejected true if the utxo has been rejected, false otherwise
      */
     function isUTXORejected(
-        address account_,
-        bytes32 txId_,
-        uint32 vout_
-    ) external view returns (bool isRejected_);
+        address account,
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (bool isRejected);
 
     /**
      * Returns the lock data of a utxo as seen by one account: the confirmed data
@@ -514,11 +514,11 @@ interface ISmartAccountRegistry {
     /**
      * Returns information about validity of particular Arbiter version.
      *
-     * @param pcr0_ the Arbiter version key
+     * @param pcr0 the Arbiter version key
      * @return version the struct containing information about Arbiter version
      */
     function getArbiterVersion(
-        bytes calldata pcr0_
+        bytes calldata pcr0
     ) external view returns (ISarConfig.ArbiterVersion memory version);
 
     /**
@@ -552,9 +552,9 @@ interface ISmartAccountRegistry {
     function bascule() external view returns (IBSABascule);
 
     /**
-     * @param bascule_ New bascule, or `address(0)` to disable on-chain validation.
+     * @param bascule New bascule, or `address(0)` to disable on-chain validation.
      */
-    function changeBascule(IBSABascule bascule_) external;
+    function changeBascule(IBSABascule bascule) external;
 
     /**
      * @param newTreasury New treasury.
@@ -625,14 +625,14 @@ interface ISmartAccountRegistry {
      *      Until the Ledger confirms, the depositor can still {reject} their own
      *      registration and recover {getUtxoRegistrationRefund} of the escrow.
      *
-     * @param account_ the account whose stranded pre-registrations are released
-     * @param utxos_ the utxos to release
+     * @param account the account whose stranded pre-registrations are released
+     * @param utxos the utxos to release
      *
      * Emits a {StrandedRegistrationFeeReleased} event per utxo.
      */
     function releaseStrandedRegistrationFees(
-        address account_,
-        UTXOshort[] calldata utxos_
+        address account,
+        UTXOshort[] calldata utxos
     ) external;
 
     /**

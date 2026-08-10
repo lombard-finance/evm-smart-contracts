@@ -564,7 +564,7 @@ contract SmartAccountsRegistry is
      */
     function currentBalance(
         address account_
-    ) external view override returns (uint256) {
+    ) external view override returns (uint256 balance) {
         return _currentBalance(account_, true);
     }
 
@@ -616,7 +616,7 @@ contract SmartAccountsRegistry is
         address account_,
         bytes32 txId_,
         uint32 vout_
-    ) external view override returns (bool isRejected_) {
+    ) external view override returns (bool isRejected) {
         return
             _isRejected(
                 account_,
@@ -632,7 +632,7 @@ contract SmartAccountsRegistry is
         address account_,
         bytes32 txId_,
         uint32 vout_
-    ) external view override returns (UTXOExtended memory) {
+    ) external view override returns (UTXOExtended memory utxo) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
@@ -652,7 +652,7 @@ contract SmartAccountsRegistry is
         address account_,
         bytes32 txId_,
         uint32 vout_
-    ) external view override returns (bool) {
+    ) external view override returns (bool canStore) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         // Asks `storeLockData` itself, rather than restating its guards here, so the
@@ -678,7 +678,11 @@ contract SmartAccountsRegistry is
         external
         view
         override
-        returns (UTXOExtended memory, bytes memory, bytes memory)
+        returns (
+            UTXOExtended memory utxo,
+            bytes memory tweak,
+            bytes memory unlockAddressScript
+        )
     {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -688,11 +692,11 @@ contract SmartAccountsRegistry is
             account_,
             utxoIdentifier
         );
-        UTXO storage utxo = $.utxos[account][utxoIdentifier];
+        UTXO storage utxo_ = $.utxos[account][utxoIdentifier];
         return (
-            _extendUtxo($, account, utxo, status),
-            $.tweakData[utxo.tweakKey].tweak,
-            $.tweakData[utxo.tweakKey].unlockAddressScript
+            _extendUtxo($, account, utxo_, status),
+            $.tweakData[utxo_.tweakKey].tweak,
+            $.tweakData[utxo_.tweakKey].unlockAddressScript
         );
     }
 
@@ -728,14 +732,18 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function getFeeHistory() external view returns (ISarConfig.Fee[] memory) {
+    function getFeeHistory()
+        external
+        view
+        returns (ISarConfig.Fee[] memory fees)
+    {
         return _getSmartAccountsRegistryStorage().config.getFeeHistory();
     }
 
     /**
      * @inheritdoc ISmartAccountRegistry
      */
-    function getCurrentFee() external view returns (ISarConfig.Fee memory) {
+    function getCurrentFee() external view returns (ISarConfig.Fee memory fee) {
         return
             _getSmartAccountsRegistryStorage().config.getFee(
                 uint64(block.timestamp)
@@ -843,11 +851,12 @@ contract SmartAccountsRegistry is
      * Returns the balance of an account according to controlled funds in supported defi protocols.
      *
      * @param account_ the account to get the balance of
+     * @param revertOnError_ this function revert in case of error if set
      * @return balance_ the current balance of the account
      */
     function _currentBalance(
         address account_,
-        bool revertOnError
+        bool revertOnError_
     ) internal view returns (uint256 balance_) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -864,7 +873,7 @@ contract SmartAccountsRegistry is
                 account_
             );
             if (bal == type(uint256).max) {
-                if (revertOnError) {
+                if (revertOnError_) {
                     revert WrongDeFiBalance();
                 }
                 return type(uint256).max;
