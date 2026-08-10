@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IAAVEPool, IPoolDataProvider} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
@@ -27,7 +27,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
     address public immutable spToken;
 
     constructor(
-        ISmartAccountRegistry smartAccountsRegistry_,
+        ISmartAccountsRegistry smartAccountsRegistry_,
         address aaveLendingPool_,
         string memory name_
     ) {

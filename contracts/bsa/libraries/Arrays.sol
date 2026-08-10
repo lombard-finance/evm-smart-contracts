@@ -1,7 +1,6 @@
 pragma solidity 0.8.24;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 
 /// @title BytesArrays
 /// @author Lombard.Finance

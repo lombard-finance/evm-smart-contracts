@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import "./ISarConfig.sol";
-import "./IDeFiProtocolAdapter.sol";
+import {ISarConfig} from "./ISarConfig.sol";
+import {IDeFiProtocolAdapter} from "./IDeFiProtocolAdapter.sol";
 import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
-/// @title ISmartAccountRegistry
+/// @title ISmartAccountsRegistry
 /// @author Lombard.Finance
 /// @notice Naming convention for the destination of a lock — all three names below
 /// mean the same EVM address, and which one is used says where the value came from:
@@ -17,7 +17,7 @@ import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 /// - `recipient`: only the LockConfirmed message field, i.e. the account as the
 ///   Ledger reports it. Once read it becomes an `account` like any other.
 /// @custom:security-contact security@lombard.finance
-interface ISmartAccountRegistry {
+interface ISmartAccountsRegistry {
     error Unauthorized();
     error NoImbalance();
     error InvalidIndex();
@@ -251,7 +251,9 @@ interface ISmartAccountRegistry {
      * Removes a defi protocol from the registry.
      *
      * @dev ATTENTION: this function will potentially lower the controlled amount of all
-     * accounts, potentially triggering rebalance for all of them.
+     * accounts, potentially triggering rebalance for all of them. For that reason it is
+     * restricted to the default admin, which production deployments hold behind a
+     * timelock — the contract itself imposes no delay on the call.
      *
      * @param protocol address of the defi protocol adapter to remove
      */
@@ -269,7 +271,7 @@ interface ISmartAccountRegistry {
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
-     * based on the rebalance strategy. Can be called by onyone.
+     * based on the rebalance strategy. Can be called by anyone.
      * This function allows current balance to be less that expected balance by amount of rebalance
      * threshold configured by contract admin.
      *
@@ -568,7 +570,7 @@ interface ISmartAccountRegistry {
     function sarConfig() external view returns (ISarConfig);
 
     /**
-     * Rebalnce threshold getter.
+     * Rebalance threshold getter.
      * @dev This threshold is maximum allowed deviation about user's actual balance
      *      vs expected balance.
      */

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ICexRegistry} from "../interfaces/ICexRegistry.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {ISarConfig} from "../interfaces/ISarConfig.sol";
 
 /// @title CEX Registry

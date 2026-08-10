@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -31,7 +31,7 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
 
     constructor(
         IDeFiVault defiVault_,
-        ISmartAccountRegistry smartAccountsRegistry_,
+        ISmartAccountsRegistry smartAccountsRegistry_,
         uint256 slippageBps_,
         string memory name_
     ) {
