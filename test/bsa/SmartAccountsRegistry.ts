@@ -32,7 +32,7 @@ import {
   BsaDepositAdapterMock,
   Consortium,
   GMPBasculeV2,
-  ISmartAccountRegistry,
+  ISmartAccountsRegistry,
   Mailbox,
   NativeLBTC,
   RatioFeedMock,
@@ -41,7 +41,7 @@ import {
 } from '../../typechain-types';
 import { SnapshotRestorer } from '@nomicfoundation/hardhat-network-helpers/src/helpers/takeSnapshot';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import { SpentOnRebalanceEvent } from '../../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry.sol/ISmartAccountRegistry';
+import { SpentOnRebalanceEvent } from '../../typechain-types/contracts/bsa/interfaces/ISmartAccountsRegistry';
 import { GMPUtils } from '../../typechain-types/contracts/bsa/SmartAccountsRegistry';
 import {
   amount,
@@ -933,6 +933,37 @@ describe('SmartAccountsRegistry', function () {
           '',
           sar.interface.encodeErrorResult('UnknownMessageType', [invalidSelector])
         );
+    });
+
+    it('handlePayload() rejects a body too short to hold a selector', async function () {
+      // Without the length guard the assembly `mload` would read past the end of the
+      // body and dispatch on whatever followed it in memory, reporting a garbage
+      // selector instead of saying the message was malformed.
+      await network.provider.request({ method: 'hardhat_impersonateAccount', params: [mailbox.address] });
+      await network.provider.request({
+        method: 'hardhat_setBalance',
+        params: [mailbox.address, '0xde0b6b3a7640000']
+      });
+      const asMailbox = await ethers.getSigner(mailbox.address);
+      const messagePath = ethers.keccak256(
+        encode(['bytes32', 'bytes32', 'bytes32'], [LEDGER_MAILBOX, LEDGER_CHAIN_ID, CHAIN_ID])
+      );
+
+      for (const shortBody of ['0x', '0x11', '0x112233']) {
+        const payload: GMPUtils.PayloadStruct = {
+          id: ethers.zeroPadValue('0x01', 32),
+          msgPath: messagePath,
+          msgNonce: 1,
+          msgSender: ASSETS_MODULE_ADDRESS,
+          msgRecipient: sar.address,
+          msgDestinationCaller: ethers.ZeroAddress,
+          msgBody: shortBody
+        };
+        await expect(sar.connect(asMailbox).handlePayload(payload)).to.be.revertedWithCustomError(
+          sar,
+          'MalformedMessage'
+        );
+      }
     });
 
     it('deliverAndHandle() rejects when deposit is not reported to the Bascule', async function () {
@@ -3075,7 +3106,7 @@ describe('SmartAccountsRegistry', function () {
 
       it('reject() multiple utxos', async function () {
         const numberOfUtxos = 10;
-        const utxos: Array<ISmartAccountRegistry.UTXOshortStruct> = [];
+        const utxos: Array<ISmartAccountsRegistry.UTXOshortStruct> = [];
         for (let i = 0; i < numberOfUtxos; i++) {
           utxos.push({ txId, vout: BigInt(i) });
         }
@@ -3298,7 +3329,7 @@ describe('SmartAccountsRegistry', function () {
       args.forEach(arg => {
         it(`Rebalance all ${arg.name}`, async function () {
           const numberOfUtxos = arg.count;
-          const utxos: Array<ISmartAccountRegistry.UTXOshortStruct> = [];
+          const utxos: Array<ISmartAccountsRegistry.UTXOshortStruct> = [];
           let totalDeposited = 0n;
           const expectedGmpMessages: Array<RegExp> = [];
           for (let i = 0; i < numberOfUtxos; i++) {
@@ -3650,7 +3681,7 @@ describe('SmartAccountsRegistry', function () {
           recipient = await ethers.getImpersonatedSigner(ethers.Wallet.createRandom().address);
           await owner.sendTransaction({ to: recipient.address, value: e18 });
 
-          const utxos: Array<ISmartAccountRegistry.UTXOshortStruct> = [];
+          const utxos: Array<ISmartAccountsRegistry.UTXOshortStruct> = [];
           let totalDeposited = 0n;
           const txId = ethers.hexlify(ethers.randomBytes(32));
           for (let i = 0; i < arg.total; i++) {
@@ -3691,7 +3722,7 @@ describe('SmartAccountsRegistry', function () {
           await sar.connect(recipient).setPreferredRebalanceOrder(sortList);
 
           const actual = await sar['getUTXOsForAccount(address)'](recipient.address);
-          const sortedUtxos: ISmartAccountRegistry.UTXOshortStruct[] = actual
+          const sortedUtxos: ISmartAccountsRegistry.UTXOshortStruct[] = actual
             .map(v => ({
               txId: v.utxo.txId,
               vout: v.utxo.vout
@@ -4012,7 +4043,7 @@ describe('SmartAccountsRegistry', function () {
             .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
-        const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
+        const expectedActiveUtxos: ISmartAccountsRegistry.UTXOshortStruct[] = [];
         arg.activeUtxo.forEach(id => {
           expectedActiveUtxos.push(utxos[id]);
         });
@@ -4031,7 +4062,7 @@ describe('SmartAccountsRegistry', function () {
       it(`cooperativeUnlock by txId ${arg.name}`, async function () {
         let totalAmount = 0n;
         const expectedGmpMessages: RegExp[] = [];
-        const utxosToUnlock: ISmartAccountRegistry.UTXOshortStruct[] = [];
+        const utxosToUnlock: ISmartAccountsRegistry.UTXOshortStruct[] = [];
         arg.unlockedUtxos.forEach(id => {
           const utxo = utxos[id];
           totalAmount += utxo.value;
@@ -4072,7 +4103,7 @@ describe('SmartAccountsRegistry', function () {
             .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
         }
 
-        const expectedActiveUtxos: ISmartAccountRegistry.UTXOshortStruct[] = [];
+        const expectedActiveUtxos: ISmartAccountsRegistry.UTXOshortStruct[] = [];
         arg.activeUtxo.forEach(id => {
           expectedActiveUtxos.push(utxos[id]);
         });
@@ -4104,6 +4135,23 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(sar.connect(recipient)['unlock((bytes32,uint32)[])']([]))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
+    });
+
+    it('unlock refuses ETH when no cooperative fee is owed', async function () {
+      // The fee is zero by default, so nothing is due. Sending ETH anyway used to be
+      // accepted and the value simply kept by the registry, with no way to retrieve
+      // it — `msg.value` is now checked whether or not a fee is owed.
+      expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(0n);
+      // prettier-ignore
+      await expect(
+        sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value, { value: 1n })
+      ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+      expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
+
+      // ...while paying nothing still unlocks, and no ETH moves anywhere
+      const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value);
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
+      await expect(tx).to.changeEtherBalance(sar, 0n);
     });
 
     describe('with constant and per-deposit fee', function () {

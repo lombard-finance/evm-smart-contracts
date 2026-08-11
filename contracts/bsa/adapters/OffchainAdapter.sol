@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 
 /// @title Offchain adapter
@@ -21,7 +21,7 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
     error InvalidBalanceData();
 
     constructor(
-        ISmartAccountRegistry smartAccountsRegistry_,
+        ISmartAccountsRegistry smartAccountsRegistry_,
         string memory name_,
         IOffchainControlledRegistry registry_
     ) {

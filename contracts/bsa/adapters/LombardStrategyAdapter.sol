@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IAsyncRedemption} from "../../strategy/interfaces/IAsyncRedemption.sol";
 import {IMultiAssetDeposit} from "../../strategy/interfaces/IMultiAssetDeposit.sol";
 import {IStrategy} from "../../strategy/interfaces/IStrategy.sol";
@@ -33,7 +33,7 @@ contract LombardStrategyAdapter is IDeFiProtocolAdapter {
 
     constructor(
         address strategy_,
-        ISmartAccountRegistry smartAccountsRegistry_,
+        ISmartAccountsRegistry smartAccountsRegistry_,
         uint256 slippageBps_,
         string memory name_
     ) {

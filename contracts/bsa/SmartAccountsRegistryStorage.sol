@@ -5,7 +5,7 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
 import {IMailbox} from "../gmp/IMailbox.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
-import {ISmartAccountRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 
 /// @title Smart Accounts Registry
 /// @author Lombard.Finance
@@ -22,23 +22,23 @@ import {ISmartAccountRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 struct SmartAccountsRegistryStorage {
     IMailbox mailbox;
     address token;
-    mapping(address => ISmartAccountRegistry.AccountInfo) accountInfo;
+    mapping(address => ISmartAccountsRegistry.AccountInfo) accountInfo;
     /// @dev Per Bitcoin outpoint: the account it is bound to and its lifecycle
     /// status. An entry appears when the Token Operator registers the outpoint in
     /// one step, or when the Ledger confirms a depositor pre-registration; until
     /// then the outpoint is unbound and its status is `Unknown`.
-    mapping(bytes32 => ISmartAccountRegistry.UtxoRef) utxoRefs;
+    mapping(bytes32 => ISmartAccountsRegistry.UtxoRef) utxoRefs;
     mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
     EnumerableSet.AddressSet defiProtocols;
     bytes32 ledgerChainId;
-    mapping(bytes32 => ISmartAccountRegistry.TweakData) tweakData;
+    mapping(bytes32 => ISmartAccountsRegistry.TweakData) tweakData;
     /// @dev Lock data, namespaced by destination account. This is the only home
     /// the data ever has: a depositor pre-registration writes it here, and
     /// confirmation binds the outpoint by setting `utxoRefs[utxoId].owner` rather
     /// than moving the record. Two accounts claiming the same outpoint therefore
     /// get two independent records and registering is not a race — the Ledger
     /// decides which of them is real.
-    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UTXO)) utxos;
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXO)) utxos;
     ISarConfig config;
     IBSABascule bascule;
     address payable treasury;
@@ -47,10 +47,10 @@ struct SmartAccountsRegistryStorage {
     /// confirmed yet: `SignaturesPending` until the Token Operator completes it,
     /// then `CollateralPending`. Never holds any later status — from confirmation
     /// on, the lifecycle is tracked by `utxoRefs`.
-    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UTXOStatus)) pendingUtxoStatus;
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)) pendingUtxoStatus;
     /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxos`;
     /// the record is deleted when the fee is credited to the operator or refunded.
-    mapping(address => mapping(bytes32 => ISmartAccountRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
     /// @dev Escrowed fees whose locks reached `CollateralActive`, claimable by
     /// the Token Operator.
     uint256 claimableUtxoRegistrationFees;

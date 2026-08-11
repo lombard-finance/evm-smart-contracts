@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0
-pragma solidity ^0.8.24;
+pragma solidity 0.8.24;
 
 import {IMorphoStaticTyping, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {IMorphoSupplyCallback, IMorphoSupplyCollateralCallback} from "@morpho-org/morpho-blue/src/interfaces/IMorphoCallbacks.sol";
@@ -8,7 +8,7 @@ import {SharesMathLib} from "@morpho-org/morpho-blue/src/libraries/SharesMathLib
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
-import {ISmartAccountRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 
 /// @title Morpho Protocol adapter
 /// @author Lombard.Finance
@@ -37,7 +37,7 @@ contract MorphoProtocolAdapter is
     bool public isCollateralSide;
 
     constructor(
-        ISmartAccountRegistry smartAccountsRegistry_,
+        ISmartAccountsRegistry smartAccountsRegistry_,
         IMorphoStaticTyping morpho_,
         string memory name_,
         MarketParams memory marketParams_

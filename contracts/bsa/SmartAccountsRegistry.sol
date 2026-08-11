@@ -26,7 +26,7 @@ import {LChainId} from "../libs/LChainId.sol";
 /// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
 contract SmartAccountsRegistry is
-    ISmartAccountRegistry,
+    ISmartAccountsRegistry,
     IHandler,
     AccessControlDefaultAdminRulesUpgradeable,
     ReentrancyGuardUpgradeable
@@ -45,6 +45,7 @@ contract SmartAccountsRegistry is
     error UnexpectedDefiProtocolToken();
     error EmptyArray();
     error WrongDeFiBalance();
+    error MalformedMessage();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
     event SarConfigChanged(address indexed prevVal, address indexed newVal);
@@ -115,7 +116,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function addDefiProtocol(
         address protocol_
@@ -132,7 +133,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function removeDefiProtocol(
         address protocol_
@@ -188,7 +189,7 @@ contract SmartAccountsRegistry is
         return _getSmartAccountsRegistryStorage().ledgerChainId;
     }
 
-    /// @inheritdoc ISmartAccountRegistry
+    /// @inheritdoc ISmartAccountsRegistry
     function token() external view returns (address) {
         return _getSmartAccountsRegistryStorage().token;
     }
@@ -207,21 +208,21 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function sarConfig() external view override returns (ISarConfig) {
         return _getSmartAccountsRegistryStorage().config;
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function bascule() external view override returns (IBSABascule) {
         return _getSmartAccountsRegistryStorage().bascule;
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function changeBascule(
         IBSABascule bascule_
@@ -230,7 +231,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function changeTreasury(
         address newTreasury
@@ -238,13 +239,13 @@ contract SmartAccountsRegistry is
         _changeTreasury(newTreasury);
     }
 
-    /// @inheritdoc ISmartAccountRegistry
+    /// @inheritdoc ISmartAccountsRegistry
     function treasury() external view override returns (address) {
         return _getSmartAccountsRegistryStorage().treasury;
     }
 
     /**
-     * Change the rebalnce threshold.
+     * Change the rebalance threshold.
      * This threshold is maximum allowed deviation about user's actual balance
      * vs expected balance.
      * @param newVal the new rebalance threshold in wei.
@@ -258,7 +259,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function rebalanceThreshold() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().rebalanceThreshold;
@@ -313,28 +314,28 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUtxoRegistrationFee() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().utxoRegistrationFee;
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUtxoRegistrationTimeLimit() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().utxoRegistrationTimeLimit;
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUtxoRegistrationRefund() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().utxoRegistrationRefund;
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function claimableUtxoRegistrationFees() external view returns (uint256) {
         return _getSmartAccountsRegistryStorage().claimableUtxoRegistrationFees;
@@ -362,7 +363,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function releaseStrandedRegistrationFees(
         address account_,
@@ -374,7 +375,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getArbiterVersion(
         bytes calldata pcr0_
@@ -394,8 +395,11 @@ contract SmartAccountsRegistry is
         if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
             revert WrongSender();
         }
-        bytes4 selector;
         bytes memory rawPayload = payload.msgBody;
+        if (rawPayload.length < 4) {
+            revert MalformedMessage();
+        }
+        bytes4 selector;
         assembly {
             selector := mload(add(rawPayload, 0x20)) // first 4 bytes
         }
@@ -410,7 +414,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function reject(
         UTXOshort[] calldata utxos_
@@ -419,7 +423,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function rebalance(
         address account_,
@@ -441,7 +445,6 @@ contract SmartAccountsRegistry is
 
         uint256 newExpectedBalance_ = 0;
         uint256 amount_ = expectedBalance_ - currentBalance_;
-        uint256 actualLength = 0;
         for (
             uint256 i = accountInfo_.utxoIds.length - 1;
             i < type(uint256).max;
@@ -474,7 +477,6 @@ contract SmartAccountsRegistry is
                 } else {
                     amount_ = 0;
                 }
-                actualLength++;
                 utxoLimit_--;
             } else {
                 newExpectedBalance_ += utxo.value;
@@ -491,7 +493,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function unlock(
         uint256[] calldata utxoIndexes_,
@@ -507,7 +509,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function unlock(
         UTXOshort[] calldata utxos_
@@ -522,7 +524,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function unilateralUnlock(
         uint256[] calldata utxoIndexes_,
@@ -540,7 +542,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function unilateralUnlock(
         UTXOshort[] calldata utxos_
@@ -549,7 +551,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function setPreferredRebalanceOrder(
         UTXOshort[] calldata utxos_
@@ -560,7 +562,7 @@ contract SmartAccountsRegistry is
     /* getters */
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function currentBalance(
         address account_
@@ -569,7 +571,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function isImbalanced(
         address account_
@@ -582,7 +584,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getImbalances(
         address[] calldata accounts
@@ -610,7 +612,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function isUTXORejected(
         address account_,
@@ -626,7 +628,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUTXODetails(
         address account_,
@@ -646,7 +648,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function canStoreLockData(
         address account_,
@@ -668,7 +670,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUTXODetailsWithTweak(
         address account_,
@@ -701,7 +703,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUTXOsForAccount(
         address account_
@@ -710,7 +712,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getUTXOsForAccount(
         address account_,
@@ -721,7 +723,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getTweakByKey(
         bytes32 key_
@@ -730,7 +732,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getFeeHistory()
         external
@@ -741,7 +743,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function getCurrentFee() external view returns (ISarConfig.Fee memory fee) {
         return
@@ -751,7 +753,7 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * @inheritdoc ISmartAccountRegistry
+     * @inheritdoc ISmartAccountsRegistry
      */
     function defiChainId() external view returns (bytes32) {
         return LChainId.get();
@@ -985,8 +987,8 @@ contract SmartAccountsRegistry is
         uint256 utxoCount_
     ) internal returns (LockDiscardedAction) {
         uint256 requiredFee = $.config.getCooperativeUnlockFee(utxoCount_);
+        if (msg.value != requiredFee) revert IncorrectFee();
         if (requiredFee > 0) {
-            if (msg.value != requiredFee) revert IncorrectFee();
             if ($.treasury == address(0)) revert ZeroAddress();
             // safeTransferETH reverts on failure; the unilateral unlock path is always available as a fallback,
             // and it is the admin's responsibility to ensure the treasury can receive ETH
