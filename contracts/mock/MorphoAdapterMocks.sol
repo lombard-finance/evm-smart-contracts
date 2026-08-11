@@ -6,21 +6,59 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Id, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
+import {SharesMathLib} from "@morpho-org/morpho-blue/src/libraries/SharesMathLib.sol";
 import {IDeFiProtocolAdapter} from "../bsa/interfaces/IDeFiProtocolAdapter.sol";
 
-/// @dev Minimal Morpho Blue stand-in for unit tests (only `position` + `supplyCollateral`).
+/// @dev Minimal Morpho Blue stand-in for unit tests: tracks both sides of a
+///      position and the market supply totals, with the real share math, so
+///      `deposited()` can be exercised on the collateral and the loan side.
 contract MockMorphoForAdapter {
     using MarketParamsLib for MarketParams;
+    using SharesMathLib for uint256;
 
     error AssetsExceedUint128Max(uint256 assets);
 
-    mapping(bytes32 => mapping(address => uint128)) internal collateral;
+    struct MockPosition {
+        uint256 supplyShares;
+        uint128 borrowShares;
+        uint128 collateral;
+    }
 
+    struct MockMarket {
+        uint128 totalSupplyAssets;
+        uint128 totalSupplyShares;
+        uint128 totalBorrowAssets;
+        uint128 totalBorrowShares;
+    }
+
+    mapping(bytes32 => mapping(address => MockPosition)) internal positions;
+    mapping(bytes32 => MockMarket) internal markets;
+
+    /// @dev Return order mirrors Morpho Blue: supply shares, borrow shares, collateral.
     function position(
         Id id,
         address user
     ) external view returns (uint256, uint128, uint128) {
-        return (0, 0, collateral[Id.unwrap(id)][user]);
+        MockPosition storage p = positions[Id.unwrap(id)][user];
+        return (p.supplyShares, p.borrowShares, p.collateral);
+    }
+
+    function market(
+        Id id
+    )
+        external
+        view
+        returns (uint128, uint128, uint128, uint128, uint128, uint128)
+    {
+        MockMarket storage m = markets[Id.unwrap(id)];
+        return (
+            m.totalSupplyAssets,
+            m.totalSupplyShares,
+            m.totalBorrowAssets,
+            m.totalBorrowShares,
+            0, // lastUpdate
+            0 // fee
+        );
     }
 
     function supplyCollateral(
@@ -33,7 +71,41 @@ contract MockMorphoForAdapter {
             revert AssetsExceedUint128Max(assets);
         }
         bytes32 id = Id.unwrap(marketParams.id());
-        collateral[id][onBehalf] += uint128(assets);
+        positions[id][onBehalf].collateral += uint128(assets);
+    }
+
+    function supply(
+        MarketParams memory marketParams,
+        uint256 assets,
+        uint256,
+        address onBehalf,
+        bytes memory
+    ) external returns (uint256, uint256) {
+        if (assets > type(uint128).max) {
+            revert AssetsExceedUint128Max(assets);
+        }
+        bytes32 id = Id.unwrap(marketParams.id());
+        MockMarket storage m = markets[id];
+        uint256 shares = assets.toSharesDown(
+            m.totalSupplyAssets,
+            m.totalSupplyShares
+        );
+        positions[id][onBehalf].supplyShares += shares;
+        m.totalSupplyAssets += uint128(assets);
+        m.totalSupplyShares += uint128(shares);
+        return (assets, shares);
+    }
+
+    /// @dev Test hook: gives `user` a borrow-side position, which no supply or
+    ///      collateral call can produce here.
+    function setBorrowShares(
+        MarketParams memory marketParams,
+        address user,
+        uint128 shares
+    ) external {
+        bytes32 id = Id.unwrap(marketParams.id());
+        positions[id][user].borrowShares = shares;
+        markets[id].totalBorrowShares += shares;
     }
 }
 
@@ -62,6 +134,17 @@ contract MockSmartAccountRegistry {
         asset.safeTransferFrom(msg.sender, address(this), amount);
         asset.forceApprove(address(adapter), amount);
         adapter.deposit(owner_, amount, payload);
+    }
+}
+
+/// @dev Fixed-price Morpho Blue oracle for fork tests. Morpho only calls
+///      `price()`, which a public immutable getter satisfies. `1e36` means one
+///      collateral token is worth one loan token when both share decimals.
+contract MockMorphoOracle {
+    uint256 public immutable price;
+
+    constructor(uint256 price_) {
+        price = price_;
     }
 }
 

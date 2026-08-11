@@ -1,7 +1,12 @@
 import { ethers } from 'hardhat';
 import { expect } from 'chai';
 import { deployContract } from '../helpers';
-import { MintableERC20, MockSmartAccountRegistry, MorphoProtocolAdapter } from '../../typechain-types';
+import {
+  MintableERC20,
+  MockMorphoForAdapter,
+  MockSmartAccountRegistry,
+  MorphoProtocolAdapter
+} from '../../typechain-types';
 import { Addressable } from 'ethers';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
@@ -120,6 +125,81 @@ describe('MorphoProtocolAdapter', function () {
       lltv: 1n
     });
     expect(await adapter.isCollateralSide()).to.equal(false);
+  });
+
+  describe('loan side (SAR token is the market loan token)', function () {
+    let morpho: MockMorphoForAdapter & Addressable;
+    let loanAdapter: MorphoProtocolAdapter & Addressable;
+    let loanMarket: {
+      loanToken: string;
+      collateralToken: string;
+      oracle: string;
+      irm: string;
+      lltv: bigint;
+    };
+
+    beforeEach(async function () {
+      morpho = (await deployContract('MockMorphoForAdapter', [], false)) as MockMorphoForAdapter & Addressable;
+      loanMarket = {
+        loanToken: await token.getAddress(),
+        collateralToken: ethers.Wallet.createRandom().address,
+        oracle: ethers.Wallet.createRandom().address,
+        irm: ethers.Wallet.createRandom().address,
+        lltv: 1n
+      };
+      loanAdapter = await deployAdapter(await sar.getAddress(), await morpho.getAddress(), loanMarket);
+      expect(await loanAdapter.isCollateralSide()).to.equal(false);
+    });
+
+    it('deposited reports the supplied assets, not the collateral', async function () {
+      const amount = 1000n;
+      await token.mint(alice.address, amount);
+      await token.connect(alice).approve(await sar.getAddress(), amount);
+      await sar
+        .connect(alice)
+        .relayDeposit(await token.getAddress(), await loanAdapter.getAddress(), bob.address, amount, '0x');
+
+      // sole supplier, so the assets -> shares -> assets round trip is exact
+      expect(await loanAdapter.deposited(bob.address)).to.equal(amount);
+    });
+
+    it('deposited ignores borrow shares', async function () {
+      // A pure borrower holds no supply shares. Reading the position's second
+      // return value instead of the first would report this as supplied assets.
+      await morpho.setBorrowShares(loanMarket, bob.address, 5_000_000_000n);
+      expect(await loanAdapter.deposited(bob.address)).to.equal(0n);
+
+      // and a supplier who also borrows still reports only what it supplied
+      const amount = 1000n;
+      await token.mint(alice.address, amount);
+      await token.connect(alice).approve(await sar.getAddress(), amount);
+      await sar
+        .connect(alice)
+        .relayDeposit(await token.getAddress(), await loanAdapter.getAddress(), bob.address, amount, '0x');
+      expect(await loanAdapter.deposited(bob.address)).to.equal(amount);
+    });
+  });
+
+  it('deposited ignores borrow shares on the collateral side', async function () {
+    const morpho = (await deployContract('MockMorphoForAdapter', [], false)) as MockMorphoForAdapter & Addressable;
+    const collateralMarket = {
+      loanToken: ethers.Wallet.createRandom().address,
+      collateralToken: await token.getAddress(),
+      oracle: ethers.Wallet.createRandom().address,
+      irm: ethers.Wallet.createRandom().address,
+      lltv: 1n
+    };
+    const collateralAdapter = await deployAdapter(await sar.getAddress(), await morpho.getAddress(), collateralMarket);
+
+    const amount = 1000n;
+    await token.mint(alice.address, amount);
+    await token.connect(alice).approve(await sar.getAddress(), amount);
+    await sar
+      .connect(alice)
+      .relayDeposit(await token.getAddress(), await collateralAdapter.getAddress(), bob.address, amount, '0x');
+    await morpho.setBorrowShares(collateralMarket, bob.address, 5_000_000_000n);
+
+    expect(await collateralAdapter.deposited(bob.address)).to.equal(amount);
   });
 
   it('deposit pulls collateral from caller and credits onBehalf in Morpho', async function () {

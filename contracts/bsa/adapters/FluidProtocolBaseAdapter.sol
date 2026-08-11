@@ -17,6 +17,8 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     using SafeERC20 for IERC20;
 
     error ZeroAddress();
+    error ZeroMaxPositions();
+    error TooManyPositions(uint256 count);
 
     /// @dev Vault address, can be T1 or T3 vault
     address public immutable vault; // the BTC.b/<debt> vault
@@ -27,32 +29,85 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;
     address public immutable spToken;
+    /// @dev How many of a depositor's Fluid position ids {deposited} reads before
+    ///      stopping. Fluid lists a user's positions across every vault, a list
+    ///      nothing here can bound: the depositor may open positions themselves and
+    ///      anyone may transfer more in. Reading one position of this vault costs on
+    ///      the order of 10^5 gas, so an unbounded scan would eventually exceed the
+    ///      block gas limit and take the registry's `currentBalance`,
+    ///      `isImbalanced` and `rebalance` down with it — precisely when an account
+    ///      needs rebalancing. Deposits are confined to the same window (see
+    ///      {_positionForDeposit}), so what the limit leaves out is only ever
+    ///      collateral this adapter did not place.
+    ///      Set per deployment, the cost per position being a property of the
+    ///      resolver.
+    uint256 public immutable maxPositions;
 
     constructor(
         ISmartAccountsRegistry smartAccountsRegistry_,
         IFluidVaultResolver resolver_,
         address vault_,
-        string memory name_
+        string memory name_,
+        uint256 maxPositions_
     ) {
         if (address(resolver_) == address(0) || address(vault_) == address(0)) {
             revert ZeroAddress();
+        }
+        if (maxPositions_ == 0) {
+            revert ZeroMaxPositions();
         }
         token = smartAccountsRegistry_.token();
         name = name_;
         resolver = resolver_;
         factory = resolver.FACTORY();
         vault = vault_;
+        maxPositions = maxPositions_;
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
+    /// @dev Reads at most {maxPositions} of the depositor's position ids.
     function deposited(
         address depositor
     ) external view override returns (uint256 total) {
         uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        for (uint256 i; i < ids.length; ++i) {
+        uint256 len = _window(ids.length);
+        for (uint256 i; i < len; ++i) {
             if (resolver.vaultByNftId(ids[i]) == address(vault)) {
                 total += resolver.positionByNftId(ids[i]).supply;
             }
         }
+    }
+
+    /// @dev The position a deposit for `depositor` must go to: the first of theirs
+    ///      belonging to this vault, or zero — what {IFluidVaultT1-operate} reads as
+    ///      "open a new position".
+    ///      Topping an existing position up rather than opening one every time is
+    ///      what keeps a depositor to a single position per vault, so {deposited}
+    ///      stays cheap without this adapter holding any storage of its own.
+    ///      The search covers exactly the window {deposited} reads, so a deposit can
+    ///      only ever land somewhere the registry can see. When the window holds no
+    ///      position of this vault and is full, a new one would be appended past it
+    ///      and never counted, leaving the account permanently understated and its
+    ///      UTXOs liable to be spent on a rebalance that is not needed — so the
+    ///      deposit is refused instead, and the registry hands the tokens to the
+    ///      account, where they do count.
+    function _positionForDeposit(
+        address depositor
+    ) internal view returns (uint256) {
+        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
+        uint256 len = _window(ids.length);
+        for (uint256 i; i < len; ++i) {
+            if (resolver.vaultByNftId(ids[i]) == address(vault)) {
+                return ids[i];
+            }
+        }
+        if (ids.length >= maxPositions) {
+            revert TooManyPositions(ids.length);
+        }
+        return 0;
+    }
+
+    function _window(uint256 length) private view returns (uint256) {
+        return length < maxPositions ? length : maxPositions;
     }
 }

@@ -32,70 +32,6 @@ library BsaAssets {
     error BsaAssets_UnexpectedSigArrayLength();
     error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
-    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid, defi,
-    /// defiAdapter, tweak, unlockAddressScript); the per-UTXO fields (vout, value,
-    /// signatures (3×64)) live in `elements`. A single UTXO is registered as a
-    /// one-element set. The UTXO's timestamp is not among them: it is taken from the
-    /// block, so nobody can choose which fee epoch their lock data falls into.
-    /// `defiAddress` is the destination account. It keeps the Ledger's field name
-    /// here, and in the structs below, because these mirror its message shape; the
-    /// registry's own state, events and getters call the same thing `account` — see
-    /// the convention note on {ISmartAccountsRegistry}.
-    struct LockPendingSet {
-        bytes32 txId;
-        address defiAddress;
-        /// @dev Not part of tweak data; lock-related only (zero if not set).
-        address defiAdapterAddress;
-        bytes tweak;
-        LockPendingElement[] elements;
-        bytes unlockAddressScript;
-    }
-
-    struct LockPendingElement {
-        uint32 vout;
-        uint256 value;
-        bytes32[2] operatorUnlockSig;
-        bytes32[2] unlockingChallengeResolutionSig;
-        bytes32[2] rebalanceChallengeResolutionSig;
-    }
-
-    /// @notice Depositor-supplied variant of {LockPendingSet}: carries the same
-    /// registration data except the three operator signatures, which the Token
-    /// Operator adds later via {completeLockData}.
-    struct DepositorLockPendingSet {
-        bytes32 txId;
-        address defiAddress;
-        /// @dev Not part of tweak data; lock-related only (zero if not set).
-        address defiAdapterAddress;
-        bytes tweak;
-        DepositorLockPendingElement[] elements;
-        bytes unlockAddressScript;
-    }
-
-    struct DepositorLockPendingElement {
-        uint32 vout;
-        uint256 value;
-    }
-
-    /// @notice Operator-supplied completion of a depositor-registered set:
-    /// only the signatures missing from {DepositorLockPendingSet}.
-    /// @dev `defiAddress` selects the depositor whose pre-registered records are
-    /// completed. Depositor-registered data is namespaced per destination
-    /// account, so the operator must name the account alongside the txid — the
-    /// same set that was stored, minus the per-UTXO values.
-    struct LockCompletionSet {
-        bytes32 txId;
-        address defiAddress;
-        LockCompletionElement[] elements;
-    }
-
-    struct LockCompletionElement {
-        uint32 vout;
-        bytes32[2] operatorUnlockSig;
-        bytes32[2] unlockingChallengeResolutionSig;
-        bytes32[2] rebalanceChallengeResolutionSig;
-    }
-
     /// @dev `recipient` is the destination account the Ledger resolved from the
     /// tweak that received the deposit. It — not any on-chain registration — is
     /// what decides who the LBTC is minted to. The Ledger sends it as a bytes32 so
@@ -351,13 +287,10 @@ library BsaAssets {
         UtxoRejected
     }
 
-    /// @dev See {StoreLockDataBlocker}. `UtxoAlreadyUsed` covers both an outpoint
-    /// already bound to somebody and a pre-registration this account already holds;
-    /// the caller maps the blockers onto errors.
-    /// Exposed as a linked-library entry point so the registry's `canStoreLockData`
-    /// is a thin stub rather than a second inlined copy of these reads; the registry
-    /// is the contract short of code space, and one DELEGATECALL costs an `eth_call`
-    /// nothing. Calls from inside this library stay internal.
+    /// @dev `UtxoAlreadyUsed` covers both an outpoint already bound to somebody and
+    /// a pre-registration this account already holds; the caller maps blockers onto
+    /// errors. Public so the registry's `canStoreLockData` is a thin stub rather than
+    /// a second copy of these reads.
     function getStoreLockDataBlocker(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -384,46 +317,31 @@ library BsaAssets {
         return StoreLockDataBlocker.None;
     }
 
-    /// @dev Reverts unless the outpoint is still unbound. Both registration paths
-    /// start here: once the Ledger has bound an outpoint to an account, no further
-    /// lock data may be registered for it.
-    function _checkUtxoUnbound(
-        SmartAccountsRegistryStorage storage $,
-        bytes32 utxoId
-    ) private view {
-        if (
-            $.utxoRefs[utxoId].status !=
-            ISmartAccountsRegistry.UTXOStatus.Unknown
-        ) {
-            revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
-        }
-    }
-
-    /// @dev Stores a not-yet-known UTXO under `defiAddress` and returns its id.
-    /// The status is left untouched: the caller sets `CollateralPending`.
+    /// @dev Stores a not-yet-known UTXO under `account` and returns its id. The
+    /// status is left untouched: the caller sets `CollateralPending`.
+    /// Refuses exactly what {storeLockData} refuses, through the same checker, so
+    /// {getStoreLockDataBlocker} — and the registry's `canStoreLockData` — predicts
+    /// both registration paths. In particular an existing pre-registration by this
+    /// account is not overwritten: that record lives at the very same key, and
+    /// {completeLockData} is the tool for it.
     function _checkAndStoreUtxo(
         SmartAccountsRegistryStorage storage $,
         address account,
         ISmartAccountsRegistry.UTXO memory utxo
     ) private returns (bytes32 utxoId) {
+        if (utxo.value == 0) {
+            revert BsaAssets_ZeroAmount();
+        }
         utxoId = _utxoId(utxo.txId, utxo.vout);
-        _checkUtxoUnbound($, utxoId);
-        // The destination account may have pre-registered this outpoint itself.
-        // That record lives at the very same key, so overwriting it would strand
-        // the escrowed fee and leave a pre-registration status behind that lets
-        // the depositor later reject it — and so delete — live collateral data. The
-        // operator's tool for an existing pre-registration is completeLockData.
-        //
-        // A rejection by that account is deliberately *not* refused here, unlike in
-        // {storeLockData}: registering is what gives a later LockConfirmed something
-        // to bind, and binding is what sends the Ledger the LockDiscarded(Rejected)
-        // message it relies on to learn the deposit was refused. The asymmetry is the
-        // point — the operator registers so the refusal can be reported, while the
-        // depositor cannot register their way out of it.
-        if (
-            $.pendingUtxoStatus[account][utxoId] !=
-            ISmartAccountsRegistry.UTXOStatus.Unknown
-        ) {
+        StoreLockDataBlocker blocker = getStoreLockDataBlocker(
+            $,
+            account,
+            utxoId
+        );
+        if (blocker == StoreLockDataBlocker.UtxoRejected) {
+            revert ISmartAccountsRegistry.UTXORejected();
+        }
+        if (blocker != StoreLockDataBlocker.None) {
             revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
         }
         $.utxos[account][utxoId] = utxo;
@@ -457,25 +375,24 @@ library BsaAssets {
         );
     }
 
-    /// @notice Body of SmartAccountsRegistry.verifyAndStoreLockData, lifted to a linked
-    /// external library function so the body lives outside the registry's
-    /// 24,576-byte contract code. One DELEGATECALL stub replaces the full inline body.
-    /// Processes a set of UTXOs for the same defiAddress (the same depositor);
-    /// all UTXOs in the set are handled the same way — a single UTXO is simply
-    /// a one-element set.
-    /// @dev Single-step (operator) registration: the depositor-paid store and
-    /// the operator completion composed in one call — every UTXO is stored with
-    /// its signatures and immediately promoted to `CollateralPending`. No fee
-    /// is escrowed: the operator carries the costs of this flow themselves.
+    /// @notice Single-step (operator) registration of a set of UTXOs for one
+    /// `defiAddress`: {storeLockData} and {completeLockData} in one call. A single
+    /// UTXO is a one-element set.
+    /// @dev Every UTXO is stored with its signatures and promoted straight to
+    /// `CollateralPending`. No fee is escrowed — the operator carries this flow's
+    /// costs themselves.
     function verifyAndStoreLockData(
         SmartAccountsRegistryStorage storage $,
-        LockPendingSet memory lockSet
+        ISmartAccountsRegistry.LockPendingSet memory lockSet
     ) external {
         // `utxoRefs[utxoId].owner == address(0)` is what marks an outpoint as
         // unbound, so a record must never be filed under the zero address.
         // The depositor-paid path cannot hit this: there the account is the caller.
         if (lockSet.defiAddress == address(0)) {
             revert BsaAssets_ZeroAddress();
+        }
+        if (lockSet.txId == bytes32(0)) {
+            revert BsaAssets_ZeroTxId();
         }
         bytes32 tweakKey = _checkAndStoreTweakData(
             $,
@@ -485,7 +402,8 @@ library BsaAssets {
         );
 
         for (uint256 i; i < lockSet.elements.length; i++) {
-            LockPendingElement memory element = lockSet.elements[i];
+            ISmartAccountsRegistry.LockPendingElement memory element = lockSet
+                .elements[i];
             bytes32 utxoId = _checkAndStoreUtxo(
                 $,
                 lockSet.defiAddress,
@@ -513,24 +431,21 @@ library BsaAssets {
         }
     }
 
-    /// @notice Depositor half of the two-step registration flow (paid variant of
-    /// {verifyAndStoreLockData}). Stores everything the single-step batch version
-    /// does except the three operator signatures, and parks the UTXOs in
-    /// `SignaturesPending` — not mintable — until the Token Operator finalizes
-    /// them via {completeLockData}. The per-UTXO fee is escrowed in the registry:
-    /// it becomes claimable by the operator once the lock reaches
-    /// `CollateralActive`, or is refunded to the depositor when they {reject} it
-    /// after the registration time limit. Fee amount validation and caller
-    /// authorization are enforced by the registry wrapper.
-    /// @dev Because this entry point is open to anyone, the records are written
-    /// under the caller's own account (`utxos[defiAddress]`) and the outpoint is
-    /// left unbound. Claiming an outpoint here grants nothing: it neither blocks
-    /// another account from registering the same outpoint nor influences who the
-    /// mint goes to, which the Ledger decides in {verifyAndMint}.
+    /// @notice Depositor half of the two-step flow: {verifyAndStoreLockData} without
+    /// the operator signatures, parking the UTXOs in `SignaturesPending` — not
+    /// mintable — until {completeLockData}. The per-UTXO fee is escrowed: claimable
+    /// by the operator once the lock reaches `CollateralActive`, refunded on {reject}
+    /// after the time limit. The registry wrapper checks the fee and the caller.
+    /// @dev Open to anyone, so records are written under the caller's own account and
+    /// the outpoint is left unbound. Claiming an outpoint here grants nothing: the
+    /// Ledger decides the mint's destination in {verifyAndMint}.
     function storeLockData(
         SmartAccountsRegistryStorage storage $,
-        DepositorLockPendingSet memory lockSet
+        ISmartAccountsRegistry.DepositorLockPendingSet memory lockSet
     ) external {
+        if (lockSet.txId == bytes32(0)) {
+            revert BsaAssets_ZeroTxId();
+        }
         bytes32 tweakKey = _checkAndStoreTweakData(
             $,
             lockSet.defiAddress,
@@ -549,7 +464,11 @@ library BsaAssets {
             block.number + $.utxoRegistrationTimeLimit
         );
         for (uint256 i; i < lockSet.elements.length; i++) {
-            DepositorLockPendingElement memory element = lockSet.elements[i];
+            ISmartAccountsRegistry.DepositorLockPendingElement
+                memory element = lockSet.elements[i];
+            if (element.value == 0) {
+                revert BsaAssets_ZeroAmount();
+            }
             bytes32 utxoId = _utxoId(lockSet.txId, element.vout);
             StoreLockDataBlocker blocker = getStoreLockDataBlocker(
                 $,
@@ -605,13 +524,12 @@ library BsaAssets {
     /// signatures to UTXOs pre-registered by `completionSet.defiAddress` via
     /// {storeLockData} and marks them `CollateralPending`, ready for the Ledger
     /// to confirm.
-    /// @dev The outpoint stays unbound: completing a registration is not a
-    /// statement about who owns it, so an operator that completes a bogus
-    /// registration by mistake cannot misdirect a mint. The signatures are
-    /// account-specific anyway — they are produced for this account's tweak.
+    /// @dev The outpoint stays unbound, so completing a bogus registration cannot
+    /// misdirect a mint. The signatures are account-specific anyway, being produced
+    /// for this account's tweak.
     function completeLockData(
         SmartAccountsRegistryStorage storage $,
-        LockCompletionSet memory completionSet
+        ISmartAccountsRegistry.LockCompletionSet memory completionSet
     ) external {
         mapping(bytes32 => ISmartAccountsRegistry.UTXO) storage accountUtxos = $
             .utxos[completionSet.defiAddress];
@@ -620,7 +538,8 @@ library BsaAssets {
                 completionSet.defiAddress
             ];
         for (uint256 i; i < completionSet.elements.length; i++) {
-            LockCompletionElement memory element = completionSet.elements[i];
+            ISmartAccountsRegistry.LockCompletionElement
+                memory element = completionSet.elements[i];
             bytes32 utxoId = _utxoId(completionSet.txId, element.vout);
             if (
                 accountStatus[utxoId] !=
@@ -649,14 +568,12 @@ library BsaAssets {
         }
     }
 
-    /// @dev Settles the escrow of `account`'s pre-registration for {reject}, kept
-    /// apart from the state changes around it so each reads on its own. Nothing is
-    /// released before the block the escrow recorded as its deadline, which is the
-    /// Token Operator's window to act first. A registration the
-    /// operator has signed refunds only `utxoRegistrationRefund`, the rest being
-    /// credited to them for the gas they spent on it; one they never signed cost
-    /// them nothing and comes back in full. Returns what is owed to `account`, for
-    /// the registry wrapper to transfer.
+    /// @dev Settles the escrow of `account`'s pre-registration for {reject}. Nothing
+    /// is released before the block the escrow recorded, which is the operator's
+    /// window to act first. A signed registration refunds only
+    /// `utxoRegistrationRefund`, the rest paying for the gas the operator spent on
+    /// it; an unsigned one cost them nothing and comes back in full. Returns what is
+    /// owed to `account`, for the registry wrapper to transfer.
     function _settleRegistrationEscrow(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -703,17 +620,15 @@ library BsaAssets {
     }
 
     /// @notice Marks the UTXOs as rejected by `account`, so a later LockConfirmed
-    /// naming them refuses the mint and reports the outcome back to the Ledger. The
-    /// accumulated refund is returned for the registry wrapper to transfer.
-    /// @dev A pre-registration the operator has signed is kept: a LockConfirmed
-    /// naming this account can then still bind it and take the rejected path, so the
-    /// Ledger learns where the deposit ended up instead of retrying forever. An
-    /// unsigned one is deleted, nothing being able to bind it anyway.
-    /// Refusing is final: nothing clears the flag, and {storeLockData} will not
+    /// naming them refuses the mint and reports it to the Ledger. Returns the
+    /// accumulated refund for the registry wrapper to transfer.
+    /// @dev Refusing is final: nothing clears the flag, and {storeLockData} will not
     /// register the outpoint for this account again. From here the depositor reclaims
     /// the deposit on the Bitcoin side.
-    /// An outpoint already collateral for somebody is refused, save when the caller
-    /// holds an unsigned pre-registration for it — see the guard below.
+    /// An unsigned pre-registration is deleted — {verifyAndMint} reports the refusal
+    /// from the message alone, so no record need survive to carry it. An outpoint
+    /// already collateral for somebody is refused, save when the caller holds an
+    /// unsigned pre-registration for it — see the guard below.
     function reject(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -744,13 +659,13 @@ library BsaAssets {
                 utxos[i].txId,
                 utxos[i].vout
             );
-            // Keep only what a later LockConfirmed can actually use. A signed
-            // registration it can bind, and so report this rejection through; an
-            // unsigned one it cannot bind at all, making the record dead data.
+            // The pre-registration goes, signed or not: nothing reads it again,
+            // {verifyAndMint} reporting the refusal from the message alone. Data the
+            // operator bound is left alone — it is not this account's to drop.
             // Settled first, above, so the escrow is still read as unsigned.
             if (
-                $.pendingUtxoStatus[account][utxoId] ==
-                ISmartAccountsRegistry.UTXOStatus.SignaturesPending
+                $.pendingUtxoStatus[account][utxoId] !=
+                ISmartAccountsRegistry.UTXOStatus.Unknown
             ) {
                 delete $.utxos[account][utxoId];
                 delete $.pendingUtxoStatus[account][utxoId];
@@ -768,18 +683,14 @@ library BsaAssets {
     }
 
     /// @notice Releases the escrow of pre-registrations that can never be minted,
-    /// crediting it to the Token Operator. Reached only once the Ledger has
-    /// confirmed the outpoint to a *different* account, which makes the registration
-    /// permanently dead: `utxoRefs` only ever moves forward, so the binding never
-    /// comes undone.
-    /// @dev This is the fee of a depositor who claimed an outpoint that turned out
-    /// to be somebody else's — a mistake, or an attempt to front-run the real
-    /// depositor. It is not refunded, because the operator already spent the gas
-    /// posting the signatures that the fee exists to compensate. A registration the
-    /// operator never signed is left alone: it cost the operator nothing and stays
-    /// the depositor's to reclaim via {reject}, whatever happened to the outpoint.
-    /// The dead lock data is deleted along the way, since nothing can ever read it
-    /// again.
+    /// crediting it to the Token Operator. Reached only once the Ledger has confirmed
+    /// the outpoint to a *different* account, which kills the registration for good:
+    /// `utxoRefs` only ever moves forward.
+    /// @dev This is the fee of a depositor who claimed somebody else's outpoint, by
+    /// mistake or to front-run them. It is not refunded: the operator already spent
+    /// the gas the fee compensates. An unsigned registration is left alone — it cost
+    /// the operator nothing and stays the depositor's to reclaim via {reject}. The
+    /// dead lock data is deleted along the way.
     function releaseStrandedRegistrationFees(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -912,19 +823,16 @@ library BsaAssets {
         }
     }
 
-    /// @dev Hands a depositor pre-registration over to the outpoint-level
-    /// lifecycle and settles its escrowed fee. Reverts unless the recipient holds
-    /// a completed registration for this outpoint — a `SignaturesPending` record
-    /// is not mintable, and the incoming message can simply be redelivered once
-    /// the operator has completed it.
-    /// The lock data is not moved: it already sits under `recipient`, which is
-    /// where every later read looks for it, so all this costs is clearing the
-    /// pre-registration status. The caller binds the outpoint by writing
-    /// `utxoRefs[utxoId]`.
-    /// The fee is credited to the operator here, before the value/recipient check
-    /// below decides between minting and rejecting: it compensates the operator's
-    /// processing costs either way, so a depositor who stored wrong data forfeits
-    /// it rather than getting a refund.
+    /// @dev Hands a depositor pre-registration over to the outpoint-level lifecycle
+    /// and settles its escrowed fee. Reverts unless the recipient holds a *completed*
+    /// registration: a `SignaturesPending` one is not mintable, and the message can
+    /// be redelivered once the operator has completed it.
+    /// The lock data is not moved — it already sits under `recipient`, where every
+    /// later read looks for it — so this only clears the pre-registration status; the
+    /// caller binds the outpoint.
+    /// The fee is credited to the operator before the value check below decides
+    /// between minting and rejecting: it covers their costs either way, so a
+    /// depositor who stored wrong data forfeits it.
     function _takePendingUtxo(
         SmartAccountsRegistryStorage storage $,
         bytes32 utxoId,
@@ -963,33 +871,61 @@ library BsaAssets {
         // Cache the account the utxo belongs to: read 3× on the happy path
         // (rejected check, bascule call, accountInfo lookup).
         address account;
+        // Read once and carried: the rejected flag decides both whether anything
+        // is left to check and whether this ends in a refusal.
+        bool rejected;
         if (ref.status == ISmartAccountsRegistry.UTXOStatus.Unknown) {
             // Two-step flow: the outpoint is still unbound. The Ledger resolved
             // the recipient from the tweak that received the deposit, so it — and
             // only it — says whose pre-registration is the real one. Records other
             // accounts may hold for the same outpoint are simply never read.
             account = lockMsg.recipient;
-            _takePendingUtxo($, utxoId, account);
+            rejected = $.rejectedUtxos[account][utxoId];
+            // A refusal is permanent, so a rejected outpoint has nothing left to
+            // hand over: {reject} settled its escrow, and there may be no record
+            // at all — an unsigned pre-registration is deleted when refused, and
+            // an account may refuse an outpoint it never registered. This message
+            // exists only so the Ledger learns of the refusal, which reverting for
+            // want of that record would stop it ever doing.
+            if (!rejected) {
+                _takePendingUtxo($, utxoId, account);
+            }
         } else if (
             ref.status != ISmartAccountsRegistry.UTXOStatus.CollateralPending
         ) {
             revert ISmartAccountsRegistry.WrongUtxoStatus();
         } else {
-            // Single-step flow: the operator bound the outpoint at registration.
+            // Single-step flow: the operator bound the outpoint at registration,
+            // having validated that the deposit's tweak derives `defiAddress`.
+            // The Ledger resolves its recipient from that same tweak, so the
+            // binding is as authoritative as the message and the two disagree
+            // only if the operator registered lock data not belonging to this
+            // outpoint.
             account = ref.owner;
+            rejected = $.rejectedUtxos[account][utxoId];
         }
         ISmartAccountsRegistry.UTXO storage utxo = $.utxos[account][utxoId];
-        // The Ledger is authoritative on both the value and the recipient, so a
-        // stored record disagreeing with it is refused rather than minted. For a
-        // pre-registration the recipient matches by construction; for the
-        // single-step flow this catches an operator that stored the wrong
-        // destination. A value mismatch means the depositor stored (or sent) a
-        // wrong amount.
-        if (utxo.value != lockMsg.value || account != lockMsg.recipient) {
+        // The Ledger is authoritative on value and recipient, so a record that
+        // disagrees is refused rather than minted, and the refusal is terminal: no
+        // later delivery is accepted for the `Rejected` ref below. A wrong recipient
+        // means the operator bound the outpoint to the wrong account — impossible via
+        // the two-step flow, where it matches by construction — and both sides derive
+        // that account from the deposit's tweak, so nothing on-chain can arbitrate.
+        // Recovery is on the Bitcoin side.
+        if (
+            !rejected &&
+            (utxo.value != lockMsg.value || account != lockMsg.recipient)
+        ) {
             $.rejectedUtxos[account][utxoId] = true;
+            rejected = true;
         }
 
-        if ($.rejectedUtxos[account][utxoId]) {
+        if (rejected) {
+            // The pre-registration status is cleared here rather than left to
+            // whichever path arrived: {_takePendingUtxo} is skipped for an
+            // already-rejected outpoint, and a signed record refused by its owner
+            // still carries `CollateralPending`.
+            delete $.pendingUtxoStatus[account][utxoId];
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
@@ -1042,10 +978,18 @@ library BsaAssets {
         address adapter = utxo.defiAdapterAddress;
         address token = $.token;
         if (adapter != address(0) && $.defiProtocols.contains(adapter)) {
+            uint256 balanceBefore = IERC20(token).balanceOf(address(this));
             IBaseLBTC(token).mint(address(this), amount);
             try
                 IDeFiProtocolAdapter(adapter).deposit(account, amount, "")
             returns (bytes memory depositResult) {
+                uint256 balanceAfter = IERC20(token).balanceOf(address(this));
+                if (balanceBefore < balanceAfter) {
+                    IERC20(token).safeTransfer(
+                        account,
+                        balanceAfter - balanceBefore
+                    );
+                }
                 emit ISmartAccountsRegistry.LockActivatedDeposited(
                     account,
                     adapter,

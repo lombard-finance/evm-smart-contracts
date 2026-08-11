@@ -65,7 +65,9 @@ contract MorphoProtocolAdapter is
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        (, uint256 supplyShares, uint128 collateral) = morpho.position(
+        // `position` returns (supplyShares, borrowShares, collateral); the
+        // borrow side is irrelevant to what this adapter reports.
+        (uint256 supplyShares, , uint128 collateral) = morpho.position(
             market.id(),
             depositor
         );

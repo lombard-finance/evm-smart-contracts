@@ -674,20 +674,48 @@ export async function impersonateWithEth(address: string, amount: bigint = e18):
  * directly (no EIP-191 prefix) and requires it to equal `defiAddress`, so the proof must be
  * produced by the defi account's key over that raw digest.
  */
-export async function signRegisterCexAccountProof(
+// Proofs name the action they authorize, so a signature for one cannot be replayed
+// into another. Must match the constants in CexRegistry.
+export const CEX_REGISTER_REPORTER_ACTION = ethers.keccak256(ethers.toUtf8Bytes('CexRegistry.registerReporter'));
+export const CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION = ethers.keccak256(
+  ethers.toUtf8Bytes('CexRegistry.addAccountToPerimeter')
+);
+export const CEX_UPDATE_BALANCE_ACTION = ethers.keccak256(ethers.toUtf8Bytes('CexRegistry.updateBalance'));
+
+// Signed by the DeFi account to name its reporter (CexRegistry.registerReporter).
+export async function signRegisterCexReporterProof(
   registry: Addressable,
   defiSigner: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
   reporter: string,
-  timestamp: number | bigint
+  timestamp: number | bigint,
+  action: string = CEX_REGISTER_REPORTER_ACTION
 ): Promise<string> {
   const chainId = (await ethers.provider.getNetwork()).chainId;
   const data = ethers.keccak256(
     ethers.AbiCoder.defaultAbiCoder().encode(
-      ['uint256', 'address', 'uint256', 'address'],
-      [chainId, registry.address, timestamp, reporter]
+      ['bytes32', 'uint256', 'address', 'uint256', 'address'],
+      [action, chainId, registry.address, timestamp, reporter]
     )
   );
   return rawSign(defiSigner, data);
+}
+
+// Signed by the sub-account to join a perimeter (CexRegistry.addAccountToPerimeter).
+export async function signRegisterCexAccountProof(
+  registry: Addressable,
+  subSigner: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  defiAddress: string,
+  timestamp: number | bigint,
+  action: string = CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['bytes32', 'uint256', 'address', 'uint256', 'address'],
+      [action, chainId, registry.address, timestamp, defiAddress]
+    )
+  );
+  return rawSign(subSigner, data);
 }
 
 export async function signRegisterCexBalanceProof(
@@ -700,8 +728,8 @@ export async function signRegisterCexBalanceProof(
   const chainId = (await ethers.provider.getNetwork()).chainId;
   const data = ethers.keccak256(
     ethers.AbiCoder.defaultAbiCoder().encode(
-      ['uint256', 'address', 'uint256', 'address', 'uint256'],
-      [chainId, registry.address, timestamp, defiAddress, amount]
+      ['bytes32', 'uint256', 'address', 'uint256', 'address', 'uint256'],
+      [CEX_UPDATE_BALANCE_ACTION, chainId, registry.address, timestamp, defiAddress, amount]
     )
   );
   return rawSign(reporter, data);

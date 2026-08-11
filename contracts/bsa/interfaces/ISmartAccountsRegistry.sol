@@ -207,6 +207,70 @@ interface ISmartAccountsRegistry {
     /**
      * The status of a utxo in the registry.
      */
+    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid, defi,
+    /// defiAdapter, tweak, unlockAddressScript); the per-UTXO fields (vout, value,
+    /// signatures (3×64)) live in `elements`. A single UTXO is registered as a
+    /// one-element set. The UTXO's timestamp is not among them: it is taken from the
+    /// block, so nobody can choose which fee epoch their lock data falls into.
+    /// `defiAddress` is the destination account. It keeps the Ledger's field name
+    /// here, and in the structs below, because these mirror its message shape; the
+    /// registry's own state, events and getters call the same thing `account` — see
+    /// the convention note on {ISmartAccountsRegistry}.
+    struct LockPendingSet {
+        bytes32 txId;
+        address defiAddress;
+        /// @dev Not part of tweak data; lock-related only (zero if not set).
+        address defiAdapterAddress;
+        bytes tweak;
+        LockPendingElement[] elements;
+        bytes unlockAddressScript;
+    }
+
+    struct LockPendingElement {
+        uint32 vout;
+        uint256 value;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
+    }
+
+    /// @notice Depositor-supplied variant of {LockPendingSet}: carries the same
+    /// registration data except the three operator signatures, which the Token
+    /// Operator adds later via {completeLockData}.
+    struct DepositorLockPendingSet {
+        bytes32 txId;
+        address defiAddress;
+        /// @dev Not part of tweak data; lock-related only (zero if not set).
+        address defiAdapterAddress;
+        bytes tweak;
+        DepositorLockPendingElement[] elements;
+        bytes unlockAddressScript;
+    }
+
+    struct DepositorLockPendingElement {
+        uint32 vout;
+        uint256 value;
+    }
+
+    /// @notice Operator-supplied completion of a depositor-registered set:
+    /// only the signatures missing from {DepositorLockPendingSet}.
+    /// @dev `defiAddress` selects the depositor whose pre-registered records are
+    /// completed. Depositor-registered data is namespaced per destination
+    /// account, so the operator must name the account alongside the txid — the
+    /// same set that was stored, minus the per-UTXO values.
+    struct LockCompletionSet {
+        bytes32 txId;
+        address defiAddress;
+        LockCompletionElement[] elements;
+    }
+
+    struct LockCompletionElement {
+        uint32 vout;
+        bytes32[2] operatorUnlockSig;
+        bytes32[2] unlockingChallengeResolutionSig;
+        bytes32[2] rebalanceChallengeResolutionSig;
+    }
+
     enum UTXOStatus {
         // the utxo is not known to the registry
         Unknown,
@@ -327,23 +391,39 @@ interface ISmartAccountsRegistry {
      * the BTC side before they reach the registry.
      * @dev Refusing a deposit for good. The rejection is recorded per caller, so a
      *      LockConfirmed naming them refuses the mint and reports the outcome back to
-     *      the Ledger. A pre-registration of the caller's that the Token Operator has
-     *      signed is kept, precisely so that such a LockConfirmed still has something
-     *      to bind and report on; an unsigned one is deleted, nothing being able to
-     *      bind it anyway. Its escrow is settled per {getUtxoRegistrationRefund} once
-     *      the registration time limit has passed, in full if it was never signed.
+     *      the Ledger — for which no record need survive, so the caller's
+     *      pre-registration is deleted. Its escrow is settled per
+     *      {getUtxoRegistrationRefund} once the registration time limit has passed,
+     *      in full if it was never signed, and the refund is sent to the caller.
      *      Reverts if the caller has already rejected the utxo, or if it has become
      *      collateral for somebody — unless the caller holds an unsigned
      *      pre-registration for it, whose escrow stays theirs either way.
-     *      Final: nothing clears the rejection, and `storeLockData` will not register
-     *      the utxo for this account again. From here the depositor reclaims the
-     *      deposit on the Bitcoin side. The Token Operator may still register it —
-     *      that is what lets a LockConfirmed bind and report the refusal to the
-     *      Ledger — but the mint is refused all the same.
+     *      Final: nothing clears the rejection, and neither registration path will
+     *      accept the utxo for this account again. From here the depositor reclaims
+     *      the deposit on the Bitcoin side.
      *
      * @param utxos the UTXOs to reject
      */
     function reject(UTXOshort[] calldata utxos) external;
+
+    /**
+     * {reject} sending the refund to `refundRecipient` instead of the caller.
+     * @dev For an account that cannot take ETH: a contract may well pay the
+     *      registration fee and still have no payable receive, and {reject} pushes
+     *      the refund to the caller, so it would revert and leave that account
+     *      unable to refuse a deposit at all. Naming a recipient it can use avoids
+     *      that. The push is still a push — a `refundRecipient` that cannot take ETH
+     *      reverts too, this time by the caller's own choice.
+     *      A separate name rather than an overload of {reject}: clients cannot tell
+     *      a two-argument `reject` from `reject(utxos, overrides)`.
+     *
+     * @param utxos the UTXOs to reject
+     * @param refundRecipient where to send the settled escrow
+     */
+    function rejectTo(
+        UTXOshort[] calldata utxos,
+        address refundRecipient
+    ) external;
 
     /**
      * Returns the balance of an account according to controlled funds in supported defi protocols.
@@ -365,7 +445,7 @@ interface ISmartAccountsRegistry {
 
     /**
      * Checks imbalance amount for each of addresses in the list.
-     * uint256.MAX returned in case some problem occurs with an address
+     * int256.MAX returned in case some problem occurs with an address
      *
      * @param accounts the list of accounts to check the balance of
      * @return the list on imbalanced amounts
@@ -445,6 +525,63 @@ interface ISmartAccountsRegistry {
         bytes32 txId,
         uint32 vout
     ) external view returns (bool canStore);
+
+    /**
+     * Restricted method to register UTXO lock data on chain by the Token Operator. It is up to
+     * the Depositor to check submitted data are valid and deposit only if verification passes.
+     * A single UTXO is registered as a one-element set.
+     * (can be used ONLY by account with OPERATOR_ROLE role granted)
+     *
+     * @param lockPendingSet information about a set of UTXOs
+     */
+    function verifyAndStoreLockData(
+        LockPendingSet calldata lockPendingSet
+    ) external;
+
+    /**
+     * Depositor-paid registration of UTXO lock data — the first half of the
+     * two-step variant of {verifyAndStoreLockData}. The depositor
+     * registers the same data except the three operator signatures and pays
+     * `utxoRegistrationFee` wei per UTXO to compensate the future costs of
+     * the Token Operator, who finalizes the registration via
+     * {completeLockData}. Until then the UTXOs stay in
+     * `SignaturesPending` status and cannot be minted against.
+     * The fee is escrowed in the registry: it becomes claimable by the
+     * operator once the lock reaches `CollateralActive` with the mint, and is
+     * refunded to the depositor when they reject the UTXO after the registration
+     * time limit.
+     * Reverts if the caller has already rejected one of the UTXOs: refusing a
+     * deposit is final, and a mint for it could only ever take the rejected path, so
+     * escrowing another fee would be pointless. The remedy after rejecting is to
+     * reclaim the deposit on the Bitcoin side.
+     * The caller must be the destination account (`defiAddress`) itself, and the
+     * data is stored under that account rather than in the global list of
+     * confirmed UTXOs. Registering an outpoint here therefore claims nothing:
+     * other accounts may register the same one, and the destination of the mint
+     * is decided by the recipient the Ledger reports in LockConfirmed, not by
+     * who registered first.
+     *
+     * @param lockPendingSet information about a set of UTXOs, without signatures
+     */
+    function storeLockData(
+        DepositorLockPendingSet calldata lockPendingSet
+    ) external payable;
+
+    /**
+     * Restricted method callable by operator completing depositor-registered UTXO lock data with
+     * the three operator signatures — the second half of the two-step
+     * registration flow. This function does not perform any data validation: depositor
+     * will verify signatures off-chain and procede in BTC deposit if verification is successful.
+     * `lockCompletionSet.defiAddress` selects whose pre-registered data is
+     * completed; the data stays under that account until the Ledger confirms it,
+     * so completing a registration never decides who receives the mint.
+     * (can be used ONLY by account with OPERATOR_ROLE role granted)
+     *
+     * @param lockCompletionSet the signatures missing from the stored data
+     */
+    function completeLockData(
+        LockCompletionSet calldata lockCompletionSet
+    ) external;
 
     /**
      * Returns the lock data of a utxo as seen by one account, together with the

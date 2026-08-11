@@ -46,6 +46,20 @@ contract CexRegistry is
     bytes32 public constant REPORTER_ADMIN_ROLE =
         keccak256("REPORTER_ADMIN_ROLE");
 
+    /// @dev Signed proofs name the action they authorize. Without it the digests of
+    ///      {registerReporter} and {addAccountToPerimeter} are the same four fields,
+    ///      and one signature satisfies both whenever the addresses line up: a
+    ///      depositor naming `R` as its reporter would also be authorizing `R` to
+    ///      take it into `R`'s own perimeter. `block.chainid` and `address(this)`
+    ///      already separate chains and deployments; these separate the actions.
+    ///      Exposed so off-chain signers derive the same digest the contract checks.
+    bytes32 public constant REGISTER_REPORTER_ACTION =
+        keccak256("CexRegistry.registerReporter");
+    bytes32 public constant ADD_ACCOUNT_TO_PERIMETER_ACTION =
+        keccak256("CexRegistry.addAccountToPerimeter");
+    bytes32 public constant UPDATE_BALANCE_ACTION =
+        keccak256("CexRegistry.updateBalance");
+
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.TeeCexRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant TEE_CEX_REGISTRY_STORAGE_LOCATION =
         0x831903e6580fec54f387f74549e5756946aa2209f26b2929168049e37fcdad00;
@@ -153,16 +167,26 @@ contract CexRegistry is
             revert NothingToDo();
         }
         bytes32 data = keccak256(
-            abi.encode(block.chainid, address(this), timestamp, defiAddress)
+            abi.encode(
+                ADD_ACCOUNT_TO_PERIMETER_ACTION,
+                block.chainid,
+                address(this),
+                timestamp,
+                defiAddress
+            )
         );
         if (!_checkProof(data, subAccount, proof)) {
             revert InvalidProof();
         }
 
-        $.accountPerimeter[oldParent].remove(subAccount);
         $.accountPerimeter[defiAddress].add(subAccount);
         $.parentDefiAccounts[subAccount] = defiAddress;
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
+        if (oldParent != address(0)) {
+            $.accountPerimeter[oldParent].remove(subAccount);
+            // Invalidate balance report of the oldParent account
+            $.reports[oldParent].reportedTimestamp = 0;
+        }
     }
 
     /// @inheritdoc ICexRegistry
@@ -186,6 +210,9 @@ contract CexRegistry is
         $.accountPerimeter[defiAddress].remove(subAccount);
         delete $.parentDefiAccounts[subAccount];
         emit SubAccountRemoved(subAccount, defiAddress);
+        // The standing report covered the sub-account's funds, so it now
+        // overstates what this account controls. Invalidate it.
+        $.reports[defiAddress].reportedTimestamp = 0;
     }
 
     /// @inheritdoc IOffchainControlledRegistry
@@ -198,6 +225,7 @@ contract CexRegistry is
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         bytes32 data = keccak256(
             abi.encode(
+                UPDATE_BALANCE_ACTION,
                 block.chainid,
                 address(this),
                 timestamp,
@@ -266,17 +294,22 @@ contract CexRegistry is
             revert WrongAddressType();
         }
         bytes32 data = keccak256(
-            abi.encode(block.chainid, address(this), timestamp, reporter)
+            abi.encode(
+                REGISTER_REPORTER_ACTION,
+                block.chainid,
+                address(this),
+                timestamp,
+                reporter
+            )
         );
         if (!_checkProof(data, defiAddress, proof)) {
             revert Unauthorized();
         }
         $.defiAccounts.add(defiAddress);
-        $.configs[defiAddress] = AuthorizationConfig(
-            reporter,
-            BALANCE_VALIDITY_TIMEFRAME,
-            address(0)
-        );
+        $.configs[defiAddress].reporter = reporter;
+        $
+            .configs[defiAddress]
+            .reportValidityTimeframe = BALANCE_VALIDITY_TIMEFRAME;
         emit ReporterConfigUpdated(
             defiAddress,
             $.configs[defiAddress].reporter,
@@ -340,7 +373,7 @@ contract CexRegistry is
         AuthorizedReport storage report = $.reports[defiAddress];
         AuthorizationConfig storage config = $.configs[defiAddress];
         if (
-            report.reportedTimestamp > timestamp ||
+            report.reportedTimestamp >= timestamp ||
             block.timestamp < timestamp ||
             (block.timestamp - timestamp) > config.reportValidityTimeframe
         ) {

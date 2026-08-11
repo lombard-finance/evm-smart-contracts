@@ -28,6 +28,12 @@ interface ISarConfig {
 
     event SarConfig_NewFeeAdded(uint64 timestamp, uint32 fee, uint16 nonce);
 
+    event SarConfig_ScheduledFeeRemoved(
+        uint64 timestamp,
+        uint32 fee,
+        uint16 nonce
+    );
+
     event SarConfig_CooperativeUnlockFeeChanged(
         uint256 constantFee,
         uint256 perDepositFee
@@ -109,4 +115,17 @@ interface ISarConfig {
         uint32 anchorValue,
         uint16 nonce
     ) external;
+
+    /**
+     * Drops the most recently added fee, provided it has not come into effect yet.
+     * The fee list must stay strictly ordered by timestamp, so a mistyped
+     * `timestamp` — `type(uint64).max` being the worst case — would otherwise
+     * leave the schedule frozen: no later fee could ever be added, and the bad
+     * entry would never take effect. Removing it restores the previous fee as the
+     * latest, and {addNewFee} then reschedules under the same nonce.
+     * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
+     *
+     * @param nonce The nonce of the scheduled fee, naming the entry to remove.
+     */
+    function removeScheduledFee(uint16 nonce) external;
 }

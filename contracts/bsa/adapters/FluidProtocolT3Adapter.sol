@@ -23,13 +23,15 @@ contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
         ISmartAccountsRegistry smartAccountsRegistry_,
         IFluidVaultResolver resolver_,
         address vault_,
-        string memory name_
+        string memory name_,
+        uint256 maxPositions_
     )
         FluidProtocolBaseAdapter(
             smartAccountsRegistry_,
             resolver_,
             vault_,
-            name_
+            name_,
+            maxPositions_
         )
     {
         if (IFluidVaultT3(vault_).constantsView().supplyToken != token) {
@@ -50,8 +52,9 @@ contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
         t.forceApprove(address(vault), amount);
 
         // ONLY difference vs T1: debt is a pair → pass 0,0,0 for (token0, token1, shares)
+        uint256 existingId = _positionForDeposit(owner_);
         (uint256 positionId, , ) = IFluidVaultT3(vault).operate(
-            0, // This means a new position will be created, ned to pass NFT id somehow to add collateral to existing position
+            existingId, // zero opens a new position; otherwise top up the one they hold
             int256(amount),
             0, // newDebtToken0 = 0 for pure collateral deposit, no borrow
             0, // newDebtToken1 = 0 for pure collateral deposit, no borrow
@@ -59,10 +62,27 @@ contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
             address(0) // `to` field is irrelevant for pure collateral deposit
         );
 
-        // a NEW position mints the NFT to THIS contract → hand it to the user
-        factory.transferFrom(address(this), owner_, positionId);
+        if (existingId == 0) {
+            // A NEW position mints the NFT to THIS contract → hand it to the user.
+            // Sent with the receiver check: the NFT *is* control of the position, so
+            // a recipient that cannot take delivery of it could never withdraw the
+            // collateral either. Reverting here rolls the deposit back and leaves
+            // the registry to fall back to transferring the tokens directly.
+            factory.safeTransferFrom(address(this), owner_, positionId);
+        }
 
         t.forceApprove(address(vault), 0);
+
+        // `operate` reports the collateral it actually applied, which may be less
+        // than asked, and this adapter holds no balance of its own and cannot be
+        // upgraded to recover one. Rather than trust that figure's units, return
+        // whatever is left here to the caller — the registry — which forwards it to
+        // the account, where it still counts towards the balance. Doubles as a sweep
+        // for anything sent here by accident.
+        uint256 unspent = t.balanceOf(address(this));
+        if (unspent > 0) {
+            t.safeTransfer(msg.sender, unspent);
+        }
         return "";
     }
 }
