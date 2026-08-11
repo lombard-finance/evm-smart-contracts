@@ -27,10 +27,6 @@ library BsaAssets {
     error BsaAssets_ZeroAddress();
     error BsaAssets_ZeroTxId();
     error BsaAssets_InvalidSelector(bytes4 expected, bytes4 actual);
-    error BsaAssets_ZeroTimestamp();
-    error BsaAssets_EmptyAddressScript();
-    error BsaAssets_UnexpectedSigArrayLength();
-    error BsaAssets_SliceOutOfBounds(uint256 available, uint256 requested);
 
     /// @dev `recipient` is the destination account the Ledger resolved from the
     /// tweak that received the deposit. It — not any on-chain registration — is
@@ -44,85 +40,18 @@ library BsaAssets {
         address recipient;
     }
 
-    struct ArbiterVersionMsg {
-        bytes pcr0; // the version identifier
-        uint256 expiration; // UTC Unix time in seconds at which arbiter version will terminate its operations
-        bytes signature; // consortium signature
-    }
-
-    struct FeeUpdatedMsg {
-        uint64 timestamp; // timestamp when fee is becomes applicable
-        uint32 fee; // The fee amount in satoshis
-        uint16 nonce; // The fee update nonce
-    }
-
     // bytes4(keccak256("LockConfirmed(bytes32,uint32,uint256,bytes32)"))
     //                                  txid    vout  amount  recipient
     bytes4 internal constant LOCK_CONFIRMED_MSG_SELECTOR = 0x48df208b;
     // bytes4(keccak256("LockDiscarded(bytes32,uint32,uint256,uint8)"))
     //                                   txid   vout  amount  status
     bytes4 internal constant LOCK_DISCARDED_MSG_SELECTOR = 0x1a0d0068;
-    // bytes4(keccak256("ArbiterVersion(bytes,uint256,bytes)"))
-    //                                   pcr0 expiration signature
-    bytes4 internal constant ARBITER_VERSION_MSG_SELECTOR = 0x4c86f081;
-    // bytes4(keccak256("FeeUpdated(uint256)"))
-    //                            fee|timestamp
-    bytes4 internal constant FEE_UPDATED_MSG_SELECTOR = 0x8c4d35e5;
-    // bytes4(keccak256("MinerFeeUpdate(uint256)"))
-    //                          fee uint32 | timestamp uint64
-    bytes4 internal constant MINER_FEE_UPDATE_MSG_SELECTOR = 0xf3169da4;
-
-    uint256 internal constant TIMESTAMP_SHIFT = 256 - 32 - 64;
-    uint256 internal constant TIMESTAMP_MASK =
-        0xFFFFFFFFFFFFFFFF << TIMESTAMP_SHIFT;
-
-    uint256 internal constant FEE_SHIFT = 256 - 32;
-    uint256 internal constant FEE_MASK = 0xFFFFFFFF << FEE_SHIFT;
-
-    uint256 internal constant FEE_NONCE_SHIFT = 256 - 32 - 64 - 16;
-    uint256 internal constant FEE_NONCE_MASK = 0xFFFF << FEE_NONCE_SHIFT;
 
     /// @dev A constant representing the number of bytes for a slot of information in a payload.
     uint256 internal constant ABI_SLOT_SIZE = 32;
-    uint256 internal constant SIG_SIZE = 64;
     uint256 internal constant LOCK_CONFIRMED_MSG_LENGTH = 4 + 4 * ABI_SLOT_SIZE;
 
     bytes32 public constant LEDGER_CALLER = bytes32(uint256(0x0));
-
-    /// @dev Memory copy: full 32-byte words via mload/mstore, tail merged with a single
-    /// masked mstore (cheaper than per-byte mstore8 for non-word-aligned tails).
-    function _sliceBytes(
-        bytes memory b,
-        uint256 start,
-        uint256 length
-    ) internal pure returns (bytes memory out) {
-        // Reformulated to avoid Solidity's checked-add for `start + length`: under the
-        // first guard `length <= b.length`, computing `b.length - length` cannot underflow.
-        uint256 bLen = b.length;
-        if (length > bLen || start > bLen - length) {
-            revert BsaAssets_SliceOutOfBounds(bLen, start + length);
-        }
-        out = new bytes(length);
-        assembly {
-            let src := add(add(b, 0x20), start)
-            let dst := add(out, 0x20)
-            let wholeWords := and(length, not(0x1f))
-            let chunkEnd := add(dst, wholeWords)
-            for {} lt(dst, chunkEnd) {} {
-                mstore(dst, mload(src))
-                dst := add(dst, 0x20)
-                src := add(src, 0x20)
-            }
-            // Tail: write the remaining `length & 0x1f` high bytes of mload(src) in one mstore.
-            // Low (32 - tailLen) bytes are masked to zero; that region of `out` was already
-            // zeroed by `new bytes(length)`, so no neighbour data is disturbed.
-            let tailLen := and(length, 0x1f)
-            if tailLen {
-                let highMask := not(sub(shl(mul(8, sub(32, tailLen)), 1), 1))
-                mstore(dst, and(mload(src), highMask))
-            }
-        }
-    }
 
     function decodeLockConfirmedMsg(
         bytes memory rawPayload
@@ -160,69 +89,6 @@ library BsaAssets {
         if (lockConfirmedMsg.recipient == address(0)) {
             revert BsaAssets_ZeroAddress();
         }
-    }
-
-    function decodeArbiterVersionMsg(
-        bytes memory rawPayload
-    ) public pure returns (ArbiterVersionMsg memory arbiterVersionMsg) {
-        bytes4 selector;
-        bytes memory rawPayloadShifted;
-        assembly {
-            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
-            rawPayloadShifted := add(rawPayload, 0x04)
-        }
-
-        if (selector != ARBITER_VERSION_MSG_SELECTOR) {
-            revert BsaAssets_InvalidSelector(
-                ARBITER_VERSION_MSG_SELECTOR,
-                selector
-            );
-        }
-        (
-            arbiterVersionMsg.pcr0,
-            arbiterVersionMsg.expiration,
-            arbiterVersionMsg.signature
-        ) = abi.decode(rawPayloadShifted, (bytes, uint256, bytes));
-    }
-
-    function decodeFeeUpdatedMsg(
-        bytes memory rawPayload
-    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
-        return _decodeFeeUpdateMsg(FEE_UPDATED_MSG_SELECTOR, rawPayload);
-    }
-
-    function decodeMinerFeeUpdateMsg(
-        bytes memory rawPayload
-    ) public pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
-        return _decodeFeeUpdateMsg(MINER_FEE_UPDATE_MSG_SELECTOR, rawPayload);
-    }
-
-    function _decodeFeeUpdateMsg(
-        bytes4 expectedSelector,
-        bytes memory rawPayload
-    ) internal pure returns (FeeUpdatedMsg memory feeUpdatedMsg) {
-        bytes4 selector;
-        bytes memory rawPayloadShifted;
-        assembly {
-            selector := mload(add(rawPayload, 0x20)) // first 4 bytes
-            rawPayloadShifted := add(rawPayload, 0x04)
-        }
-
-        if (selector != expectedSelector) {
-            revert BsaAssets_InvalidSelector(expectedSelector, selector);
-        }
-        uint256 feeAndTimestamp;
-        (feeAndTimestamp) = abi.decode(rawPayloadShifted, (uint256));
-        feeUpdatedMsg.fee = uint32((feeAndTimestamp & FEE_MASK) >> FEE_SHIFT);
-        feeUpdatedMsg.timestamp = uint64(
-            (feeAndTimestamp & TIMESTAMP_MASK) >> TIMESTAMP_SHIFT
-        );
-        if (feeUpdatedMsg.timestamp == 0) {
-            revert BsaAssets_ZeroTimestamp();
-        }
-        feeUpdatedMsg.nonce = uint16(
-            (feeAndTimestamp & FEE_NONCE_MASK) >> FEE_NONCE_SHIFT
-        );
     }
 
     function encodeLockDiscarded(

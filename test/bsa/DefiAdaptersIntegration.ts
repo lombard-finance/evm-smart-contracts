@@ -259,6 +259,52 @@ describe('BsaDefiAdapters', () => {
       lombardAdapter.address = await lombardAdapter.getAddress();
     });
 
+    it('getReserve() puts underlying and hub where the adapter reads them', async () => {
+      // The adapter decodes only the two leading fields, so this pins the shape it
+      // depends on: were a spoke to move them, or to return a shorter tuple, the
+      // decode would take garbage or revert at deployment. The trailing fields are
+      // not decoded by the adapter, but their order is asserted below against
+      // getReserveConfig, which reports the same values independently.
+      const selector = ethers.id('getReserve(uint256)').slice(0, 10);
+      for (const spoke of wbtcSpokes) {
+        const raw = await ethers.provider.call({
+          to: spoke.address,
+          data: selector + ethers.AbiCoder.defaultAbiCoder().encode(['uint256'], [spoke.id]).slice(2)
+        });
+        // one 32-byte word per field: any change here means the layout moved
+        expect((raw.length - 2) / 64).to.be.eq(7, `${spoke.name}: unexpected word count`);
+
+        const reserve = await ((await ethers.getContractAt('ISpoke', spoke.address)) as ISpoke).getReserve(spoke.id);
+        expect(reserve.underlying).to.be.eq(wrappedBtcAddress, `${spoke.name}: underlying`);
+        expect([coreHubAddress, plusHubAddress, primeHubAddress]).to.include(reserve.hub, `${spoke.name}: hub`);
+
+        // The canonical trailing order, as documented on ReservePrefix. getReserveConfig
+        // reports collateralRisk and the four booleans separately, so it decides the
+        // order independently of any assumption made here.
+        const [, , , decimals, collateralRisk, flags] = ethers.AbiCoder.defaultAbiCoder().decode(
+          ['address', 'address', 'uint16', 'uint8', 'uint24', 'uint8', 'uint32'],
+          raw
+        );
+        const config = await (
+          await ethers.getContractAt(
+            [
+              'function getReserveConfig(uint256) view returns (tuple(uint24 collateralRisk, bool paused, bool frozen, bool borrowable, bool receiveSharesEnabled))'
+            ],
+            spoke.address
+          )
+        ).getReserveConfig(spoke.id);
+        expect(decimals).to.be.eq(8n, `${spoke.name}: WBTC decimals`);
+        expect(collateralRisk).to.be.eq(config.collateralRisk, `${spoke.name}: collateralRisk`);
+        // flags packs those booleans, lowest bit first
+        const packed =
+          (config.paused ? 1 : 0) |
+          (config.frozen ? 2 : 0) |
+          (config.borrowable ? 4 : 0) |
+          (config.receiveSharesEnabled ? 8 : 0);
+        expect(flags).to.be.eq(BigInt(packed), `${spoke.name}: flags`);
+      }
+    });
+
     const depositors = [
       { address: '0x0104D7A50c942735fD96Ed6AB3423cac7E2db0D7', shares: 1n },
       { address: '0x21dC459fbA0B1Ea037Cd221D35b928Be1C26141a', shares: 15109n },
