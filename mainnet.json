@@ -31,13 +31,14 @@
     },
     "implementations": {
       "MAWARS-0.0.1": "0xd0cda8cd1a9e2f33b0c18521707ada3aa1947fe2",
+      "MAWARS-0.1.0": "0x88cCd4b51D74c1d79AC04eba18611E3371F2275C",
       "Shard": "0x7500d12d1fe6405376fFceB184f71C3112D40A4c"
     },
     "strategies": [
       {
         "symbol": "BTCoc",
         "address": "0xf14F678d9c05798ba61652a950a05D74aD2E0A6C",
-        "implementation": "MAWARS-0.0.1",
+        "implementation": "MAWARS-0.1.0",
         "shards": {
           "btcoc-main": {
             "network": "mainnet",
