@@ -602,11 +602,10 @@ describe('BsaDefiAdapters', () => {
       expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
     });
 
-    it('deposit leaves no token behind, and sweeps anything already there', async () => {
-      // Fluid may apply less collateral than asked, which would strand the remainder
-      // in an adapter that cannot be upgraded to recover it — and the registry, having
-      // counted the whole amount as deposited, would read the account as underbacked.
-      // A stray balance stands in for that remainder here.
+    it("deposit returns only this call's leftover, never a pre-existing balance", async () => {
+      // The sweep returns the delta this deposit did not apply, not the whole
+      // balance — otherwise anyone could call deposit() and pocket tokens sent
+      // to the adapter by accident. A stray balance stands in for that.
       const amount = 10_0000n;
       const stray = 777n;
       await wbtc.connect(wbtcHolder).transfer(fluidAdapter.address, stray);
@@ -614,14 +613,14 @@ describe('BsaDefiAdapters', () => {
 
       const recipient = await (await deployContract('ERC721HolderMock', [], false)).getAddress();
       await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
-      // pays `amount`, gets the stray balance back: this vault applies the full amount
+      // this vault applies the full amount, so nothing comes back; the stray stays put
       await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.changeTokenBalance(
         wbtc,
         wbtcHolder,
-        stray - amount
+        -amount
       );
 
-      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(0n);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
       expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
     });
 
@@ -826,11 +825,10 @@ describe('BsaDefiAdapters', () => {
       expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
     });
 
-    it('deposit leaves no token behind, and sweeps anything already there', async () => {
-      // Fluid may apply less collateral than asked, which would strand the remainder
-      // in an adapter that cannot be upgraded to recover it — and the registry, having
-      // counted the whole amount as deposited, would read the account as underbacked.
-      // A stray balance stands in for that remainder here.
+    it("deposit returns only this call's leftover, never a pre-existing balance", async () => {
+      // The sweep returns the delta this deposit did not apply, not the whole
+      // balance — otherwise anyone could call deposit() and pocket tokens sent
+      // to the adapter by accident. A stray balance stands in for that.
       const amount = 10_0000n;
       const stray = 777n;
       await wbtc.connect(wbtcHolder).transfer(fluidAdapter.address, stray);
@@ -838,14 +836,14 @@ describe('BsaDefiAdapters', () => {
 
       const recipient = await (await deployContract('ERC721HolderMock', [], false)).getAddress();
       await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
-      // pays `amount`, gets the stray balance back: this vault applies the full amount
+      // this vault applies the full amount, so nothing comes back; the stray stays put
       await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.changeTokenBalance(
         wbtc,
         wbtcHolder,
-        stray - amount
+        -amount
       );
 
-      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(0n);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
       expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
     });
 

@@ -177,9 +177,11 @@ balance counts for nothing, so mint leftovers are forwarded to the account
   control of the collateral, so a recipient that cannot take delivery could
   never withdraw either. The revert rolls the deposit back into the registry's
   token-transfer fallback.
-- **Unspent tokens are swept to the caller** after `operate`: Fluid may apply
-  less than asked, and a non-upgradeable adapter has no other recovery path.
-  Balance-delta based — `newCol_`'s units are not trusted.
+- **This deposit's unspent portion is returned to the caller** after `operate`
+  (Fluid may apply less than asked): the balance *delta*, snapshotted before the
+  pull, not the whole balance — so a stray balance sent to the adapter is never
+  paid out, and `deposit()` needs no caller gate. `newCol_`'s units are not
+  trusted.
 - `constantsView()`/`positionByNftId` use truncated prefix decoding; safe while
   the leading fields stay static (resolver and vaults are non-proxy contracts,
   so the layout cannot change under a deployed adapter).

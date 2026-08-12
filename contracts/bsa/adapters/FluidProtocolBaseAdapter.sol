@@ -78,24 +78,24 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
         bytes calldata /* payload */
     ) external override returns (bytes memory) {
         IERC20 t = IERC20(token);
+        // Return only this deposit's leftover, not any pre-existing balance.
+        uint256 balanceBefore = t.balanceOf(address(this));
         t.safeTransferFrom(msg.sender, address(this), amount);
         t.forceApprove(vault, amount);
 
         uint256 existingId = _positionForDeposit(owner_);
         uint256 positionId = _operate(existingId, amount);
         if (existingId == 0) {
-            // A new position mints its NFT to this contract; hand it over with the
-            // receiver check — the NFT is control of the collateral. See bsa/README.md.
+            // A new position mints its NFT here; hand it over with the receiver
+            // check — the NFT is control of the collateral. See bsa/README.md.
             factory.safeTransferFrom(address(this), owner_, positionId);
         }
 
-        t.forceApprove(vault, 0);
-
-        // `operate` may apply less than asked; return whatever is left to the
-        // caller (also sweeps stray balances). See bsa/README.md, "Fluid".
-        uint256 unspent = t.balanceOf(address(this));
-        if (unspent > 0) {
-            t.safeTransfer(msg.sender, unspent);
+        // Leftover only on a partial apply; a full apply zeroes the allowance itself.
+        uint256 balanceAfter = t.balanceOf(address(this));
+        if (balanceAfter > balanceBefore) {
+            t.forceApprove(vault, 0);
+            t.safeTransfer(msg.sender, balanceAfter - balanceBefore);
         }
         return "";
     }
