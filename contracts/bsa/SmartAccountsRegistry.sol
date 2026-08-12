@@ -451,12 +451,12 @@ contract SmartAccountsRegistry is
         }
 
         uint256 spentAmount_ = 0;
-        uint256 amount_ = expectedBalance_ - currentBalance_;
+        uint256 deficit_ = expectedBalance_ - currentBalance_;
         // Spend from the tail, stop at either bound; survivors are never read
         // (expectedBalance == sum of utxoIds values). O(utxoLimit_) — see
         // bsa/README.md, "Rebalance".
         uint256 i = accountInfo_.utxoIds.length;
-        while (i > 0 && amount_ > 0 && utxoLimit_ > 0) {
+        while (i > 0 && deficit_ > spentAmount_ && utxoLimit_ > 0) {
             unchecked {
                 --i;
             }
@@ -475,11 +475,10 @@ contract SmartAccountsRegistry is
                 LockDiscardedAction.SpentOnRebalance
             );
 
-            accountInfo_.utxoIds.pop(); // ToDO: Change logic to delete this UTXO later
+            accountInfo_.utxoIds.pop();
             // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
 
             spentAmount_ += value_;
-            amount_ = amount_ > value_ ? amount_ - value_ : 0;
             unchecked {
                 --utxoLimit_;
             }

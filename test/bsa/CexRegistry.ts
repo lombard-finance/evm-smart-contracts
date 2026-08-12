@@ -298,7 +298,7 @@ describe('CexRegistry', () => {
     });
 
     it('REPORT_DELIVERY_EXPECTED_TIMEFRAME', async () => {
-      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(3600n * 60n);
+      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(6n * 3600n);
     });
 
     it('OPERATOR_ROLE', async () => {
@@ -1147,6 +1147,61 @@ describe('CexRegistry', () => {
     });
   });
 
+  describe('Report delivery timeframe', () => {
+    before(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+    });
+
+    it('defaults to REPORT_DELIVERY_EXPECTED_TIMEFRAME', async () => {
+      expect(await cexRegistry.reportDeliveryTimeframe()).to.equal(
+        await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()
+      );
+    });
+
+    it('admin sets a longer timeframe and requestBalanceUpdate uses it', async () => {
+      const min = await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME();
+      const longer = min * 4n;
+      // prettier-ignore
+      await expect(cexRegistry.connect(owner).setReportDeliveryTimeframe(longer))
+        .to.emit(cexRegistry, 'ReportDeliveryTimeframeChanged')
+        .withArgs(min, longer);
+      expect(await cexRegistry.reportDeliveryTimeframe()).to.equal(longer);
+
+      const execTs = (await time.latest()) + 1;
+      await time.setNextBlockTimestamp(execTs);
+      // prettier-ignore
+      await expect(cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address))
+        .to.emit(cexRegistry, 'BalanceUpdateRequested')
+        .withArgs(defiAccount.address, BigInt(execTs) + longer);
+    });
+
+    it('the minimum itself is accepted', async () => {
+      const min = await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME();
+      await cexRegistry.connect(owner).setReportDeliveryTimeframe(min);
+      expect(await cexRegistry.reportDeliveryTimeframe()).to.equal(min);
+    });
+
+    it('rejects zero and values below REPORT_DELIVERY_EXPECTED_TIMEFRAME', async () => {
+      const min = await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME();
+      // prettier-ignore
+      await expect(cexRegistry.connect(owner).setReportDeliveryTimeframe(0n))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidTimeframe');
+      // prettier-ignore
+      await expect(cexRegistry.connect(owner).setReportDeliveryTimeframe(min - 1n))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidTimeframe');
+    });
+
+    it('rejects when called by not the admin', async () => {
+      for (const caller of [operator, reporterAdmin, signer1]) {
+        // prettier-ignore
+        await expect(cexRegistry.connect(caller).setReportDeliveryTimeframe(60n))
+          .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
+          .withArgs(caller.address, await cexRegistry.DEFAULT_ADMIN_ROLE());
+      }
+    });
+  });
+
   describe('Report deadline', () => {
     describe('Request report', () => {
       const reportedBalance = randomBigInt(6);
@@ -1159,7 +1214,11 @@ describe('CexRegistry', () => {
         await snapshot.restore();
         await registerReporter(defiAccount, reporter.address);
         validity = Number(await cexRegistry.BALANCE_VALIDITY_TIMEFRAME());
-        deadlineTimeframe = Number(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME());
+        // This suite's story needs the report to go stale *before* the delivery
+        // deadline, so raise the timeframe above BALANCE_VALIDITY_TIMEFRAME (the
+        // 6h default is below the 10h validity).
+        await cexRegistry.connect(owner).setReportDeliveryTimeframe(48n * 3600n);
+        deadlineTimeframe = Number(await cexRegistry.reportDeliveryTimeframe());
       });
 
       it('operator requests a balance update', async () => {

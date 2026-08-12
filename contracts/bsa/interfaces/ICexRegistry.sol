@@ -13,6 +13,8 @@ interface ICexRegistry {
 
     event SubAccountRemoved(address indexed subAccount, address indexed parent);
 
+    event ReportDeliveryTimeframeChanged(uint256 prevVal, uint256 newVal);
+
     /// @dev Add new sub-account to the defiAccount perimeter.
     ///      If sub-accout is in the perimeter of other account, it will be removed from the old
     ///      perimeter automatically.
@@ -35,6 +37,16 @@ interface ICexRegistry {
         address defiAddress,
         address subAccount
     ) external;
+
+    /// @dev Seconds a reporter has to deliver a fresh report after
+    ///      `requestBalanceUpdate`; `REPORT_DELIVERY_EXPECTED_TIMEFRAME` when unset.
+    /// @return The timeframe in seconds.
+    function reportDeliveryTimeframe() external view returns (uint256);
+
+    /// @dev Sets the report delivery timeframe; at least
+    ///      `REPORT_DELIVERY_EXPECTED_TIMEFRAME`.
+    /// @param newVal The new timeframe in seconds.
+    function setReportDeliveryTimeframe(uint256 newVal) external;
 
     /// @dev Returns the number of sub-accounts for some DeFi account.
     /// @param defiAddress The DeFi account whose perimeter is counted.

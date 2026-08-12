@@ -25,6 +25,9 @@ contract CexRegistry is
         mapping(address => AuthorizationConfig) configs;
         mapping(address => AuthorizedReport) reports;
         mapping(address => EnumerableSet.AddressSet) accountPerimeter;
+        /// @dev Zero means unset: {reportDeliveryTimeframe} falls back to
+        ///      `REPORT_DELIVERY_EXPECTED_TIMEFRAME`.
+        uint256 reportDeliveryTimeframe;
     }
 
     error ZeroAddress();
@@ -35,10 +38,12 @@ contract CexRegistry is
     error NothingToDo();
     error WrongAddressType();
     error NotSubAccount();
+    error InvalidTimeframe();
 
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
-    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 3600 minutes;
+    /// @dev Default and lower bound for {reportDeliveryTimeframe}.
+    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 6 hours;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant REPORTER_SETTER_ROLE =
@@ -270,9 +275,36 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        uint256 ts = block.timestamp + REPORT_DELIVERY_EXPECTED_TIMEFRAME;
+        uint256 ts = block.timestamp + _reportDeliveryTimeframe($);
         $.reports[defiAddress].expectedUpdateTimestamp = ts;
         emit BalanceUpdateRequested(defiAddress, ts);
+    }
+
+    /// @inheritdoc ICexRegistry
+    function reportDeliveryTimeframe() external view returns (uint256) {
+        return _reportDeliveryTimeframe(_getTeeCexRegistryStorage());
+    }
+
+    /// @inheritdoc ICexRegistry
+    function setReportDeliveryTimeframe(
+        uint256 newVal
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (newVal < REPORT_DELIVERY_EXPECTED_TIMEFRAME) {
+            revert InvalidTimeframe();
+        }
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        emit ReportDeliveryTimeframeChanged(
+            _reportDeliveryTimeframe($),
+            newVal
+        );
+        $.reportDeliveryTimeframe = newVal;
+    }
+
+    function _reportDeliveryTimeframe(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.reportDeliveryTimeframe;
+        return val == 0 ? REPORT_DELIVERY_EXPECTED_TIMEFRAME : val;
     }
 
     /// @inheritdoc IOffchainControlledRegistry
