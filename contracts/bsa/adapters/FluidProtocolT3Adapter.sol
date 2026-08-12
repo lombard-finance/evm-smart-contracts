@@ -63,22 +63,15 @@ contract FluidProtocolT3Adapter is FluidProtocolBaseAdapter {
         );
 
         if (existingId == 0) {
-            // A NEW position mints the NFT to THIS contract → hand it to the user.
-            // Sent with the receiver check: the NFT *is* control of the position, so
-            // a recipient that cannot take delivery of it could never withdraw the
-            // collateral either. Reverting here rolls the deposit back and leaves
-            // the registry to fall back to transferring the tokens directly.
+            // A new position mints its NFT to this contract; hand it over with the
+            // receiver check — the NFT is control of the collateral. See bsa/README.md.
             factory.safeTransferFrom(address(this), owner_, positionId);
         }
 
         t.forceApprove(address(vault), 0);
 
-        // `operate` reports the collateral it actually applied, which may be less
-        // than asked, and this adapter holds no balance of its own and cannot be
-        // upgraded to recover one. Rather than trust that figure's units, return
-        // whatever is left here to the caller — the registry — which forwards it to
-        // the account, where it still counts towards the balance. Doubles as a sweep
-        // for anything sent here by accident.
+        // `operate` may apply less than asked; return whatever is left to the
+        // caller (also sweeps stray balances). See bsa/README.md, "Fluid".
         uint256 unspent = t.balanceOf(address(this));
         if (unspent > 0) {
             t.safeTransfer(msg.sender, unspent);

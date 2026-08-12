@@ -46,13 +46,9 @@ contract CexRegistry is
     bytes32 public constant REPORTER_ADMIN_ROLE =
         keccak256("REPORTER_ADMIN_ROLE");
 
-    /// @dev Signed proofs name the action they authorize. Without it the digests of
-    ///      {registerReporter} and {addAccountToPerimeter} are the same four fields,
-    ///      and one signature satisfies both whenever the addresses line up: a
-    ///      depositor naming `R` as its reporter would also be authorizing `R` to
-    ///      take it into `R`'s own perimeter. `block.chainid` and `address(this)`
-    ///      already separate chains and deployments; these separate the actions.
-    ///      Exposed so off-chain signers derive the same digest the contract checks.
+    /// @dev Action discriminators for signed proofs — without them one signature
+    ///      could satisfy two functions. Public for off-chain signers.
+    ///      See bsa/README.md, "CexRegistry".
     bytes32 public constant REGISTER_REPORTER_ACTION =
         keccak256("CexRegistry.registerReporter");
     bytes32 public constant ADD_ACCOUNT_TO_PERIMETER_ACTION =
@@ -184,11 +180,8 @@ contract CexRegistry is
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
         if (oldParent != address(0)) {
             $.accountPerimeter[oldParent].remove(subAccount);
-            // Invalidate the old parent's balance report: it covered the moved
-            // sub-account's funds and now overstates. Advancing reportedTimestamp
-            // to now is what makes the invalidation stick — updateBalance accepts
-            // only strictly newer reports, so every proof signed before this
-            // moment (the overstated one included) is dead, not replayable.
+            // The old parent's report now overstates; invalidate it and kill
+            // replay of earlier-signed proofs. See bsa/README.md, "CexRegistry".
             $.reports[oldParent].validUntil = 0;
             $.reports[oldParent].reportedTimestamp = block.timestamp;
         }
@@ -215,10 +208,8 @@ contract CexRegistry is
         $.accountPerimeter[defiAddress].remove(subAccount);
         delete $.parentDefiAccounts[subAccount];
         emit SubAccountRemoved(subAccount, defiAddress);
-        // The standing report covered the sub-account's funds, so it now
-        // overstates what this account controls. Invalidate it, advancing
-        // reportedTimestamp so no earlier-signed proof can be replayed to
-        // restore it — see the same pattern in addAccountToPerimeter.
+        // The report now overstates; invalidate it and kill replay of
+        // earlier-signed proofs. See bsa/README.md, "CexRegistry".
         $.reports[defiAddress].validUntil = 0;
         $.reports[defiAddress].reportedTimestamp = block.timestamp;
     }

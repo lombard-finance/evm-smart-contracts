@@ -37,6 +37,7 @@ interface ICexRegistry {
     ) external;
 
     /// @dev Returns the number of sub-accounts for some DeFi account.
+    /// @param defiAddress The DeFi account whose perimeter is counted.
     /// @return The number of sub-accounts.
     function subAccountsNumber(
         address defiAddress

@@ -383,10 +383,8 @@ contract SmartAccountsRegistry is
         if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
             revert WrongSender();
         }
-        // The sender above is a protocol-wide constant, identical in every
-        // environment, so it says nothing about where the message came from. The
-        // mailbox may have more than one inbound path enabled; only the one
-        // reaching the Ledger this registry sends to may mint against it.
+        // The sender is a protocol-wide constant; only the inbound path reaching
+        // our Ledger may mint. See bsa/README.md, "Minting".
         bytes32 sourceChainId = $.mailbox.getInboundMessagePath(
             payload.msgPath
         );
@@ -454,12 +452,9 @@ contract SmartAccountsRegistry is
 
         uint256 spentAmount_ = 0;
         uint256 amount_ = expectedBalance_ - currentBalance_;
-        // Spend from the tail, the end of the list `setPreferredRebalanceOrder`
-        // lets the account arrange, and stop as soon as either bound is reached.
-        // The survivors are never touched: `expectedBalance` is the sum of the
-        // values behind `utxoIds`, so subtracting what was spent gives the same
-        // result as re-summing them, and the cost stays O(`utxoLimit_`) instead
-        // of growing with the account's whole UTXO set.
+        // Spend from the tail, stop at either bound; survivors are never read
+        // (expectedBalance == sum of utxoIds values). O(utxoLimit_) — see
+        // bsa/README.md, "Rebalance".
         uint256 i = accountInfo_.utxoIds.length;
         while (i > 0 && amount_ > 0 && utxoLimit_ > 0) {
             unchecked {
@@ -661,10 +656,7 @@ contract SmartAccountsRegistry is
     ) external view override returns (bool canStore) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        // Asks `storeLockData` itself, rather than restating its guards here, so the
-        // two cannot drift: the utxo must not be bound to any account yet, this
-        // account must not have pre-registered it already, and must not have rejected
-        // it. Another account holding a pre-registration is no obstacle.
+        // One checker shared with the write paths, so this cannot drift from them.
         return
             BsaAssets.getStoreLockDataBlocker(
                 $,
@@ -1082,16 +1074,10 @@ contract SmartAccountsRegistry is
         $.rebalanceThreshold = newVal;
     }
 
-    /// @dev Resolves a utxo to the account holding its lock data and that data's
-    /// status. Lock data always lives under an account, but the lifecycle is
-    /// tracked outpoint-wide once the utxo is bound and per account before that.
-    /// A query naming an account is answered strictly from that account: the utxo
-    /// being bound to it, or otherwise its own pre-registration, and `Unknown` when
-    /// it holds neither — never another account's record, which would be
-    /// misleading. The zero address is the one way to ask across accounts, meaning
-    /// plainly "whose is this outpoint?"; nothing can be registered under it, since
-    /// `storeLockData` files under its caller and `verifyAndStoreLockData` rejects
-    /// a zero destination.
+    /// @dev Resolves a utxo to the account holding its lock data and its status.
+    /// A named account is answered strictly from its own records; the zero
+    /// address asks outpoint-wide ("whose is this?"). Nothing can be registered
+    /// under the zero address.
     function _resolveUtxo(
         SmartAccountsRegistryStorage storage $,
         address account_,
@@ -1102,10 +1088,7 @@ contract SmartAccountsRegistry is
             return (ref.owner, ref.status);
         }
         status = $.pendingUtxoStatus[account_][utxoIdentifier];
-        // No account when the query came up empty, so that a caller can read a
-        // non-zero `account` as "this record exists, and belongs to that account".
-        // Reading lock data under the zero address is safe either way: nothing can
-        // be registered there.
+        // Empty query returns no account: non-zero `account` means "record exists".
         account = status == UTXOStatus.Unknown ? address(0) : account_;
     }
 

@@ -19,12 +19,8 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     /// @dev Basis points (10_000 = 100%). Applied to `previewDeposit` shares for `minimumMint`.
     uint256 public immutable slippageBps;
 
-    /// @dev Smallest `minimumMint` a deposit may go out with, in shares. A floor of
-    ///      zero would be no floor at all: the vault could take the tokens and mint
-    ///      nothing while the deposit still reported success. The registry counts the
-    ///      amount as deposited regardless, so the account would read as underbacked
-    ///      and have UTXOs spent on a rebalance it never needed. Hence at least one,
-    ///      and higher where dust deposits are not worth routing here.
+    /// @dev Floor for the slippage-adjusted `minimumMint`, in shares; at least 1.
+    ///      See bsa/README.md, "DeFiVaultAdapter".
     uint256 public immutable minMintLimit;
 
     uint256 internal constant BPS_DENOMINATOR = 10_000;
@@ -95,10 +91,8 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
             BPS_DENOMINATOR - slippageBps,
             BPS_DENOMINATOR
         );
-        // Reachable when `previewDeposit` rounds the amount down to too few shares,
-        // or when `slippageBps` leaves too little of them. Refusing lets the registry
-        // fall back to handing the tokens to the account, where they still count
-        // towards its balance.
+        // Rounding or slippage left too few shares; refuse so the registry falls
+        // back to a direct transfer.
         if (minMint < minMintLimit) {
             revert MinimumMintTooLow(minMint, minMintLimit);
         }

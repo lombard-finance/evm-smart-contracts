@@ -7,15 +7,9 @@ import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 
 /// @title ISmartAccountsRegistry
 /// @author Lombard.Finance
-/// @notice Naming convention for the destination of a lock — all three names below
-/// mean the same EVM address, and which one is used says where the value came from:
-/// - `account`: the registry's own state, events and getters. Lock data, balances
-///   and rejections are all keyed by account, so this is the default name.
-/// - `defiAddress`: only on the input structs that mirror the Ledger's
-///   `lockPendingMsgArgs`, where it keeps the field name the off-chain side uses
-///   (see {BsaAssets.LockPendingSet} and friends).
-/// - `recipient`: only the LockConfirmed message field, i.e. the account as the
-///   Ledger reports it. Once read it becomes an `account` like any other.
+/// @notice `account`, `defiAddress` and `recipient` all name the destination of a
+/// lock; which one is used says where the value came from. See bsa/README.md,
+/// "Naming".
 /// @custom:security-contact security@lombard.finance
 interface ISmartAccountsRegistry {
     error Unauthorized();
@@ -88,11 +82,8 @@ interface ISmartAccountsRegistry {
         uint32 indexed vout
     );
 
-    /// @dev Emitted when a depositor pre-registers UTXO lock data that is
-    ///      waiting for the Token Operator signatures (`SignaturesPending`).
-    ///      Pre-registrations are namespaced per `account`, so the same
-    ///      (txId, vout) may legitimately be reported for several accounts; only
-    ///      the one the Ledger names in LockConfirmed is ever minted.
+    /// @dev Depositor pre-registered lock data (`SignaturesPending`). The same
+    ///      (txId, vout) may be reported for several accounts.
     event LockDataStored(
         address indexed account,
         bytes32 indexed txId,
@@ -101,11 +92,8 @@ interface ISmartAccountsRegistry {
         address defiAdapter
     );
 
-    /// @dev Emitted when an escrowed registration fee is settled, the depositor
-    ///      having rejected the registration after the registration time limit.
-    ///      `retained` is the part of the escrow kept back and credited to the
-    ///      Token Operator, non-zero only when the rejected pre-registration had
-    ///      already been completed with the operator signatures.
+    /// @dev Escrow settled on rejection. `retained` goes to the operator,
+    ///      non-zero only for completed registrations.
     event UtxoRegistrationFeeRefunded(
         address indexed account,
         bytes32 indexed txId,
@@ -114,10 +102,8 @@ interface ISmartAccountsRegistry {
         uint256 retained
     );
 
-    /// @dev Emitted when the escrow of a pre-registration that can never be minted
-    ///      — its outpoint having been bound to another account — is released to the
-    ///      Token Operator instead of the depositor, who claimed an outpoint that
-    ///      was not theirs. `amount` joins {claimableUtxoRegistrationFees}.
+    /// @dev Escrow of a registration killed by the outpoint binding to another
+    ///      account, released to the operator ({claimableUtxoRegistrationFees}).
     event StrandedRegistrationFeeReleased(
         address indexed account,
         bytes32 indexed txId,
@@ -132,12 +118,8 @@ interface ISmartAccountsRegistry {
 
     event TreasuryChanged(address indexed prevVal, address indexed newVal);
 
-    /// @dev Stored per destination account, so the account is the map key rather
-    /// than a field here — keeping a copy would be a second source of truth for the
-    /// same fact, and one that code could let diverge from the key. Getters report
-    /// it as {UTXOExtended.account}.
-    /// `vout`, `timestamp` and `defiAdapterAddress` share one slot (4 + 8 + 20
-    /// bytes), which is why the adapter sits among the small fields.
+    /// @dev Stored per account (the map key; getters report it as
+    /// {UTXOExtended.account}). `vout`+`timestamp`+`defiAdapterAddress` pack one slot.
     struct UTXO {
         uint256 value;
         bytes32 txId;
@@ -171,14 +153,9 @@ interface ISmartAccountsRegistry {
         bytes unlockAddressScript;
     }
 
-    /// @dev Registration fee escrowed for a depositor pre-registered UTXO, packed
-    /// into a single slot. Both fields are snapshots taken when the fee was paid, so
-    /// later changes to {getUtxoRegistrationFee} or {getUtxoRegistrationTimeLimit}
-    /// leave outstanding escrows alone: `canRejectAfterBlock` is the block from which
-    /// the depositor may reject the registration and have this settled, rejecting
-    /// being their only unwind path. It is also what marks the record as existing —
-    /// being a future block number it is never zero — i.e. the fee has been neither
-    /// claimed nor refunded yet.
+    /// @dev Escrowed registration fee, one slot. Snapshots taken at payment, so
+    /// later param changes leave outstanding escrows alone; `canRejectAfterBlock`
+    /// (never zero) doubles as the existence marker.
     struct UtxoRegistrationFee {
         uint192 amount;
         uint64 canRejectAfterBlock;
@@ -192,13 +169,8 @@ interface ISmartAccountsRegistry {
         bytes32[] utxoIds;
     }
 
-    /// @dev Outpoint-level record: the account a Bitcoin outpoint is bound to,
-    ///      plus its lifecycle status. Lock data itself is stored per account, so
-    ///      `owner` is what resolves an outpoint to its data. It is set when the
-    ///      Token Operator registers the outpoint in one step, or when the Ledger
-    ///      confirms a depositor pre-registration and names the recipient.
-    ///      `owner` and `status` share a slot (20 + 1 bytes), so binding an
-    ///      outpoint costs nothing on top of the status write.
+    /// @dev Outpoint => bound account + lifecycle status (one slot). `owner`
+    ///      resolves an outpoint to its per-account lock data.
     struct UtxoRef {
         address owner;
         UTXOStatus status;
@@ -207,15 +179,9 @@ interface ISmartAccountsRegistry {
     /**
      * The status of a utxo in the registry.
      */
-    /// @dev Carries the per-set fields of the Ledger lockPendingMsgArgs (txid, defi,
-    /// defiAdapter, tweak, unlockAddressScript); the per-UTXO fields (vout, value,
-    /// signatures (3×64)) live in `elements`. A single UTXO is registered as a
-    /// one-element set. The UTXO's timestamp is not among them: it is taken from the
-    /// block, so nobody can choose which fee epoch their lock data falls into.
-    /// `defiAddress` is the destination account. It keeps the Ledger's field name
-    /// here, and in the structs below, because these mirror its message shape; the
-    /// registry's own state, events and getters call the same thing `account` — see
-    /// the convention note on {ISmartAccountsRegistry}.
+    /// @dev Per-set fields of the Ledger lockPendingMsgArgs; per-UTXO fields live
+    /// in `elements`. The timestamp comes from the block — nobody picks their fee
+    /// epoch. A single UTXO is a one-element set.
     struct LockPendingSet {
         bytes32 txId;
         address defiAddress;
@@ -252,12 +218,8 @@ interface ISmartAccountsRegistry {
         uint256 value;
     }
 
-    /// @notice Operator-supplied completion of a depositor-registered set:
-    /// only the signatures missing from {DepositorLockPendingSet}.
-    /// @dev `defiAddress` selects the depositor whose pre-registered records are
-    /// completed. Depositor-registered data is namespaced per destination
-    /// account, so the operator must name the account alongside the txid — the
-    /// same set that was stored, minus the per-UTXO values.
+    /// @notice The signatures missing from a {DepositorLockPendingSet};
+    /// `defiAddress` names whose pre-registration is completed.
     struct LockCompletionSet {
         bytes32 txId;
         address defiAddress;
@@ -325,6 +287,7 @@ interface ISmartAccountsRegistry {
 
     /**
      * ERC-20 token (e.g. LBTC) whose balances and DeFi positions are tracked by this registry.
+     * @return The token address.
      */
     function token() external view returns (address);
 
@@ -387,35 +350,20 @@ interface ISmartAccountsRegistry {
     function unilateralUnlock(UTXOshort[] calldata utxos) external;
 
     /**
-     * Allows a user to reject a list of UTXOs to prevent them for being used for topups and withdraw them on
-     * the BTC side before they reach the registry.
-     * @dev Refusing a deposit for good. The rejection is recorded per caller, so a
-     *      LockConfirmed naming them refuses the mint and reports the outcome back to
-     *      the Ledger — for which no record need survive, so the caller's
-     *      pre-registration is deleted. Its escrow is settled per
-     *      {getUtxoRegistrationRefund} once the registration time limit has passed,
-     *      in full if it was never signed, and the refund is sent to the caller.
-     *      Reverts if the caller has already rejected the utxo, or if it has become
-     *      collateral for somebody — unless the caller holds an unsigned
-     *      pre-registration for it, whose escrow stays theirs either way.
-     *      Final: nothing clears the rejection, and neither registration path will
-     *      accept the utxo for this account again. From here the depositor reclaims
-     *      the deposit on the Bitcoin side.
+     * Permanently rejects the UTXOs for the caller: a later LockConfirmed refuses
+     * the mint and reports it to the Ledger. Settles the escrow (after the
+     * registration time limit) and sends the refund to the caller.
+     * @dev Final — nothing clears a rejection. See bsa/README.md, "Rejection".
      *
      * @param utxos the UTXOs to reject
      */
     function reject(UTXOshort[] calldata utxos) external;
 
     /**
-     * {reject} sending the refund to `refundRecipient` instead of the caller.
-     * @dev For an account that cannot take ETH: a contract may well pay the
-     *      registration fee and still have no payable receive, and {reject} pushes
-     *      the refund to the caller, so it would revert and leave that account
-     *      unable to refuse a deposit at all. Naming a recipient it can use avoids
-     *      that. The push is still a push — a `refundRecipient` that cannot take ETH
-     *      reverts too, this time by the caller's own choice.
-     *      A separate name rather than an overload of {reject}: clients cannot tell
-     *      a two-argument `reject` from `reject(utxos, overrides)`.
+     * {reject} sending the refund to `refundRecipient` instead of the caller,
+     * for accounts that cannot take ETH themselves.
+     * @dev A separate name, not an overload — clients cannot tell a two-argument
+     *      `reject` from `reject(utxos, overrides)`. See bsa/README.md, "Rejection".
      *
      * @param utxos the UTXOs to reject
      * @param refundRecipient where to send the settled escrow
@@ -469,21 +417,11 @@ interface ISmartAccountsRegistry {
     ) external view returns (bool isRejected);
 
     /**
-     * Returns the lock data of a utxo as seen by one account: the confirmed data
-     * once the Ledger has bound this utxo to that account, and the data the
-     * account pre-registered via `storeLockData` until then.
-     * @dev Pre-registrations are namespaced per account — the same (txId, vout)
-     *      may be pre-registered by several accounts, and only the one the Ledger
-     *      names in LockConfirmed is ever minted — so this lookup is scoped to an
-     *      account. The status walks `SignaturesPending` (awaiting the Token
-     *      Operator signatures) → `CollateralPending` (awaiting the Ledger) →
-     *      `CollateralActive`.
-     *      The answer comes strictly from `account`: the status is `Unknown` when
-     *      that account holds nothing for this utxo, even if the utxo is bound to
-     *      somebody else. Pass the zero address to ask across accounts instead —
-     *      "whose is this outpoint?" — which returns the bound account's data, with
-     *      `utxo.account` naming it. That zero-address form is also how to read a
-     *      utxo's outpoint-wide status, this being the only getter reporting it.
+     * Returns the lock data of a utxo as seen by one account (pre-registered or
+     * confirmed). Status walks `SignaturesPending` → `CollateralPending` →
+     * `CollateralActive`.
+     * @dev Answered strictly from `account`'s own records; pass the zero address
+     *      to ask "whose is this outpoint?" — the only outpoint-wide status view.
      *
      * @param account the destination account to look the utxo up for, or the zero
      *        address for whichever account the utxo is bound to
@@ -498,22 +436,11 @@ interface ISmartAccountsRegistry {
     ) external view returns (UTXOExtended memory utxo);
 
     /**
-     * Tells whether `account` can pre-register this utxo via `storeLockData`, so a
-     * caller can check instead of simulating the call.
-     * @dev Covers the three per-utxo conditions `storeLockData` enforces. It is
-     *      false once the utxo is bound to an account — because the Token Operator
-     *      registered it in one step, or because the Ledger confirmed it and the
-     *      tokens were minted — and false if `account` has pre-registered it
-     *      already. It stays true when another account has pre-registered the same
-     *      utxo: those records are independent, and the Ledger decides which one
-     *      is real.
-     *      It is also false once `account` has rejected the utxo, `storeLockData`
-     *      refusing to register a deposit that account has already refused.
-     *      The remaining reverts of `storeLockData` are not covered here, as they
-     *      do not depend on (account, txId, vout): the caller must be the
-     *      destination account, `msg.value` must equal
-     *      {getUtxoRegistrationFee} × the number of utxos, and the tweak must
-     *      carry the unlock script already registered for it, if any.
+     * Tells whether `account` can pre-register this utxo via `storeLockData`:
+     * false if the utxo is bound, own-registered, or own-rejected. Another
+     * account's pre-registration is no obstacle.
+     * @dev Only the (account, txId, vout)-dependent conditions; caller, fee and
+     *      tweak checks still apply on the call itself.
      *
      * @param account the destination account that would pre-register the utxo
      * @param txId the txId of the utxo
@@ -539,27 +466,11 @@ interface ISmartAccountsRegistry {
     ) external;
 
     /**
-     * Depositor-paid registration of UTXO lock data — the first half of the
-     * two-step variant of {verifyAndStoreLockData}. The depositor
-     * registers the same data except the three operator signatures and pays
-     * `utxoRegistrationFee` wei per UTXO to compensate the future costs of
-     * the Token Operator, who finalizes the registration via
-     * {completeLockData}. Until then the UTXOs stay in
-     * `SignaturesPending` status and cannot be minted against.
-     * The fee is escrowed in the registry: it becomes claimable by the
-     * operator once the lock reaches `CollateralActive` with the mint, and is
-     * refunded to the depositor when they reject the UTXO after the registration
-     * time limit.
-     * Reverts if the caller has already rejected one of the UTXOs: refusing a
-     * deposit is final, and a mint for it could only ever take the rejected path, so
-     * escrowing another fee would be pointless. The remedy after rejecting is to
-     * reclaim the deposit on the Bitcoin side.
-     * The caller must be the destination account (`defiAddress`) itself, and the
-     * data is stored under that account rather than in the global list of
-     * confirmed UTXOs. Registering an outpoint here therefore claims nothing:
-     * other accounts may register the same one, and the destination of the mint
-     * is decided by the recipient the Ledger reports in LockConfirmed, not by
-     * who registered first.
+     * Depositor-paid half of the two-step registration: stores the lock data
+     * minus the operator signatures (`SignaturesPending`, not mintable until
+     * {completeLockData}) and escrows `utxoRegistrationFee` wei per UTXO.
+     * Caller must be `defiAddress`. Registering claims nothing — the Ledger's
+     * recipient decides the mint. See bsa/README.md, "UTXO registration".
      *
      * @param lockPendingSet information about a set of UTXOs, without signatures
      */
@@ -568,13 +479,10 @@ interface ISmartAccountsRegistry {
     ) external payable;
 
     /**
-     * Restricted method callable by operator completing depositor-registered UTXO lock data with
-     * the three operator signatures — the second half of the two-step
-     * registration flow. This function does not perform any data validation: depositor
-     * will verify signatures off-chain and procede in BTC deposit if verification is successful.
-     * `lockCompletionSet.defiAddress` selects whose pre-registered data is
-     * completed; the data stays under that account until the Ledger confirms it,
-     * so completing a registration never decides who receives the mint.
+     * Operator half of the two-step registration: attaches the three signatures
+     * to `defiAddress`'s pre-registered data. No on-chain validation — the
+     * depositor verifies the signatures off-chain before sending BTC. Completing
+     * never decides who receives the mint.
      * (can be used ONLY by account with OPERATOR_ROLE role granted)
      *
      * @param lockCompletionSet the signatures missing from the stored data
@@ -584,15 +492,9 @@ interface ISmartAccountsRegistry {
     ) external;
 
     /**
-     * Returns the lock data of a utxo as seen by one account, together with the
-     * tweak it was registered under.
-     * @dev Scoped to an account for the same reason as {getUTXODetails},
-     *      and resolved the same way, including the zero-address form: lock data
-     *      lives per account, and until the Ledger binds the utxo there may be a
-     *      pre-registration for it under several accounts. This is the call a
-     *      depositor makes before sending the BTC — to check the operator
-     *      signatures and the unlock script against the tweak they are about to
-     *      pay to — and at that point the utxo is not bound to anybody yet.
+     * {getUTXODetails} plus the tweak the utxo was registered under — what a
+     * depositor checks before sending BTC.
+     * @dev Scoped and resolved exactly like {getUTXODetails}.
      *
      * @param account the destination account to look the utxo up for, or the zero
      *        address for whichever account the utxo is bound to
@@ -687,6 +589,7 @@ interface ISmartAccountsRegistry {
     /**
      * BSA Bascule used to validate mints before LBTC mint. Zero address disables the check.
      * @dev The registry address must hold `MINT_VALIDATOR_ROLE` on the bascule.
+     * @return The bascule contract.
      */
     function bascule() external view returns (IBSABascule);
 
@@ -702,67 +605,44 @@ interface ISmartAccountsRegistry {
 
     /**
      * Sar config getter.
-     * @dev The address of SAR config.
+     * @return The SAR config contract.
      */
     function sarConfig() external view returns (ISarConfig);
 
     /**
      * Rebalance threshold getter.
-     * @dev This threshold is maximum allowed deviation about user's actual balance
-     *      vs expected balance.
+     * @dev The maximum allowed deviation of an account's actual balance from its
+     *      expected balance.
+     * @return The threshold.
      */
     function rebalanceThreshold() external view returns (uint256);
 
     /**
-     * UTXO registration fee getter.
-     * @dev The fee in wei charged per UTXO when a depositor pre-registers lock
-     *      data via `storeLockData`. It compensates the future costs of
-     *      the Token Operator completing the registration. The fee is escrowed
-     *      in the registry and becomes claimable by the Token Operator only
-     *      once the lock reaches `CollateralActive` with the mint.
+     * Fee in wei escrowed per UTXO by `storeLockData`; operator-claimable once
+     * the lock reaches `CollateralActive`. See bsa/README.md, "Fee escrow".
+     * @return The fee in wei.
      */
     function getUtxoRegistrationFee() external view returns (uint256);
 
     /**
-     * UTXO registration time limit getter.
-     * @dev Number of blocks after `storeLockData` during which a depositor
-     *      pre-registered UTXO cannot be rejected by its depositor. Once passed,
-     *      rejecting it settles the escrowed fee. Each registration snapshots its
-     *      own deadline, so changing this leaves outstanding ones alone.
+     * Blocks after `storeLockData` before the depositor may reject and settle
+     * the escrow. Snapshotted per registration.
+     * @return The time limit in blocks.
      */
     function getUtxoRegistrationTimeLimit() external view returns (uint256);
 
     /**
-     * UTXO registration refund getter.
-     * @dev The amount in wei refunded per UTXO when a depositor rejects a
-     *      pre-registration the Token Operator has already completed with the
-     *      signatures, capped by what that UTXO escrowed. The remainder of the
-     *      escrow is credited to the operator, who spent the gas that the fee
-     *      exists to compensate. Pre-registrations still awaiting signatures are
-     *      refunded in full.
+     * Wei refunded per UTXO on rejecting a *completed* registration (the rest
+     * pays the operator; unsigned ones refund in full).
+     * @return The refund in wei.
      */
     function getUtxoRegistrationRefund() external view returns (uint256);
 
     /**
-     * Releases the escrowed fees of `account` pre-registrations that can never be
-     * minted, because the Ledger bound the utxo to a different account, and credits
-     * them to {claimableUtxoRegistrationFees}.
-     * @dev For the depositor who claimed an outpoint that turned out to be somebody
-     *      else's — a mistake, or an attempt to front-run the real depositor. The
-     *      escrow is not returned to them: the Token Operator already spent the gas
-     *      posting the signatures it exists to compensate. The dead lock data is
-     *      deleted, so this is not repeatable for the same utxo.
-     *      Reverts unless both hold:
-     *      - the Ledger has confirmed the utxo to a different account, i.e. its
-     *        status is past `CollateralPending`. A utxo the operator has merely
-     *        registered does not qualify: the operator names the account there, so
-     *        accepting it would let them bind an outpoint to an address of their own
-     *        and confiscate a depositor's escrow.
-     *      - `account` holds a *completed* pre-registration for it. One the operator
-     *        never signed cost the operator nothing and stays the depositor's to
-     *        reclaim in full via {reject}.
-     *      Until the Ledger confirms, the depositor can still {reject} their own
-     *      registration and recover {getUtxoRegistrationRefund} of the escrow.
+     * Releases to {claimableUtxoRegistrationFees} the escrow of `account`
+     * pre-registrations killed by the Ledger binding the utxo elsewhere.
+     * @dev Requires a Ledger confirmation (past `CollateralPending`) and a
+     *      *completed* pre-registration. See bsa/README.md, "Fee escrow".
      *
      * @param account the account whose stranded pre-registrations are released
      * @param utxos the utxos to release
@@ -777,12 +657,14 @@ interface ISmartAccountsRegistry {
     /**
      * Total escrowed registration fees (in wei) whose locks reached
      * `CollateralActive`, claimable by the Token Operator.
+     * @return The claimable amount in wei.
      */
     function claimableUtxoRegistrationFees() external view returns (uint256);
 
     /**
      * Getter for DeFiChainID
      * @dev  DeFiChainID is 32 bytes representation of chainId in case of EVM chain.
+     * @return The chain id as bytes32.
      */
     function defiChainId() external view returns (bytes32);
 }

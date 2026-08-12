@@ -29,18 +29,8 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     string public name;
     address public immutable token;
     address public immutable spToken;
-    /// @dev How many of a depositor's Fluid position ids {deposited} reads before
-    ///      stopping. Fluid lists a user's positions across every vault, a list
-    ///      nothing here can bound: the depositor may open positions themselves and
-    ///      anyone may transfer more in. Reading one position of this vault costs on
-    ///      the order of 10^5 gas, so an unbounded scan would eventually exceed the
-    ///      block gas limit and take the registry's `currentBalance`,
-    ///      `isImbalanced` and `rebalance` down with it — precisely when an account
-    ///      needs rebalancing. Deposits are confined to the same window (see
-    ///      {_positionForDeposit}), so what the limit leaves out is only ever
-    ///      collateral this adapter did not place.
-    ///      Set per deployment, the cost per position being a property of the
-    ///      resolver.
+    /// @dev Cap on position ids {deposited} scans (the list is unbounded and
+    ///      partly attacker-controlled). See bsa/README.md, "Fluid".
     uint256 public immutable maxPositions;
 
     constructor(
@@ -78,26 +68,10 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
         }
     }
 
-    /// @dev The position a deposit for `depositor` must go to: the first of theirs
-    ///      in this vault that carries no debt, or zero — what
-    ///      {IFluidVaultT1-operate} reads as "open a new position".
-    ///      Topping an existing position up rather than opening one every time is
-    ///      what keeps a depositor to a single position per vault, so {deposited}
-    ///      stays cheap without this adapter holding any storage of its own.
-    ///      A position with `borrow > 0` is skipped: Fluid position NFTs are
-    ///      transferable, so anyone can open a position, borrow against it, and send
-    ///      the NFT to the depositor. Depositing into it would add the fresh
-    ///      collateral to somebody else's debt, where it can be seized on
-    ///      liquidation — the deposit would be lost. A debt-free position cannot be
-    ///      turned against the depositor this way, and a gifted one that later takes
-    ///      on debt is simply never reused.
-    ///      The search covers exactly the window {deposited} reads, so a deposit can
-    ///      only ever land somewhere the registry can see. When the window holds no
-    ///      eligible position and is full, a new one would be appended past it and
-    ///      never counted, leaving the account permanently understated and its
-    ///      UTXOs liable to be spent on a rebalance that is not needed — so the
-    ///      deposit is refused instead, and the registry hands the tokens to the
-    ///      account, where they do count.
+    /// @dev First debt-free position of `depositor` in this vault, or zero
+    ///      ("open a new one"). Debt positions are skipped (transferable NFTs —
+    ///      gifted debt), the search stays inside {deposited}'s window, and a
+    ///      full window refuses. See bsa/README.md, "Fluid".
     function _positionForDeposit(
         address depositor
     ) internal view returns (uint256) {

@@ -106,22 +106,13 @@ interface IHub {
 /// @author Lombard.Finance
 /// @custom:security-contact security@lombard.finance
 interface ISpoke {
-    /// @notice Leading (static) portion of a spoke's `getReserve()` return: the only
-    ///         two fields this integration reads.
-    /// @dev    Deliberately truncated: these are addresses at fixed leading positions,
-    ///         verified on mainnet against the WBTC spokes (word 0 the underlying,
-    ///         word 1 the hub). Extra trailing return data is ignored, as with
-    ///         {IFluidVaultResolver-positionByNftId}.
-    ///         The full deployed struct continues
-    ///         `uint16 assetId, uint8 decimals, uint24 collateralRisk,
-    ///          ReserveFlags flags (uint8), uint32 dynamicConfigKey`
-    ///         — checked against the spoke implementation ABI, and cross-checked
-    ///         against `getReserveConfig` in the integration tests. An earlier version
-    ///         of this interface had `dynamicConfigKey` ahead of `collateralRisk` and
-    ///         `flags`, and 24 bits wide, which silently swapped all three; the fields
-    ///         are left out rather than restored because nothing here reads them and a
-    ///         spoke is an upgradeable proxy, so the tail can move again. Anything that
-    ///         comes to need one must re-verify the layout before extending this.
+    /// @notice Leading portion of a spoke's `getReserve()` return — the only two
+    ///         fields this integration reads; trailing return data is ignored.
+    /// @dev    Canonical tail: `uint16 assetId, uint8 decimals,
+    ///         uint24 collateralRisk, uint8 flags, uint32 dynamicConfigKey`
+    ///         (verified vs the spoke implementation ABI; asserted in fork tests).
+    ///         Spokes are upgradeable proxies — re-verify before extending.
+    ///         See bsa/README.md, "Aave v4".
     /// @param  underlying The address of the underlying asset.
     /// @param  hub        The address of the associated Hub.
     struct ReservePrefix {
@@ -189,6 +180,8 @@ interface ISpoke {
         address positionManager
     ) external view returns (bool);
 
+    /// @notice Number of reserves listed on this spoke.
+    /// @return The reserve count.
     function getReserveCount() external view returns (uint256);
 }
 
@@ -208,6 +201,7 @@ interface ISpokeConfig {
 
     /**
      * @dev Returns the current authority.
+     * @return The authority address.
      */
     function authority() external view returns (address);
 
