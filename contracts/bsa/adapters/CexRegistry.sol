@@ -193,10 +193,7 @@ contract CexRegistry is
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
         if (oldParent != address(0)) {
             $.accountPerimeter[oldParent].remove(subAccount);
-            // The old parent's report now overstates; invalidate it and kill
-            // replay of earlier-signed proofs. See bsa/README.md, "CexRegistry".
-            $.reports[oldParent].validUntil = 0;
-            $.reports[oldParent].reportedTimestamp = block.timestamp;
+            _invalidateReport($, oldParent);
         }
     }
 
@@ -221,10 +218,27 @@ contract CexRegistry is
         $.accountPerimeter[defiAddress].remove(subAccount);
         delete $.parentDefiAccounts[subAccount];
         emit SubAccountRemoved(subAccount, defiAddress);
-        // The report now overstates; invalidate it and kill replay of
-        // earlier-signed proofs. See bsa/README.md, "CexRegistry".
-        $.reports[defiAddress].validUntil = 0;
-        $.reports[defiAddress].reportedTimestamp = block.timestamp;
+        _invalidateReport($, defiAddress);
+    }
+
+    /// @dev Perimeter changed under this account, so its report overstates:
+    ///      expire it, kill replay of earlier-signed proofs, and give the
+    ///      reporter one non-refreshable grace window before the balance reads
+    ///      zero and enforcement can proceed. See bsa/README.md, "CexRegistry".
+    function _invalidateReport(
+        TeeCexRegistryStorage storage $,
+        address account
+    ) private {
+        AuthorizedReport storage report = $.reports[account];
+        report.validUntil = 0;
+        report.reportedTimestamp = block.timestamp;
+        // Never refreshed while one is pending or lapsed unmet — otherwise
+        // perimeter churn could defer enforcement forever.
+        if (report.expectedUpdateTimestamp == 0) {
+            uint256 ts = block.timestamp + _reportDeliveryTimeframe($);
+            report.expectedUpdateTimestamp = ts;
+            emit BalanceUpdateRequested(account, ts);
+        }
     }
 
     /// @inheritdoc IOffchainControlledRegistry

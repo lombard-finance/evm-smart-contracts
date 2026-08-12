@@ -184,7 +184,7 @@ library BsaAssets {
     }
 
     /// @dev Stores a not-yet-known UTXO under `account` and returns its id. The
-    /// status is left untouched: the caller sets `CollateralPending`.
+    /// status is left untouched: each caller sets its own.
     /// Refuses exactly what {storeLockData} refuses, through the same checker, so
     /// {getStoreLockDataBlocker} — and the registry's `canStoreLockData` — predicts
     /// both registration paths. In particular an existing pre-registration by this
@@ -315,8 +315,6 @@ library BsaAssets {
             lockSet.unlockAddressScript
         );
 
-        mapping(bytes32 => ISmartAccountsRegistry.UTXO) storage accountUtxos = $
-            .utxos[lockSet.defiAddress];
         mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
             storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
         bytes32[2] memory emptySig;
@@ -328,35 +326,22 @@ library BsaAssets {
         for (uint256 i; i < lockSet.elements.length; i++) {
             ISmartAccountsRegistry.DepositorLockPendingElement
                 memory element = lockSet.elements[i];
-            if (element.value == 0) {
-                revert BsaAssets_ZeroAmount();
-            }
-            bytes32 utxoId = _utxoId(lockSet.txId, element.vout);
-            StoreLockDataBlocker blocker = getStoreLockDataBlocker(
+            // Refuses used and rejected outpoints alike, so no fee is ever
+            // escrowed for a registration that could not be minted.
+            bytes32 utxoId = _checkAndStoreUtxo(
                 $,
                 lockSet.defiAddress,
-                utxoId
-            );
-            if (blocker == StoreLockDataBlocker.UtxoRejected) {
-                revert ISmartAccountsRegistry.UTXORejected();
-            }
-            if (blocker != StoreLockDataBlocker.None) {
-                // An outpoint already bound to somebody, or one this account has
-                // pre-registered already: either way no fee is escrowed for a
-                // registration that could not be minted.
-                revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
-            }
-
-            accountUtxos[utxoId] = ISmartAccountsRegistry.UTXO(
-                element.value,
-                lockSet.txId,
-                element.vout,
-                uint64(block.timestamp),
-                lockSet.defiAdapterAddress,
-                tweakKey,
-                emptySig,
-                emptySig,
-                emptySig
+                ISmartAccountsRegistry.UTXO(
+                    element.value,
+                    lockSet.txId,
+                    element.vout,
+                    uint64(block.timestamp),
+                    lockSet.defiAdapterAddress,
+                    tweakKey,
+                    emptySig,
+                    emptySig,
+                    emptySig
+                )
             );
             accountStatus[utxoId] = ISmartAccountsRegistry
                 .UTXOStatus

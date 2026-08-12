@@ -137,6 +137,10 @@ deficit is covered or the limit is reached.
   `validUntil = 0` (stale immediately) *and* `reportedTimestamp = now`, which is
   what makes it stick — any earlier-signed proof is dead, not replayable. The
   reporter's next report must be signed strictly after the change.
+  Invalidation also arms one reporter deadline (as if `requestBalanceUpdate`
+  were called), **never refreshed while pending or lapsed unmet**: the balance
+  is unknown for at most one grace window, then reads zero and the account is
+  enforceable — perimeter churn cannot block `rebalance()` indefinitely.
 - `registerReporter` preserves `config.operator`: the operator is the account's
   own choice via `setOperator`; a reporter rotation must not revoke it.
 - `OffchainAdapter.deposited()`: past `validUntil` the balance is *unknown*

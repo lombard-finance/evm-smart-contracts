@@ -869,6 +869,73 @@ describe('CexRegistry', () => {
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 
+      it('invalidation cannot block enforcement past one grace window', async () => {
+        // Removing a sub-account is self-service, so if "unknown balance" were
+        // permanent an underbacked account could front-run rebalance() forever.
+        // Instead the invalidation arms one reporter deadline: unknown until it
+        // lapses, zero after — and perimeter churn does not extend it.
+        const balance = randomBigInt(8);
+        let ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        const timeframe = (await cexRegistry.getTimingParams()).reportDeliveryTimeframe;
+        const execTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(execTs);
+        const deadline = BigInt(execTs) + timeframe;
+        // prettier-ignore
+        await expect(cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address))
+          .to.emit(cexRegistry, 'BalanceUpdateRequested')
+          .withArgs(defiAccount.address, deadline);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+
+        // grace window: balance is unknown, rebalance would revert
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // churning the perimeter does not move the deadline...
+        await addToPerimeter(defiAccount, subAccount);
+        const rmTx = cexRegistry
+          .connect(defiAccount)
+          .removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        await expect(rmTx).to.not.emit(cexRegistry, 'BalanceUpdateRequested');
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+
+        // ...and once it lapses unmet, the balance reads zero: enforceable
+        await time.increaseTo(deadline + 1n);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
+
+        // further churn after the lapse does not re-arm the window either
+        await addToPerimeter(defiAccount, subAccount);
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+      });
+
+      it('a fresh report within the grace window clears the deadline', async () => {
+        const balance = randomBigInt(8);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.be.gt(0n);
+
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        const reduced = balance / 2n;
+        const freshProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          freshTs,
+          reduced
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, freshProof);
+
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(0n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
+      });
+
       describe('invalid params', () => {
         it('reverts for an unknown DeFi account', async () => {
           // prettier-ignore

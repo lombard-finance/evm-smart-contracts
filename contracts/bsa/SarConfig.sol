@@ -32,6 +32,7 @@ contract SarConfig is
     );
 
     struct SarConfigStorage {
+        /// @custom:oz-renamed-from consortium
         address __reserved;
         Fee[] feeList;
         mapping(bytes32 => ArbiterVersion) arbiterVersions;
