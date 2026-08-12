@@ -180,7 +180,11 @@ describe('MorphoProtocolAdapter', function () {
     });
   });
 
-  it('deposited ignores borrow shares on the collateral side', async function () {
+  // Note: this is a general sanity check, not a regression guard for the tuple
+  // fix. The mis-decode only affected the loan-side branch; the collateral side
+  // returns position.collateral (the third value) in both the old and fixed code,
+  // so no collateral-side test can distinguish them.
+  it('deposited on the collateral side returns collateral, unaffected by a borrow position', async function () {
     const morpho = (await deployContract('MockMorphoForAdapter', [], false)) as MockMorphoForAdapter & Addressable;
     const collateralMarket = {
       loanToken: ethers.Wallet.createRandom().address,
