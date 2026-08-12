@@ -25,9 +25,11 @@ contract CexRegistry is
         mapping(address => AuthorizationConfig) configs;
         mapping(address => AuthorizedReport) reports;
         mapping(address => EnumerableSet.AddressSet) accountPerimeter;
-        /// @dev Zero means unset: {reportDeliveryTimeframe} falls back to
-        ///      `REPORT_DELIVERY_EXPECTED_TIMEFRAME`.
+        /// @dev Zero means unset: {getTimingParams} falls back to the
+        ///      corresponding constant. Same for the two fields below.
         uint256 reportDeliveryTimeframe;
+        uint256 proofValidityThreshold;
+        uint256 balanceValidityTimeframe;
     }
 
     error ZeroAddress();
@@ -40,9 +42,15 @@ contract CexRegistry is
     error NotSubAccount();
     error InvalidTimeframe();
 
+    /// @dev Defaults and *lower* bounds for the timing parameters — each is an
+    ///      assurance to the CEX depositor, so the admin may loosen them in the
+    ///      depositor's favour but never tighten below these: a signed proof
+    ///      stays usable for at least this long...
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
+    /// @dev ...a balance report backs the account for at least this long...
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
-    /// @dev Default and lower bound for {reportDeliveryTimeframe}.
+    /// @dev ...and a requested report has at least this long to arrive before
+    ///      the account becomes enforceable.
     uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 6 hours;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
@@ -159,7 +167,7 @@ contract CexRegistry is
         }
         if (
             (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
+            ((block.timestamp - timestamp) > _proofValidityThreshold($))
         ) {
             revert DataTooOld();
         }
@@ -281,23 +289,62 @@ contract CexRegistry is
     }
 
     /// @inheritdoc ICexRegistry
-    function reportDeliveryTimeframe() external view returns (uint256) {
-        return _reportDeliveryTimeframe(_getTeeCexRegistryStorage());
+    function getTimingParams()
+        external
+        view
+        returns (
+            uint256 proofValidityThreshold,
+            uint256 balanceValidityTimeframe,
+            uint256 reportDeliveryTimeframe
+        )
+    {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        return (
+            _proofValidityThreshold($),
+            _balanceValidityTimeframe($),
+            _reportDeliveryTimeframe($)
+        );
     }
 
     /// @inheritdoc ICexRegistry
-    function setReportDeliveryTimeframe(
-        uint256 newVal
+    function setTimingParams(
+        uint256 proofValidityThreshold,
+        uint256 balanceValidityTimeframe,
+        uint256 reportDeliveryTimeframe
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (newVal < REPORT_DELIVERY_EXPECTED_TIMEFRAME) {
+        if (
+            proofValidityThreshold < PROOF_TIMESTAMP_VALIDITY_THRESHOLD ||
+            balanceValidityTimeframe < BALANCE_VALIDITY_TIMEFRAME ||
+            reportDeliveryTimeframe < REPORT_DELIVERY_EXPECTED_TIMEFRAME
+        ) {
             revert InvalidTimeframe();
         }
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
-        emit ReportDeliveryTimeframeChanged(
+        emit TimingParamsChanged(
+            _proofValidityThreshold($),
+            proofValidityThreshold,
+            _balanceValidityTimeframe($),
+            balanceValidityTimeframe,
             _reportDeliveryTimeframe($),
-            newVal
+            reportDeliveryTimeframe
         );
-        $.reportDeliveryTimeframe = newVal;
+        $.proofValidityThreshold = proofValidityThreshold;
+        $.balanceValidityTimeframe = balanceValidityTimeframe;
+        $.reportDeliveryTimeframe = reportDeliveryTimeframe;
+    }
+
+    function _proofValidityThreshold(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.proofValidityThreshold;
+        return val == 0 ? PROOF_TIMESTAMP_VALIDITY_THRESHOLD : val;
+    }
+
+    function _balanceValidityTimeframe(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.balanceValidityTimeframe;
+        return val == 0 ? BALANCE_VALIDITY_TIMEFRAME : val;
     }
 
     function _reportDeliveryTimeframe(
@@ -314,13 +361,13 @@ contract CexRegistry is
         uint256 timestamp,
         bytes calldata proof
     ) external onlyRole(REPORTER_SETTER_ROLE) {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         if (
             (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
+            ((block.timestamp - timestamp) > _proofValidityThreshold($))
         ) {
             revert DataTooOld();
         }
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         if ($.parentDefiAccounts[defiAddress] != address(0)) {
             revert WrongAddressType();
         }
@@ -340,7 +387,7 @@ contract CexRegistry is
         $.configs[defiAddress].reporter = reporter;
         $
             .configs[defiAddress]
-            .reportValidityTimeframe = BALANCE_VALIDITY_TIMEFRAME;
+            .reportValidityTimeframe = _balanceValidityTimeframe($);
         emit ReporterConfigUpdated(
             defiAddress,
             $.configs[defiAddress].reporter,

@@ -13,7 +13,14 @@ interface ICexRegistry {
 
     event SubAccountRemoved(address indexed subAccount, address indexed parent);
 
-    event ReportDeliveryTimeframeChanged(uint256 prevVal, uint256 newVal);
+    event TimingParamsChanged(
+        uint256 prevProofValidityThreshold,
+        uint256 newProofValidityThreshold,
+        uint256 prevBalanceValidityTimeframe,
+        uint256 newBalanceValidityTimeframe,
+        uint256 prevReportDeliveryTimeframe,
+        uint256 newReportDeliveryTimeframe
+    );
 
     /// @dev Add new sub-account to the defiAccount perimeter.
     ///      If sub-accout is in the perimeter of other account, it will be removed from the old
@@ -38,15 +45,32 @@ interface ICexRegistry {
         address subAccount
     ) external;
 
-    /// @dev Seconds a reporter has to deliver a fresh report after
-    ///      `requestBalanceUpdate`; `REPORT_DELIVERY_EXPECTED_TIMEFRAME` when unset.
-    /// @return The timeframe in seconds.
-    function reportDeliveryTimeframe() external view returns (uint256);
+    /// @dev The three timing parameters, in seconds; each falls back to its
+    ///      constant while unset.
+    /// @return proofValidityThreshold Max age of a signed perimeter/reporter proof.
+    /// @return balanceValidityTimeframe How long a balance report stays fresh
+    ///         (snapshotted per account at reporter registration).
+    /// @return reportDeliveryTimeframe Reporter's deadline after `requestBalanceUpdate`.
+    function getTimingParams()
+        external
+        view
+        returns (
+            uint256 proofValidityThreshold,
+            uint256 balanceValidityTimeframe,
+            uint256 reportDeliveryTimeframe
+        );
 
-    /// @dev Sets the report delivery timeframe; at least
-    ///      `REPORT_DELIVERY_EXPECTED_TIMEFRAME`.
-    /// @param newVal The new timeframe in seconds.
-    function setReportDeliveryTimeframe(uint256 newVal) external;
+    /// @dev Sets all three timing parameters. Each constant is a lower bound —
+    ///      an assurance to the depositor that the admin may loosen but not
+    ///      tighten against them.
+    /// @param proofValidityThreshold Max proof age, seconds.
+    /// @param balanceValidityTimeframe Report freshness window, seconds.
+    /// @param reportDeliveryTimeframe Reporter deadline, seconds.
+    function setTimingParams(
+        uint256 proofValidityThreshold,
+        uint256 balanceValidityTimeframe,
+        uint256 reportDeliveryTimeframe
+    ) external;
 
     /// @dev Returns the number of sub-accounts for some DeFi account.
     /// @param defiAddress The DeFi account whose perimeter is counted.
