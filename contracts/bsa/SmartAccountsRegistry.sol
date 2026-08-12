@@ -456,7 +456,10 @@ contract SmartAccountsRegistry is
         // (expectedBalance == sum of utxoIds values). O(utxoLimit_) — see
         // bsa/README.md, "Rebalance".
         uint256 i = accountInfo_.utxoIds.length;
-        while (i > 0 && deficit_ > spentAmount_ && utxoLimit_ > 0) {
+        // Floor index instead of counting utxoLimit_ down: at most utxoLimit_
+        // entries off the tail.
+        uint256 floor_ = i > utxoLimit_ ? i - utxoLimit_ : 0;
+        while (i > floor_ && deficit_ > spentAmount_) {
             unchecked {
                 --i;
             }
@@ -479,9 +482,6 @@ contract SmartAccountsRegistry is
             // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
 
             spentAmount_ += value_;
-            unchecked {
-                --utxoLimit_;
-            }
         }
 
         uint256 newExpectedBalance_ = expectedBalance_ - spentAmount_;
