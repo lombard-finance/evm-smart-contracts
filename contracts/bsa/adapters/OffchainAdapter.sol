@@ -50,10 +50,7 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
         if (block.timestamp < report.reportedTimestamp) {
             revert InvalidBalanceData();
         }
-        if (
-            (block.timestamp - report.reportedTimestamp) >
-            config.reportValidityTimeframe
-        ) {
+        if (block.timestamp > report.validUntil) {
             if (
                 report.expectedUpdateTimestamp > block.timestamp ||
                 report.expectedUpdateTimestamp == 0

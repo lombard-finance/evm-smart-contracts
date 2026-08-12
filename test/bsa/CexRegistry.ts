@@ -655,34 +655,69 @@ describe('CexRegistry', () => {
         // defiAccount reports a balance that includes subAccount's funds...
         await addToPerimeter(defiAccount, subAccount);
         const balance = randomBigInt(8);
-        let ts = (await time.latest()) - 1;
-        let proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
-        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
-        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(ts);
+        const reportTs = (await time.latest()) - 1;
+        const reportProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          reportTs,
+          balance
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, reportProof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(reportTs);
         expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
 
         // ...then the sub-account moves to defiAccount2, so that report now counts
         // funds defiAccount no longer controls. Left standing it would overstate the
         // collateral and mask an imbalance, so it is invalidated.
         await registerReporter(defiAccount2, reporter.address);
-        ts = (await time.latest()) - 1;
-        proof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount2.address, ts);
+        const moveTs = (await time.latest()) - 1;
+        const moveProof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount2.address, moveTs);
         await expect(
-          cexRegistry.connect(defiAccount2).addAccountToPerimeter(defiAccount2.address, subAccount.address, ts, proof)
+          cexRegistry
+            .connect(defiAccount2)
+            .addAccountToPerimeter(defiAccount2.address, subAccount.address, moveTs, moveProof)
         )
           .to.emit(cexRegistry, 'SubAccountAdded')
           .withArgs(subAccount.address, defiAccount2.address, defiAccount.address);
 
-        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(0n);
+        // Invalidated two ways at once: validUntil = 0 makes the report stale now,
+        // and reportedTimestamp advances to the moment of the change so that no
+        // proof signed before it can be replayed to resurrect the old balance.
+        const invalidatedAt = BigInt((await ethers.provider.getBlock('latest'))!.timestamp);
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.validUntil).to.equal(0n);
+        expect(status.reportedTimestamp).to.equal(invalidatedAt);
         // the balance now reads as unknown rather than stale, which blocks rebalancing
         // until a fresh report arrives
         await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
 
-        // a fresh report restores it, without the moved sub-account's funds
+        // the pre-move report is dead: replaying its proof cannot restore the
+        // overstated balance the invalidation just removed
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, reportProof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        // even a proof signed at the exact second of the invalidation is refused
+        // prettier-ignore
+        const staleProof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, invalidatedAt, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, invalidatedAt, staleProof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // only a report signed strictly after the change restores the balance,
+        // without the moved sub-account's funds
         const reduced = balance / 2n;
-        ts = (await time.latest()) - 1;
-        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, reduced);
-        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, ts, proof);
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        const freshProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          freshTs,
+          reduced
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, freshProof);
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 
@@ -812,14 +847,25 @@ describe('CexRegistry', () => {
         // the collateral, and is invalidated instead
         await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
 
-        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(0n);
+        const invalidatedAt = BigInt((await ethers.provider.getBlock('latest'))!.timestamp);
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.validUntil).to.equal(0n);
+        expect(status.reportedTimestamp).to.equal(invalidatedAt);
         await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
 
-        // a fresh report restores it
+        // the pre-removal proof is dead — replaying it cannot bring the
+        // overstated balance back
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // a fresh report, signed strictly after the removal, restores it
         const reduced = balance / 2n;
-        ts = (await time.latest()) - 1;
-        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, reduced);
-        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, ts, proof);
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, freshTs, reduced);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, proof);
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 

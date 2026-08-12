@@ -648,6 +648,40 @@ describe('BsaDefiAdapters', () => {
       expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount * 2n, 2n);
       expect(await fluidAdapter.deposited.estimateGas(recipient)).to.be.eq(gasWithOnePosition);
     });
+
+    it('deposit opens a fresh position rather than top up one carrying debt', async () => {
+      // Fluid position NFTs are transferable, so an attacker can borrow against a
+      // position and send it to the depositor; topping that up would add the
+      // collateral to someone else's debt. The recipient here is an EOA so it owns
+      // the NFT and can draw debt, standing in for such a gifted position.
+      const resolver = await ethers.getContractAt('IFluidVaultResolver', fluidResolverAddress);
+      const vault = await ethers.getContractAt('IFluidVaultT1', fluidVaultT1Address);
+      const recipient = wbtcHolder.address;
+      const collateral = 1_000_0000n; // 0.1 WBTC, generous so a small borrow stays healthy
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, collateral);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, collateral, '0x');
+      const [debtPos, ...none] = await resolver.positionsNftIdOfUser(recipient);
+      expect(none).to.be.empty;
+
+      // the owner draws debt against its own position
+      await vault.connect(wbtcHolder).operate(debtPos, 0, 10_0000n, wbtcHolder.address);
+      expect((await resolver.positionByNftId(debtPos)).borrow).to.be.gt(0n);
+      const debtPosSupply = (await resolver.positionByNftId(debtPos)).supply;
+
+      // a further deposit must not land in the debt position: a new one is opened
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      const ids = await resolver.positionsNftIdOfUser(recipient);
+      expect(ids.length).to.be.eq(2, 'a second, debt-free position should have been opened');
+      const freshPos = ids.find((id: bigint) => id !== debtPos)!;
+      // the debt position was left untouched, the fresh one holds the new collateral
+      expect((await resolver.positionByNftId(debtPos)).supply).to.be.eq(debtPosSupply);
+      expect((await resolver.positionByNftId(freshPos)).borrow).to.be.eq(0n);
+      expect((await resolver.positionByNftId(freshPos)).supply).to.be.closeTo(amount, 1n);
+    });
   });
 
   describe('Fluid position window', () => {

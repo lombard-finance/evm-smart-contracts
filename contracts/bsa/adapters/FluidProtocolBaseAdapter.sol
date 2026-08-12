@@ -79,15 +79,22 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     }
 
     /// @dev The position a deposit for `depositor` must go to: the first of theirs
-    ///      belonging to this vault, or zero — what {IFluidVaultT1-operate} reads as
-    ///      "open a new position".
+    ///      in this vault that carries no debt, or zero — what
+    ///      {IFluidVaultT1-operate} reads as "open a new position".
     ///      Topping an existing position up rather than opening one every time is
     ///      what keeps a depositor to a single position per vault, so {deposited}
     ///      stays cheap without this adapter holding any storage of its own.
+    ///      A position with `borrow > 0` is skipped: Fluid position NFTs are
+    ///      transferable, so anyone can open a position, borrow against it, and send
+    ///      the NFT to the depositor. Depositing into it would add the fresh
+    ///      collateral to somebody else's debt, where it can be seized on
+    ///      liquidation — the deposit would be lost. A debt-free position cannot be
+    ///      turned against the depositor this way, and a gifted one that later takes
+    ///      on debt is simply never reused.
     ///      The search covers exactly the window {deposited} reads, so a deposit can
     ///      only ever land somewhere the registry can see. When the window holds no
-    ///      position of this vault and is full, a new one would be appended past it
-    ///      and never counted, leaving the account permanently understated and its
+    ///      eligible position and is full, a new one would be appended past it and
+    ///      never counted, leaving the account permanently understated and its
     ///      UTXOs liable to be spent on a rebalance that is not needed — so the
     ///      deposit is refused instead, and the registry hands the tokens to the
     ///      account, where they do count.
@@ -97,7 +104,10 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
         uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
         uint256 len = _window(ids.length);
         for (uint256 i; i < len; ++i) {
-            if (resolver.vaultByNftId(ids[i]) == address(vault)) {
+            if (
+                resolver.vaultByNftId(ids[i]) == address(vault) &&
+                resolver.positionByNftId(ids[i]).borrow == 0
+            ) {
                 return ids[i];
             }
         }

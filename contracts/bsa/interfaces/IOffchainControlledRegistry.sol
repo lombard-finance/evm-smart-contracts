@@ -14,6 +14,7 @@ interface IOffchainControlledRegistry {
     struct AuthorizedReport {
         uint256 reportedBalance;
         uint256 reportedTimestamp;
+        uint256 validUntil;
         uint256 expectedUpdateTimestamp;
     }
 

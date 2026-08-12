@@ -184,8 +184,13 @@ contract CexRegistry is
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
         if (oldParent != address(0)) {
             $.accountPerimeter[oldParent].remove(subAccount);
-            // Invalidate balance report of the oldParent account
-            $.reports[oldParent].reportedTimestamp = 0;
+            // Invalidate the old parent's balance report: it covered the moved
+            // sub-account's funds and now overstates. Advancing reportedTimestamp
+            // to now is what makes the invalidation stick — updateBalance accepts
+            // only strictly newer reports, so every proof signed before this
+            // moment (the overstated one included) is dead, not replayable.
+            $.reports[oldParent].validUntil = 0;
+            $.reports[oldParent].reportedTimestamp = block.timestamp;
         }
     }
 
@@ -211,8 +216,11 @@ contract CexRegistry is
         delete $.parentDefiAccounts[subAccount];
         emit SubAccountRemoved(subAccount, defiAddress);
         // The standing report covered the sub-account's funds, so it now
-        // overstates what this account controls. Invalidate it.
-        $.reports[defiAddress].reportedTimestamp = 0;
+        // overstates what this account controls. Invalidate it, advancing
+        // reportedTimestamp so no earlier-signed proof can be replayed to
+        // restore it — see the same pattern in addAccountToPerimeter.
+        $.reports[defiAddress].validUntil = 0;
+        $.reports[defiAddress].reportedTimestamp = block.timestamp;
     }
 
     /// @inheritdoc IOffchainControlledRegistry
@@ -382,6 +390,7 @@ contract CexRegistry is
 
         report.reportedBalance = balance;
         report.reportedTimestamp = timestamp;
+        report.validUntil = timestamp + config.reportValidityTimeframe;
         report.expectedUpdateTimestamp = 0;
         emit BalanceUpdated(defiAddress, balance, timestamp);
     }
