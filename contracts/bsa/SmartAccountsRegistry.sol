@@ -36,6 +36,7 @@ contract SmartAccountsRegistry is
 
     error MailboxExpected();
     error WrongSender();
+    error WrongSourceChain(bytes32 chainId);
     error GmpMessageProcessingError(bytes res);
     error ZeroValue();
     error UnknownMessageType(bytes4 selector);
@@ -170,19 +171,6 @@ contract SmartAccountsRegistry is
 
     function mailbox() external view returns (IMailbox) {
         return _getSmartAccountsRegistryStorage().mailbox;
-    }
-
-    /**
-     * Change the ledger chain ID.
-     * Setting to zero is not allowed.
-     * @param newVal the new chain ID.
-     *
-     * Emits a {LedgerChainIdChanged} event.
-     */
-    function changeLedgerChainId(
-        bytes32 newVal
-    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _changeLedgerChainID(newVal);
     }
 
     function ledgerChainId() external view returns (bytes32) {
@@ -395,6 +383,14 @@ contract SmartAccountsRegistry is
         if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
             revert WrongSender();
         }
+        // The sender is a protocol-wide constant; only the inbound path reaching
+        // our Ledger may mint. See bsa/README.md, "Minting".
+        bytes32 sourceChainId = $.mailbox.getInboundMessagePath(
+            payload.msgPath
+        );
+        if (sourceChainId != $.ledgerChainId) {
+            revert WrongSourceChain(sourceChainId);
+        }
         bytes memory rawPayload = payload.msgBody;
         if (rawPayload.length < 4) {
             revert MalformedMessage();
@@ -419,7 +415,18 @@ contract SmartAccountsRegistry is
     function reject(
         UTXOshort[] calldata utxos_
     ) external override nonReentrant {
-        _reject(msg.sender, utxos_);
+        _reject(msg.sender, utxos_, msg.sender);
+    }
+
+    /**
+     * @inheritdoc ISmartAccountsRegistry
+     */
+    function rejectTo(
+        UTXOshort[] calldata utxos_,
+        address refundRecipient_
+    ) external override nonReentrant {
+        if (refundRecipient_ == address(0)) revert ZeroAddress();
+        _reject(msg.sender, utxos_, refundRecipient_);
     }
 
     /**
@@ -443,50 +450,41 @@ contract SmartAccountsRegistry is
             revert EmptyArray();
         }
 
-        uint256 newExpectedBalance_ = 0;
-        uint256 amount_ = expectedBalance_ - currentBalance_;
-        for (
-            uint256 i = accountInfo_.utxoIds.length - 1;
-            i < type(uint256).max;
-
-        ) {
+        uint256 spentAmount_ = 0;
+        uint256 deficit_ = expectedBalance_ - currentBalance_;
+        // Spend from the tail, stop at either bound; survivors are never read
+        // (expectedBalance == sum of utxoIds values). O(utxoLimit_) — see
+        // bsa/README.md, "Rebalance".
+        uint256 i = accountInfo_.utxoIds.length;
+        // Floor index instead of counting utxoLimit_ down: at most utxoLimit_
+        // entries off the tail.
+        uint256 floor_ = i > utxoLimit_ ? i - utxoLimit_ : 0;
+        while (i > floor_ && deficit_ > spentAmount_) {
+            unchecked {
+                --i;
+            }
             bytes32 utxoId = accountInfo_.utxoIds[i];
             UTXO storage utxo = $.utxos[account_][utxoId];
-            if (amount_ > 0 && utxoLimit_ > 0) {
-                $.utxoRefs[utxoId].status = UTXOStatus.SpentOnRebalance;
-                emit SpentOnRebalance(
-                    account_,
-                    utxo.txId,
-                    utxo.vout,
-                    utxo.value
-                );
+            uint256 value_ = utxo.value;
 
-                _sendLockDiscarded(
-                    $,
-                    utxo.txId,
-                    utxo.vout,
-                    utxo.value,
-                    LockDiscardedAction.SpentOnRebalance
-                );
+            $.utxoRefs[utxoId].status = UTXOStatus.SpentOnRebalance;
+            emit SpentOnRebalance(account_, utxo.txId, utxo.vout, value_);
 
-                accountInfo_.utxoIds.pop(); // ToDO: Change logic to delete this UTXO later
-                // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
+            _sendLockDiscarded(
+                $,
+                utxo.txId,
+                utxo.vout,
+                value_,
+                LockDiscardedAction.SpentOnRebalance
+            );
 
-                if (amount_ > utxo.value) {
-                    amount_ -= utxo.value;
-                } else {
-                    amount_ = 0;
-                }
-                utxoLimit_--;
-            } else {
-                newExpectedBalance_ += utxo.value;
-            }
+            accountInfo_.utxoIds.pop();
+            // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
 
-            unchecked {
-                i--;
-            }
+            spentAmount_ += value_;
         }
 
+        uint256 newExpectedBalance_ = expectedBalance_ - spentAmount_;
         accountInfo_.expectedBalance = newExpectedBalance_;
 
         emit AccountBalanceUpdated(account_, newExpectedBalance_);
@@ -657,10 +655,7 @@ contract SmartAccountsRegistry is
     ) external view override returns (bool canStore) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        // Asks `storeLockData` itself, rather than restating its guards here, so the
-        // two cannot drift: the utxo must not be bound to any account yet, this
-        // account must not have pre-registered it already, and must not have rejected
-        // it. Another account holding a pre-registration is no obstacle.
+        // One checker shared with the write paths, so this cannot drift from them.
         return
             BsaAssets.getStoreLockDataBlocker(
                 $,
@@ -760,46 +755,22 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Restricted method to register UTXO lock data on chain by the Token Operator. It is up to
-     * the Depositor to check submitted data are valid and deposit only if verification passes.
-     * A single UTXO is registered as a one-element set.
-     * @param lockPendingSet information about a set of UTXOs
+     * @inheritdoc ISmartAccountsRegistry
      */
     function verifyAndStoreLockData(
-        BsaAssets.LockPendingSet calldata lockPendingSet
-    ) external onlyRole(OPERATOR_ROLE) {
+        LockPendingSet calldata lockPendingSet
+    ) external override onlyRole(OPERATOR_ROLE) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         BsaAssets.verifyAndStoreLockData($, lockPendingSet);
     }
 
     /**
-     * Depositor-paid registration of UTXO lock data — the first half of the
-     * two-step variant of {verifyAndStoreLockData}. The depositor
-     * registers the same data except the three operator signatures and pays
-     * `utxoRegistrationFee` wei per UTXO to compensate the future costs of
-     * the Token Operator, who finalizes the registration via
-     * {completeLockData}. Until then the UTXOs stay in
-     * `SignaturesPending` status and cannot be minted against.
-     * The fee is escrowed in the registry: it becomes claimable by the
-     * operator once the lock reaches `CollateralActive` with the mint, and is
-     * refunded to the depositor when they reject the UTXO after the registration
-     * time limit.
-     * Reverts if the caller has already rejected one of the UTXOs: refusing a
-     * deposit is final, and a mint for it could only ever take the rejected path, so
-     * escrowing another fee would be pointless. The remedy after rejecting is to
-     * reclaim the deposit on the Bitcoin side.
-     * The caller must be the destination account (`defiAddress`) itself, and the
-     * data is stored under that account rather than in the global list of
-     * confirmed UTXOs. Registering an outpoint here therefore claims nothing:
-     * other accounts may register the same one, and the destination of the mint
-     * is decided by the recipient the Ledger reports in LockConfirmed, not by
-     * who registered first.
-     * @param lockPendingSet information about a set of UTXOs, without signatures
+     * @inheritdoc ISmartAccountsRegistry
      */
     function storeLockData(
-        BsaAssets.DepositorLockPendingSet calldata lockPendingSet
-    ) external payable nonReentrant {
+        DepositorLockPendingSet calldata lockPendingSet
+    ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         if (lockPendingSet.defiAddress != _msgSender()) revert Unauthorized();
@@ -813,20 +784,29 @@ contract SmartAccountsRegistry is
     }
 
     /**
-     * Restricted method callable by operator completing depositor-registered UTXO lock data with
-     * the three operator signatures — the second half of the two-step
-     * registration flow. This function does not perform any data validation: depositor
-     * will verify signatures off-chain and procede in BTC deposit if verification is successful.
-     * `lockCompletionSet.defiAddress` selects whose pre-registered data is
-     * completed; the data stays under that account until the Ledger confirms it,
-     * so completing a registration never decides who receives the mint.
+     * @inheritdoc ISmartAccountsRegistry
      */
     function completeLockData(
-        BsaAssets.LockCompletionSet calldata lockCompletionSet
-    ) external onlyRole(OPERATOR_ROLE) {
+        LockCompletionSet calldata lockCompletionSet
+    ) external override onlyRole(OPERATOR_ROLE) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         BsaAssets.completeLockData($, lockCompletionSet);
+    }
+
+    /**
+     * @notice Rescue ERC20 tokens locked up in this contract.
+     * @dev Only TREASURER_ROLE
+     * @param tokenContract ERC20 token contract address
+     * @param to Recipient address
+     * @param amount Amount to withdraw
+     */
+    function rescueERC20(
+        IERC20 tokenContract,
+        address to,
+        uint256 amount
+    ) external onlyRole(TREASURER_ROLE) {
+        SafeERC20.safeTransfer(tokenContract, to, amount);
     }
 
     /* internal functions */
@@ -889,12 +869,16 @@ contract SmartAccountsRegistry is
         return controlledAmount_;
     }
 
-    function _reject(address account_, UTXOshort[] calldata utxos_) internal {
+    function _reject(
+        address account_,
+        UTXOshort[] calldata utxos_,
+        address refundRecipient_
+    ) internal {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         uint256 refund_ = BsaAssets.reject($, account_, utxos_);
         if (refund_ > 0) {
-            SafeTransferLib.safeTransferETH(account_, refund_);
+            SafeTransferLib.safeTransferETH(refundRecipient_, refund_);
         }
     }
 
@@ -1089,16 +1073,10 @@ contract SmartAccountsRegistry is
         $.rebalanceThreshold = newVal;
     }
 
-    /// @dev Resolves a utxo to the account holding its lock data and that data's
-    /// status. Lock data always lives under an account, but the lifecycle is
-    /// tracked outpoint-wide once the utxo is bound and per account before that.
-    /// A query naming an account is answered strictly from that account: the utxo
-    /// being bound to it, or otherwise its own pre-registration, and `Unknown` when
-    /// it holds neither — never another account's record, which would be
-    /// misleading. The zero address is the one way to ask across accounts, meaning
-    /// plainly "whose is this outpoint?"; nothing can be registered under it, since
-    /// `storeLockData` files under its caller and `verifyAndStoreLockData` rejects
-    /// a zero destination.
+    /// @dev Resolves a utxo to the account holding its lock data and its status.
+    /// A named account is answered strictly from its own records; the zero
+    /// address asks outpoint-wide ("whose is this?"). Nothing can be registered
+    /// under the zero address.
     function _resolveUtxo(
         SmartAccountsRegistryStorage storage $,
         address account_,
@@ -1109,10 +1087,7 @@ contract SmartAccountsRegistry is
             return (ref.owner, ref.status);
         }
         status = $.pendingUtxoStatus[account_][utxoIdentifier];
-        // No account when the query came up empty, so that a caller can read a
-        // non-zero `account` as "this record exists, and belongs to that account".
-        // Reading lock data under the zero address is safe either way: nothing can
-        // be registered there.
+        // Empty query returns no account: non-zero `account` means "record exists".
         account = status == UTXOStatus.Unknown ? address(0) : account_;
     }
 

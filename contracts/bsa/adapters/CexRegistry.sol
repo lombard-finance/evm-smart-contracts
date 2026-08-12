@@ -25,6 +25,11 @@ contract CexRegistry is
         mapping(address => AuthorizationConfig) configs;
         mapping(address => AuthorizedReport) reports;
         mapping(address => EnumerableSet.AddressSet) accountPerimeter;
+        /// @dev Zero means unset: {getTimingParams} falls back to the
+        ///      corresponding constant. Same for the two fields below.
+        uint256 reportDeliveryTimeframe;
+        uint256 proofValidityThreshold;
+        uint256 balanceValidityTimeframe;
     }
 
     error ZeroAddress();
@@ -35,16 +40,34 @@ contract CexRegistry is
     error NothingToDo();
     error WrongAddressType();
     error NotSubAccount();
+    error InvalidTimeframe();
 
+    /// @dev Defaults and *lower* bounds for the timing parameters — each is an
+    ///      assurance to the CEX depositor, so the admin may loosen them in the
+    ///      depositor's favour but never tighten below these: a signed proof
+    ///      stays usable for at least this long...
     uint256 public constant PROOF_TIMESTAMP_VALIDITY_THRESHOLD = 10 minutes;
+    /// @dev ...a balance report backs the account for at least this long...
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
-    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 3600 minutes;
+    /// @dev ...and a requested report has at least this long to arrive before
+    ///      the account becomes enforceable.
+    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 6 hours;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant REPORTER_SETTER_ROLE =
         keccak256("REPORTER_SETTER_ROLE");
     bytes32 public constant REPORTER_ADMIN_ROLE =
         keccak256("REPORTER_ADMIN_ROLE");
+
+    /// @dev Action discriminators for signed proofs — without them one signature
+    ///      could satisfy two functions. Public for off-chain signers.
+    ///      See bsa/README.md, "CexRegistry".
+    bytes32 public constant REGISTER_REPORTER_ACTION =
+        keccak256("CexRegistry.registerReporter");
+    bytes32 public constant ADD_ACCOUNT_TO_PERIMETER_ACTION =
+        keccak256("CexRegistry.addAccountToPerimeter");
+    bytes32 public constant UPDATE_BALANCE_ACTION =
+        keccak256("CexRegistry.updateBalance");
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.TeeCexRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant TEE_CEX_REGISTRY_STORAGE_LOCATION =
@@ -144,7 +167,7 @@ contract CexRegistry is
         }
         if (
             (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
+            ((block.timestamp - timestamp) > _proofValidityThreshold($))
         ) {
             revert DataTooOld();
         }
@@ -153,16 +176,25 @@ contract CexRegistry is
             revert NothingToDo();
         }
         bytes32 data = keccak256(
-            abi.encode(block.chainid, address(this), timestamp, defiAddress)
+            abi.encode(
+                ADD_ACCOUNT_TO_PERIMETER_ACTION,
+                block.chainid,
+                address(this),
+                timestamp,
+                defiAddress
+            )
         );
         if (!_checkProof(data, subAccount, proof)) {
             revert InvalidProof();
         }
 
-        $.accountPerimeter[oldParent].remove(subAccount);
         $.accountPerimeter[defiAddress].add(subAccount);
         $.parentDefiAccounts[subAccount] = defiAddress;
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
+        if (oldParent != address(0)) {
+            $.accountPerimeter[oldParent].remove(subAccount);
+            _invalidateReport($, oldParent);
+        }
     }
 
     /// @inheritdoc ICexRegistry
@@ -186,6 +218,27 @@ contract CexRegistry is
         $.accountPerimeter[defiAddress].remove(subAccount);
         delete $.parentDefiAccounts[subAccount];
         emit SubAccountRemoved(subAccount, defiAddress);
+        _invalidateReport($, defiAddress);
+    }
+
+    /// @dev Perimeter changed under this account, so its report overstates:
+    ///      expire it, kill replay of earlier-signed proofs, and give the
+    ///      reporter one non-refreshable grace window before the balance reads
+    ///      zero and enforcement can proceed. See bsa/README.md, "CexRegistry".
+    function _invalidateReport(
+        TeeCexRegistryStorage storage $,
+        address account
+    ) private {
+        AuthorizedReport storage report = $.reports[account];
+        report.validUntil = 0;
+        report.reportedTimestamp = block.timestamp;
+        // Never refreshed while one is pending or lapsed unmet — otherwise
+        // perimeter churn could defer enforcement forever.
+        if (report.expectedUpdateTimestamp == 0) {
+            uint256 ts = block.timestamp + _reportDeliveryTimeframe($);
+            report.expectedUpdateTimestamp = ts;
+            emit BalanceUpdateRequested(account, ts);
+        }
     }
 
     /// @inheritdoc IOffchainControlledRegistry
@@ -198,6 +251,7 @@ contract CexRegistry is
         TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         bytes32 data = keccak256(
             abi.encode(
+                UPDATE_BALANCE_ACTION,
                 block.chainid,
                 address(this),
                 timestamp,
@@ -243,9 +297,75 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        uint256 ts = block.timestamp + REPORT_DELIVERY_EXPECTED_TIMEFRAME;
+        uint256 ts = block.timestamp + _reportDeliveryTimeframe($);
         $.reports[defiAddress].expectedUpdateTimestamp = ts;
         emit BalanceUpdateRequested(defiAddress, ts);
+    }
+
+    /// @inheritdoc ICexRegistry
+    function getTimingParams()
+        external
+        view
+        returns (
+            uint256 proofValidityThreshold,
+            uint256 balanceValidityTimeframe,
+            uint256 reportDeliveryTimeframe
+        )
+    {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        return (
+            _proofValidityThreshold($),
+            _balanceValidityTimeframe($),
+            _reportDeliveryTimeframe($)
+        );
+    }
+
+    /// @inheritdoc ICexRegistry
+    function setTimingParams(
+        uint256 proofValidityThreshold,
+        uint256 balanceValidityTimeframe,
+        uint256 reportDeliveryTimeframe
+    ) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (
+            proofValidityThreshold < PROOF_TIMESTAMP_VALIDITY_THRESHOLD ||
+            balanceValidityTimeframe < BALANCE_VALIDITY_TIMEFRAME ||
+            reportDeliveryTimeframe < REPORT_DELIVERY_EXPECTED_TIMEFRAME
+        ) {
+            revert InvalidTimeframe();
+        }
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        emit TimingParamsChanged(
+            _proofValidityThreshold($),
+            proofValidityThreshold,
+            _balanceValidityTimeframe($),
+            balanceValidityTimeframe,
+            _reportDeliveryTimeframe($),
+            reportDeliveryTimeframe
+        );
+        $.proofValidityThreshold = proofValidityThreshold;
+        $.balanceValidityTimeframe = balanceValidityTimeframe;
+        $.reportDeliveryTimeframe = reportDeliveryTimeframe;
+    }
+
+    function _proofValidityThreshold(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.proofValidityThreshold;
+        return val == 0 ? PROOF_TIMESTAMP_VALIDITY_THRESHOLD : val;
+    }
+
+    function _balanceValidityTimeframe(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.balanceValidityTimeframe;
+        return val == 0 ? BALANCE_VALIDITY_TIMEFRAME : val;
+    }
+
+    function _reportDeliveryTimeframe(
+        TeeCexRegistryStorage storage $
+    ) private view returns (uint256) {
+        uint256 val = $.reportDeliveryTimeframe;
+        return val == 0 ? REPORT_DELIVERY_EXPECTED_TIMEFRAME : val;
     }
 
     /// @inheritdoc IOffchainControlledRegistry
@@ -255,28 +375,33 @@ contract CexRegistry is
         uint256 timestamp,
         bytes calldata proof
     ) external onlyRole(REPORTER_SETTER_ROLE) {
+        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         if (
             (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > PROOF_TIMESTAMP_VALIDITY_THRESHOLD)
+            ((block.timestamp - timestamp) > _proofValidityThreshold($))
         ) {
             revert DataTooOld();
         }
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
         if ($.parentDefiAccounts[defiAddress] != address(0)) {
             revert WrongAddressType();
         }
         bytes32 data = keccak256(
-            abi.encode(block.chainid, address(this), timestamp, reporter)
+            abi.encode(
+                REGISTER_REPORTER_ACTION,
+                block.chainid,
+                address(this),
+                timestamp,
+                reporter
+            )
         );
         if (!_checkProof(data, defiAddress, proof)) {
             revert Unauthorized();
         }
         $.defiAccounts.add(defiAddress);
-        $.configs[defiAddress] = AuthorizationConfig(
-            reporter,
-            BALANCE_VALIDITY_TIMEFRAME,
-            address(0)
-        );
+        $.configs[defiAddress].reporter = reporter;
+        $
+            .configs[defiAddress]
+            .reportValidityTimeframe = _balanceValidityTimeframe($);
         emit ReporterConfigUpdated(
             defiAddress,
             $.configs[defiAddress].reporter,
@@ -340,7 +465,7 @@ contract CexRegistry is
         AuthorizedReport storage report = $.reports[defiAddress];
         AuthorizationConfig storage config = $.configs[defiAddress];
         if (
-            report.reportedTimestamp > timestamp ||
+            report.reportedTimestamp >= timestamp ||
             block.timestamp < timestamp ||
             (block.timestamp - timestamp) > config.reportValidityTimeframe
         ) {
@@ -349,6 +474,7 @@ contract CexRegistry is
 
         report.reportedBalance = balance;
         report.reportedTimestamp = timestamp;
+        report.validUntil = timestamp + config.reportValidityTimeframe;
         report.expectedUpdateTimestamp = 0;
         emit BalanceUpdated(defiAddress, balance, timestamp);
     }

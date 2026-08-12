@@ -17,12 +17,15 @@ interface IDeFiProtocolAdapter {
     ///      If immedeately after deposit user triggers redeem the token amount returned mmight be
     ///      a bit less because of rounding to floor in converting token amount to shares amount and
     ///      then back to token amount.
+    /// @param depositor The account whose protocol balance is reported.
+    /// @return The controlled token amount; `type(uint256).max` means "unknown".
     function deposited(address depositor) external view returns (uint256);
 
     /// @dev Pulls tokens from msg.sender. Implementations may restrict `msg.sender` to SmartAccountsRegistry.
     /// @param owner Account that will receive the protocol position (defiAddress)
     /// @param amount Amount of tokens to deposit
     /// @param payload Optional ABI-encoded params (e.g. minMint); use "" if not needed
+    /// @return Implementation-defined result data (may be empty).
     function deposit(
         address owner,
         uint256 amount,

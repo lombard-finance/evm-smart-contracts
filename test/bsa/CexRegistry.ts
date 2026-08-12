@@ -16,7 +16,11 @@ import {
   NEW_VALSET,
   randomBigInt,
   signPayload,
+  CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION,
+  CEX_REGISTER_REPORTER_ACTION,
+  CEX_UPDATE_BALANCE_ACTION,
   signRegisterCexAccountProof,
+  signRegisterCexReporterProof,
   signRegisterCexBalanceProof,
   Signer,
   UNLIMITED_MINTER_CONFIG
@@ -226,7 +230,7 @@ describe('CexRegistry', () => {
   // the DeFi account itself). Sent by `reporterSetter` (REPORTER_SETTER_ROLE).
   async function registerReporter(defiSigner: Signer, reporterAddr: string) {
     const ts = (await time.latest()) - 1;
-    const proof = await signRegisterCexAccountProof(cexRegistry, defiSigner, reporterAddr, ts);
+    const proof = await signRegisterCexReporterProof(cexRegistry, defiSigner, reporterAddr, ts);
     return cexRegistry.connect(reporterSetter).registerReporter(defiSigner.address, reporterAddr, ts, proof);
   }
 
@@ -294,7 +298,7 @@ describe('CexRegistry', () => {
     });
 
     it('REPORT_DELIVERY_EXPECTED_TIMEFRAME', async () => {
-      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(3600n * 60n);
+      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(6n * 3600n);
     });
 
     it('OPERATOR_ROLE', async () => {
@@ -349,7 +353,7 @@ describe('CexRegistry', () => {
 
       it('registerReporter() reporterSetter can set for defiAccount', async () => {
         const ts = (await time.latest()) - 1;
-        const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+        const proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
         // prettier-ignore
         await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
           .to.emit(cexRegistry, 'ReporterConfigUpdated')
@@ -382,6 +386,25 @@ describe('CexRegistry', () => {
         expect(await cexRegistry.authorizedReporter(defiAccount2.address)).to.equal(anotherReporter.address);
       });
 
+      it('registerReporter() keeps the account operator', async () => {
+        // The operator is the account's own choice, made through setOperator, and
+        // rotating the reporter must not revoke it — the operator's authority over
+        // the perimeter is read straight off this config.
+        await cexRegistry.connect(defiAccount).setOperator(operator.address);
+        expect((await cexRegistry.reporterConfig(defiAccount.address)).operator).to.equal(operator.address);
+
+        await registerReporter(defiAccount, anotherReporter.address);
+
+        const config = await cexRegistry.reporterConfig(defiAccount.address);
+        expect(config.reporter).to.equal(anotherReporter.address);
+        expect(config.reportValidityTimeframe).to.equal(validityTimeframe);
+        expect(config.operator).to.equal(operator.address);
+
+        // and it still works: the operator acts on the account's behalf
+        await addToPerimeter(defiAccount, subAccount, operator);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(1n);
+      });
+
       describe('registerReporter() invalid inputs', () => {
         beforeEach(async () => {
           await snapshot.restore();
@@ -390,7 +413,7 @@ describe('CexRegistry', () => {
         it('reverts when the timestamp older than the validity threshold', async () => {
           const validityThreshold = Number(await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD());
           const ts = (await time.latest()) - validityThreshold - 1;
-          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
@@ -398,7 +421,7 @@ describe('CexRegistry', () => {
 
         it('reverts when the timestamp is in the future', async () => {
           const ts = (await time.latest()) + 2;
-          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
@@ -406,7 +429,7 @@ describe('CexRegistry', () => {
 
         it('reverts when the proof is signed by a different account', async () => {
           const ts = (await time.latest()) - 1;
-          const proof = await signRegisterCexAccountProof(cexRegistry, signer1, reporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, signer1, reporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
@@ -414,7 +437,7 @@ describe('CexRegistry', () => {
 
         it('reverts when the proof signs a different reporter than the one passed', async () => {
           const ts = (await time.latest()) - 1;
-          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, anotherReporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, anotherReporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
@@ -429,7 +452,7 @@ describe('CexRegistry', () => {
 
         it('reverts when called without REPORTER_SETTER_ROLE', async () => {
           const ts = (await time.latest()) - 1;
-          const proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, reporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(signer1).registerReporter(defiAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
@@ -443,7 +466,7 @@ describe('CexRegistry', () => {
           await addToPerimeter(defiAccount, subAccount);
 
           const ts = (await time.latest()) - 1;
-          const proof = await signRegisterCexAccountProof(cexRegistry, subAccount, reporter.address, ts);
+          const proof = await signRegisterCexReporterProof(cexRegistry, subAccount, reporter.address, ts);
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(subAccount.address, reporter.address, ts, proof))
             .to.be.revertedWithCustomError(cexRegistry, 'WrongAddressType');
@@ -452,7 +475,7 @@ describe('CexRegistry', () => {
         // TODO: should allow?
         it('currently allows registering the zero address as reporter', async () => {
           const ts = (await time.latest()) - 1;
-          let proof = await signRegisterCexAccountProof(cexRegistry, defiAccount, ethers.ZeroAddress, ts);
+          let proof = await signRegisterCexReporterProof(cexRegistry, defiAccount, ethers.ZeroAddress, ts);
           await cexRegistry
             .connect(reporterSetter)
             .registerReporter(defiAccount.address, ethers.ZeroAddress, ts, proof);
@@ -498,6 +521,78 @@ describe('CexRegistry', () => {
           .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, await cexRegistry.REPORTER_ADMIN_ROLE());
       });
+    });
+  });
+
+  describe('Proof action separation', () => {
+    // The digests of registerReporter and addAccountToPerimeter are otherwise the
+    // same four fields, so without an action discriminator one signature satisfies
+    // both whenever the addresses line up. `defiAccount2` naming `defiAccount` as
+    // its reporter would then also be authorizing `defiAccount` to take it into its
+    // own perimeter — and, since that sets `parentDefiAccounts`, to block
+    // `defiAccount2` from ever registering (WrongAddressType).
+    beforeEach(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+    });
+
+    it('exposes the action constants the digests are built from', async () => {
+      expect(await cexRegistry.REGISTER_REPORTER_ACTION()).to.equal(CEX_REGISTER_REPORTER_ACTION);
+      expect(await cexRegistry.ADD_ACCOUNT_TO_PERIMETER_ACTION()).to.equal(CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION);
+      expect(await cexRegistry.UPDATE_BALANCE_ACTION()).to.equal(CEX_UPDATE_BALANCE_ACTION);
+    });
+
+    it('a registerReporter proof is not accepted by addAccountToPerimeter', async () => {
+      const ts = (await time.latest()) - 1;
+      // defiAccount2 signs "my reporter is defiAccount" — the reporter it names
+      // happens to be a registered DeFi account
+      const reporterProof = await signRegisterCexReporterProof(cexRegistry, defiAccount2, defiAccount.address, ts);
+
+      // prettier-ignore
+      await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, defiAccount2.address, ts, reporterProof))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+
+      // nothing was recorded, so defiAccount2 can still register as intended
+      expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+      await registerReporter(defiAccount2, reporter.address);
+      expect(await cexRegistry.authorizedReporter(defiAccount2.address)).to.equal(reporter.address);
+    });
+
+    it('an addAccountToPerimeter proof is not accepted by registerReporter', async () => {
+      const ts = (await time.latest()) - 1;
+      // the mirror image: signed to join defiAccount's perimeter, replayed as if it
+      // named defiAccount as a reporter
+      const perimeterProof = await signRegisterCexAccountProof(cexRegistry, defiAccount2, defiAccount.address, ts);
+
+      // prettier-ignore
+      await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount2.address, defiAccount.address, ts, perimeterProof))
+        .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+    });
+
+    it('an updateBalance proof is not accepted by the other actions', async () => {
+      const ts = (await time.latest()) - 1;
+      // a balance report carries an extra field, so it cannot collide, but assert it
+      // rather than assume it
+      const balanceProof = await signRegisterCexBalanceProof(cexRegistry, defiAccount2, defiAccount.address, ts, 0n);
+
+      // prettier-ignore
+      await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, defiAccount2.address, ts, balanceProof))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+    });
+
+    it('a proof carrying the wrong action is refused', async () => {
+      const ts = (await time.latest()) - 1;
+      // correct signer, correct fields, wrong discriminator
+      const proof = await signRegisterCexAccountProof(
+        cexRegistry,
+        subAccount,
+        defiAccount.address,
+        ts,
+        CEX_REGISTER_REPORTER_ACTION
+      );
+      // prettier-ignore
+      await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, proof))
+        .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
     });
   });
 
@@ -554,6 +649,100 @@ describe('CexRegistry', () => {
         // prettier-ignore
         await expect(cexRegistry.subAccountsNumber(signer1.address))
           .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
+      });
+
+      it('invalidates the report of the parent that loses the sub-account', async () => {
+        // defiAccount reports a balance that includes subAccount's funds...
+        await addToPerimeter(defiAccount, subAccount);
+        const balance = randomBigInt(8);
+        const reportTs = (await time.latest()) - 1;
+        const reportProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          reportTs,
+          balance
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, reportProof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(reportTs);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // ...then the sub-account moves to defiAccount2, so that report now counts
+        // funds defiAccount no longer controls. Left standing it would overstate the
+        // collateral and mask an imbalance, so it is invalidated.
+        await registerReporter(defiAccount2, reporter.address);
+        const moveTs = (await time.latest()) - 1;
+        const moveProof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount2.address, moveTs);
+        await expect(
+          cexRegistry
+            .connect(defiAccount2)
+            .addAccountToPerimeter(defiAccount2.address, subAccount.address, moveTs, moveProof)
+        )
+          .to.emit(cexRegistry, 'SubAccountAdded')
+          .withArgs(subAccount.address, defiAccount2.address, defiAccount.address);
+
+        // Invalidated two ways at once: validUntil = 0 makes the report stale now,
+        // and reportedTimestamp advances to the moment of the change so that no
+        // proof signed before it can be replayed to resurrect the old balance.
+        const invalidatedAt = BigInt((await ethers.provider.getBlock('latest'))!.timestamp);
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.validUntil).to.equal(0n);
+        expect(status.reportedTimestamp).to.equal(invalidatedAt);
+        // the balance now reads as unknown rather than stale, which blocks rebalancing
+        // until a fresh report arrives
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // the pre-move report is dead: replaying its proof cannot restore the
+        // overstated balance the invalidation just removed
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, reportProof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        // even a proof signed at the exact second of the invalidation is refused
+        // prettier-ignore
+        const staleProof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, invalidatedAt, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, invalidatedAt, staleProof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // only a report signed strictly after the change restores the balance,
+        // without the moved sub-account's funds
+        const reduced = balance / 2n;
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        const freshProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          freshTs,
+          reduced
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, freshProof);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
+      });
+
+      it('leaves reports alone when the sub-account had no previous parent', async () => {
+        const balance = randomBigInt(8);
+        const reportTs = (await time.latest()) - 1;
+        const balanceProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          reportTs,
+          balance
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, balanceProof);
+
+        // `oldParent` is the zero address here, so the invalidation must be a no-op
+        const addTs = (await time.latest()) - 1;
+        const addProof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, addTs);
+        await cexRegistry
+          .connect(defiAccount)
+          .addAccountToPerimeter(defiAccount.address, subAccount.address, addTs, addProof);
+
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.reportedTimestamp).to.equal(reportTs);
+        expect(status.reportedBalance).to.equal(balance);
       });
 
       describe('addAccountToPerimeter() invalid params', () => {
@@ -643,6 +832,108 @@ describe('CexRegistry', () => {
 
         expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
         expect([...(await cexRegistry.subAccounts(defiAccount.address, 0, 10))]).to.deep.equal([]);
+      });
+
+      it('invalidates the balance report of the parent losing the sub-account', async () => {
+        // the standing report covers subAccount's funds...
+        const balance = randomBigInt(8);
+        let ts = (await time.latest()) - 1;
+        let proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(ts);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // ...so once the sub-account leaves the perimeter the report would overstate
+        // the collateral, and is invalidated instead
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+
+        const invalidatedAt = BigInt((await ethers.provider.getBlock('latest'))!.timestamp);
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.validUntil).to.equal(0n);
+        expect(status.reportedTimestamp).to.equal(invalidatedAt);
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // the pre-removal proof is dead — replaying it cannot bring the
+        // overstated balance back
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // a fresh report, signed strictly after the removal, restores it
+        const reduced = balance / 2n;
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, freshTs, reduced);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, proof);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
+      });
+
+      it('invalidation cannot block enforcement past one grace window', async () => {
+        // Removing a sub-account is self-service, so if "unknown balance" were
+        // permanent an underbacked account could front-run rebalance() forever.
+        // Instead the invalidation arms one reporter deadline: unknown until it
+        // lapses, zero after — and perimeter churn does not extend it.
+        const balance = randomBigInt(8);
+        let ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        const timeframe = (await cexRegistry.getTimingParams()).reportDeliveryTimeframe;
+        const execTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(execTs);
+        const deadline = BigInt(execTs) + timeframe;
+        // prettier-ignore
+        await expect(cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address))
+          .to.emit(cexRegistry, 'BalanceUpdateRequested')
+          .withArgs(defiAccount.address, deadline);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+
+        // grace window: balance is unknown, rebalance would revert
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+
+        // churning the perimeter does not move the deadline...
+        await addToPerimeter(defiAccount, subAccount);
+        const rmTx = cexRegistry
+          .connect(defiAccount)
+          .removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        await expect(rmTx).to.not.emit(cexRegistry, 'BalanceUpdateRequested');
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+
+        // ...and once it lapses unmet, the balance reads zero: enforceable
+        await time.increaseTo(deadline + 1n);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
+
+        // further churn after the lapse does not re-arm the window either
+        await addToPerimeter(defiAccount, subAccount);
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+      });
+
+      it('a fresh report within the grace window clears the deadline', async () => {
+        const balance = randomBigInt(8);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.be.gt(0n);
+
+        const freshTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(freshTs);
+        const reduced = balance / 2n;
+        const freshProof = await signRegisterCexBalanceProof(
+          cexRegistry,
+          reporter,
+          defiAccount.address,
+          freshTs,
+          reduced
+        );
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, freshProof);
+
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(0n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 
       describe('invalid params', () => {
@@ -857,6 +1148,57 @@ describe('CexRegistry', () => {
           .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
       });
 
+      it('reverts when the report repeats the stored timestamp', async () => {
+        // Reports must strictly advance. Accepting one at the stored timestamp would
+        // let the very same proof be replayed, and every accepted report clears any
+        // requested update — so a replay would satisfy the operator's demand for a
+        // fresh report without carrying any new information.
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        // the identical proof, replayed
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+
+        // and a different balance signed for that same instant
+        const other = balance + 1n;
+        const otherProof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, other);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, other, ts, otherProof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+
+        const status = await cexRegistry.balanceStatus(defiAccount.address);
+        expect(status.reportedBalance).to.equal(balance);
+        expect(status.reportedTimestamp).to.equal(ts);
+      });
+
+      it('a replayed report cannot clear a requested update', async () => {
+        const balance = randomBigInt(6);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+
+        await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+        const deadline = (await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp;
+        expect(deadline).to.be.gt(0n);
+
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        // the demand for a fresh report still stands
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
+
+        // only a report that advances the timestamp clears it
+        const newTs = (await time.latest()) + 1;
+        await time.setNextBlockTimestamp(newTs);
+        const newProof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, newTs, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, newTs, newProof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(0n);
+      });
+
       it('reverts when the report is older than a stored one', async () => {
         const balance = randomBigInt(6);
         const tsNew = (await time.latest()) - 1;
@@ -872,6 +1214,103 @@ describe('CexRegistry', () => {
     });
   });
 
+  describe('Timing params', () => {
+    // Each constant is a default and a *lower* bound — a depositor assurance.
+    let PROOF_MIN: bigint;
+    let BALANCE_MIN: bigint;
+    let DELIVERY_MIN: bigint;
+
+    beforeEach(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+      PROOF_MIN = await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD();
+      BALANCE_MIN = await cexRegistry.BALANCE_VALIDITY_TIMEFRAME();
+      DELIVERY_MIN = await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME();
+    });
+
+    it('defaults to the constants', async () => {
+      const params = await cexRegistry.getTimingParams();
+      expect(params.proofValidityThreshold).to.equal(PROOF_MIN);
+      expect(params.balanceValidityTimeframe).to.equal(BALANCE_MIN);
+      expect(params.reportDeliveryTimeframe).to.equal(DELIVERY_MIN);
+    });
+
+    it('admin sets all three; event carries previous and new values', async () => {
+      const newProof = PROOF_MIN * 2n;
+      const newBalance = BALANCE_MIN * 2n;
+      const newDelivery = DELIVERY_MIN * 4n;
+      // prettier-ignore
+      await expect(cexRegistry.connect(owner).setTimingParams(newProof, newBalance, newDelivery))
+        .to.emit(cexRegistry, 'TimingParamsChanged')
+        .withArgs(PROOF_MIN, newProof, BALANCE_MIN, newBalance, DELIVERY_MIN, newDelivery);
+
+      const params = await cexRegistry.getTimingParams();
+      expect(params.proofValidityThreshold).to.equal(newProof);
+      expect(params.balanceValidityTimeframe).to.equal(newBalance);
+      expect(params.reportDeliveryTimeframe).to.equal(newDelivery);
+
+      // the delivery timeframe drives the requestBalanceUpdate deadline
+      const execTs = (await time.latest()) + 1;
+      await time.setNextBlockTimestamp(execTs);
+      // prettier-ignore
+      await expect(cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address))
+        .to.emit(cexRegistry, 'BalanceUpdateRequested')
+        .withArgs(defiAccount.address, BigInt(execTs) + newDelivery);
+    });
+
+    it('a widened proof threshold takes effect on perimeter proofs', async () => {
+      // a proof aged past the default window is refused...
+      const agedTs = (await time.latest()) - Number(PROOF_MIN) - 60;
+      const agedProof = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, agedTs);
+      // prettier-ignore
+      await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, agedTs, agedProof))
+        .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+
+      // ...and accepted once the admin widens the window
+      await cexRegistry.connect(owner).setTimingParams(PROOF_MIN * 3n, BALANCE_MIN, DELIVERY_MIN);
+      // prettier-ignore
+      await cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, agedTs, agedProof);
+      expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(1n);
+    });
+
+    it('a changed balance validity is snapshotted at reporter registration', async () => {
+      const longer = BALANCE_MIN * 2n;
+      await cexRegistry.connect(owner).setTimingParams(PROOF_MIN, longer, DELIVERY_MIN);
+
+      // existing registration keeps its snapshot; a new one takes the new value
+      expect(await cexRegistry.reportValidityTimeframe(defiAccount.address)).to.equal(BALANCE_MIN);
+      await registerReporter(defiAccount2, reporter.address);
+      expect(await cexRegistry.reportValidityTimeframe(defiAccount2.address)).to.equal(longer);
+    });
+
+    it('rejects values below the constants (the depositor assurances)', async () => {
+      const cases: [bigint, bigint, bigint][] = [
+        [0n, BALANCE_MIN, DELIVERY_MIN],
+        [PROOF_MIN - 1n, BALANCE_MIN, DELIVERY_MIN],
+        [PROOF_MIN, 0n, DELIVERY_MIN],
+        [PROOF_MIN, BALANCE_MIN - 1n, DELIVERY_MIN],
+        [PROOF_MIN, BALANCE_MIN, DELIVERY_MIN - 1n],
+        [PROOF_MIN, BALANCE_MIN, 0n]
+      ];
+      for (const [p, b, d] of cases) {
+        // prettier-ignore
+        await expect(cexRegistry.connect(owner).setTimingParams(p, b, d))
+          .to.be.revertedWithCustomError(cexRegistry, 'InvalidTimeframe');
+      }
+      // the minimums themselves are accepted
+      await cexRegistry.connect(owner).setTimingParams(PROOF_MIN, BALANCE_MIN, DELIVERY_MIN);
+    });
+
+    it('rejects when called by not the admin', async () => {
+      for (const caller of [operator, reporterAdmin, signer1]) {
+        // prettier-ignore
+        await expect(cexRegistry.connect(caller).setTimingParams(PROOF_MIN, BALANCE_MIN, DELIVERY_MIN))
+          .to.be.revertedWithCustomError(cexRegistry, 'AccessControlUnauthorizedAccount')
+          .withArgs(caller.address, await cexRegistry.DEFAULT_ADMIN_ROLE());
+      }
+    });
+  });
+
   describe('Report deadline', () => {
     describe('Request report', () => {
       const reportedBalance = randomBigInt(6);
@@ -884,7 +1323,17 @@ describe('CexRegistry', () => {
         await snapshot.restore();
         await registerReporter(defiAccount, reporter.address);
         validity = Number(await cexRegistry.BALANCE_VALIDITY_TIMEFRAME());
-        deadlineTimeframe = Number(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME());
+        // This suite's story needs the report to go stale *before* the delivery
+        // deadline, so raise the timeframe above BALANCE_VALIDITY_TIMEFRAME (the
+        // 6h default is below the 10h validity).
+        await cexRegistry
+          .connect(owner)
+          .setTimingParams(
+            await cexRegistry.PROOF_TIMESTAMP_VALIDITY_THRESHOLD(),
+            await cexRegistry.BALANCE_VALIDITY_TIMEFRAME(),
+            48n * 3600n
+          );
+        deadlineTimeframe = Number((await cexRegistry.getTimingParams()).reportDeliveryTimeframe);
       });
 
       it('operator requests a balance update', async () => {

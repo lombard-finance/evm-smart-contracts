@@ -5,7 +5,6 @@ import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
-import {INotaryConsortium} from "../consortium/INotaryConsortium.sol";
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
 
 /// @title SarConfig
@@ -21,22 +20,20 @@ contract SarConfig is
     error SarConfig_NotInitialFee();
     error SarConfig_FeeNotSet();
     error SarConfig_FeeNotLatest();
+    error SarConfig_FeeAlreadyApplicable();
     error SarConfig_ArbiterVersionExpirationWrong();
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
     error SarConfig_InvalidSignature();
 
-    event SarConfig_ConsortiumChanged(
-        address indexed prevVal,
-        address indexed newVal
-    );
     event SarConfig_ApproverChanged(
         address indexed prevVal,
         address indexed newVal
     );
 
     struct SarConfigStorage {
-        INotaryConsortium consortium;
+        /// @custom:oz-renamed-from consortium
+        address __reserved;
         Fee[] feeList;
         mapping(bytes32 => ArbiterVersion) arbiterVersions;
         /// @notice The address that acts as an approver for adding a new arbiter SW version.
@@ -143,6 +140,16 @@ contract SarConfig is
         _addNewFee($, timestamp, fee, anchorValue, nonce);
     }
 
+    /**
+     * @inheritdoc ISarConfig
+     */
+    function removeScheduledFee(
+        uint16 nonce
+    ) external override onlyRole(FEE_MANAGER_ROLE) {
+        SarConfigStorage storage $ = _getSarConfigStorage();
+        _removeScheduledFee($, nonce);
+    }
+
     function getArbiterVersion(
         bytes calldata pcr0_
     ) external view returns (ArbiterVersion memory version) {
@@ -240,6 +247,34 @@ contract SarConfig is
         }
         $.feeList.push(Fee(timestamp, fee, nonce, anchorValue));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);
+    }
+
+    function _removeScheduledFee(
+        SarConfigStorage storage $,
+        uint16 nonce
+    ) internal {
+        uint256 len = $.feeList.length;
+        if (len == 0) {
+            revert SarConfig_FeeNotSet();
+        }
+        Fee storage scheduled = $.feeList[len - 1];
+        // Only a fee nobody could have used yet may be dropped. Once it applies, the
+        // Ledger may already have built transactions against it, so what was charged
+        // stays on record and a change is a new fee instead.
+        if (scheduled.timestamp <= block.timestamp) {
+            revert SarConfig_FeeAlreadyApplicable();
+        }
+        // Naming the nonce makes the caller state which scheduled fee they mean, so
+        // a removal cannot take a different entry than the one they read.
+        if (scheduled.nonce != nonce) {
+            revert SarConfig_FeeUpdateNonceOutOfOrder(scheduled.nonce, nonce);
+        }
+
+        uint64 timestamp = scheduled.timestamp;
+        uint32 fee = scheduled.fee;
+        $.feeList.pop();
+
+        emit SarConfig_ScheduledFeeRemoved(timestamp, fee, nonce);
     }
 
     function _setArbiterVersion(

@@ -25,6 +25,10 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
     /// @dev 0 means unlimited; if set > 0, balance after deposit must be strictly less than this value.
     uint256 public capacity;
 
+    /// @dev Portion of `amount` this adapter leaves with the caller instead of
+    ///      pulling, in basis points. 0 (the default) pulls the whole amount.
+    uint256 public skippedPullBps;
+
     event Deposited(
         address indexed depositor,
         uint256 amount,
@@ -47,6 +51,12 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
         capacity = newCapacity;
     }
 
+    /// @notice Makes `deposit` pull only part of `amount`, so the caller is left
+    ///         holding the remainder (test mock, permissionless).
+    function setSkippedPullBps(uint256 bps) external {
+        skippedPullBps = bps;
+    }
+
     function deposit(
         address owner_,
         uint256 amount,
@@ -60,11 +70,12 @@ contract BsaDepositAdapterMock is IDeFiProtocolAdapter {
                 revert CapacityExceeded(nextBal, cap);
             }
         }
+        uint256 pulled = amount - (amount * skippedPullBps) / 10_000;
         lastDepositOwner = owner_;
-        lastDepositAmount = amount;
-        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
-        _deposited[owner_] += amount;
-        emit Deposited(owner_, amount, _deposited[owner_]);
+        lastDepositAmount = pulled;
+        IERC20(token).safeTransferFrom(msg.sender, address(this), pulled);
+        _deposited[owner_] += pulled;
+        emit Deposited(owner_, pulled, _deposited[owner_]);
         return "";
     }
 

@@ -45,7 +45,7 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
         reserveId = reserveId_;
         name = name_;
 
-        ISpoke.Reserve memory reserve = spoke_.getReserve(reserveId_);
+        ISpoke.ReservePrefix memory reserve = spoke_.getReserve(reserveId_);
         if (
             address(reserve.hub) == address(0) ||
             reserve.underlying == address(0)

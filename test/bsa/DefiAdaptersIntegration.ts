@@ -1,4 +1,5 @@
 import { ethers, network } from 'hardhat';
+import { takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import { expect } from 'chai';
 import {
   Addressable,
@@ -16,6 +17,7 @@ import {
   BsaAssets,
   FluidProtocolT1Adapter,
   FluidProtocolT3Adapter,
+  IFluidVaultResolver,
   IMorpho,
   IPoolAddressesProvider,
   IPoolDataProvider,
@@ -76,6 +78,9 @@ const sparkLendAddress = '0x02C3eA4e34C0cBd694D2adFa2c690EECbC1793eE';
 const fluidResolverAddress = '0xA5C3E16523eeeDDcC34706b0E6bE88b4c6EA95cC';
 const fluidVaultT1Address = '0x6f72895cf6904489bcd862c941c3d02a3ee4f03e';
 const fluidVaultT3Address = '0x59fa2f51f5c8fffceb538180ec47a869ec3dbd4a';
+// Upper bound on the position ids `deposited()` scans. Generous here so the
+// suite exercises normal behaviour; the window tests deploy their own adapters.
+const MAX_FLUID_POSITIONS = 32n;
 
 const wbtcSpokes = [
   { name: 'main', address: '0x94e7A5dCbE816e498b89aB752661904E2F56c485', id: 3n },
@@ -254,6 +259,52 @@ describe('BsaDefiAdapters', () => {
       lombardAdapter.address = await lombardAdapter.getAddress();
     });
 
+    it('getReserve() puts underlying and hub where the adapter reads them', async () => {
+      // The adapter decodes only the two leading fields, so this pins the shape it
+      // depends on: were a spoke to move them, or to return a shorter tuple, the
+      // decode would take garbage or revert at deployment. The trailing fields are
+      // not decoded by the adapter, but their order is asserted below against
+      // getReserveConfig, which reports the same values independently.
+      const selector = ethers.id('getReserve(uint256)').slice(0, 10);
+      for (const spoke of wbtcSpokes) {
+        const raw = await ethers.provider.call({
+          to: spoke.address,
+          data: selector + ethers.AbiCoder.defaultAbiCoder().encode(['uint256'], [spoke.id]).slice(2)
+        });
+        // one 32-byte word per field: any change here means the layout moved
+        expect((raw.length - 2) / 64).to.be.eq(7, `${spoke.name}: unexpected word count`);
+
+        const reserve = await ((await ethers.getContractAt('ISpoke', spoke.address)) as ISpoke).getReserve(spoke.id);
+        expect(reserve.underlying).to.be.eq(wrappedBtcAddress, `${spoke.name}: underlying`);
+        expect([coreHubAddress, plusHubAddress, primeHubAddress]).to.include(reserve.hub, `${spoke.name}: hub`);
+
+        // The canonical trailing order, as documented on ReservePrefix. getReserveConfig
+        // reports collateralRisk and the four booleans separately, so it decides the
+        // order independently of any assumption made here.
+        const [, , , decimals, collateralRisk, flags] = ethers.AbiCoder.defaultAbiCoder().decode(
+          ['address', 'address', 'uint16', 'uint8', 'uint24', 'uint8', 'uint32'],
+          raw
+        );
+        const config = await (
+          await ethers.getContractAt(
+            [
+              'function getReserveConfig(uint256) view returns (tuple(uint24 collateralRisk, bool paused, bool frozen, bool borrowable, bool receiveSharesEnabled))'
+            ],
+            spoke.address
+          )
+        ).getReserveConfig(spoke.id);
+        expect(decimals).to.be.eq(8n, `${spoke.name}: WBTC decimals`);
+        expect(collateralRisk).to.be.eq(config.collateralRisk, `${spoke.name}: collateralRisk`);
+        // flags packs those booleans, lowest bit first
+        const packed =
+          (config.paused ? 1 : 0) |
+          (config.frozen ? 2 : 0) |
+          (config.borrowable ? 4 : 0) |
+          (config.receiveSharesEnabled ? 8 : 0);
+        expect(flags).to.be.eq(BigInt(packed), `${spoke.name}: flags`);
+      }
+    });
+
     const depositors = [
       { address: '0x0104D7A50c942735fD96Ed6AB3423cac7E2db0D7', shares: 1n },
       { address: '0x21dC459fbA0B1Ea037Cd221D35b928Be1C26141a', shares: 15109n },
@@ -340,6 +391,99 @@ describe('BsaDefiAdapters', () => {
       const deposited = await morphoAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
     });
+
+    // The adapter reports the loan side when the SAR asset is the market's loan
+    // token. No mainnet market lends WBTC at the forked block, so one is created
+    // here with the same (enabled) IRM and LLTV and a fixed-price oracle.
+    describe('loan side', () => {
+      const supplied = 10_0000n;
+      const collateral = 10_0000n;
+      const borrowed = 5_0000n;
+
+      let loanMarket: {
+        loanToken: string;
+        collateralToken: string;
+        oracle: string;
+        irm: string;
+        lltv: bigint;
+      };
+      let loanAdapter: MorphoProtocolAdapter & Addressable;
+      let loanMarketId: string;
+      let entrySnapshot: Awaited<ReturnType<typeof takeSnapshot>>;
+
+      before(async function () {
+        // The suites that follow read live positions and assert exact balances,
+        // which the blocks mined here would shift. Roll the fork back afterwards.
+        entrySnapshot = await takeSnapshot();
+
+        const base = await morpho.idToMarketParams(wbtcMarketId);
+        // 1e36 == ORACLE_PRICE_SCALE; cbBTC and WBTC share 8 decimals, so this
+        // prices the collateral 1:1 against the loan asset.
+        const oracle = await deployContract('MockMorphoOracle', [10n ** 36n], false);
+        loanMarket = {
+          loanToken: wrappedBtcAddress,
+          collateralToken: coinbaseWrappedBtcAddress,
+          oracle: await oracle.getAddress(),
+          irm: base.irm,
+          lltv: base.lltv
+        };
+        await morpho.connect(deployer).createMarket(loanMarket);
+        loanMarketId = ethers.keccak256(
+          ethers.AbiCoder.defaultAbiCoder().encode(
+            ['address', 'address', 'address', 'address', 'uint256'],
+            [loanMarket.loanToken, loanMarket.collateralToken, loanMarket.oracle, loanMarket.irm, loanMarket.lltv]
+          )
+        );
+
+        // `sar`'s asset is WBTC, which is this market's loan token
+        loanAdapter = (await deployContract<MorphoProtocolAdapter>(
+          'MorphoProtocolAdapter',
+          [sar, morpho.address, 'morpho loan-side adapter', loanMarket],
+          false
+        )) as MorphoProtocolAdapter & Addressable;
+        loanAdapter.address = await loanAdapter.getAddress();
+        expect(await loanAdapter.isCollateralSide()).to.be.false;
+      });
+
+      after(async function () {
+        await entrySnapshot.restore();
+      });
+
+      it('get deposited when there is nothing in', async () => {
+        expect(await loanAdapter.deposited(wbtcHolder.address)).to.be.eq(0n);
+      });
+
+      it('deposit is reported as supplied assets, not as collateral', async () => {
+        await wbtc.connect(wbtcHolder).approve(loanAdapter.address, supplied);
+        await loanAdapter.connect(wbtcHolder).deposit(wbtcHolder.address, supplied, '0x');
+
+        const position = await morpho.position(loanMarketId, wbtcHolder.address);
+        expect(position.supplyShares).to.be.gt(0n);
+        expect(position.collateral).to.be.eq(0n);
+        expect(await loanAdapter.deposited(wbtcHolder.address)).to.be.closeTo(supplied, 1n);
+      });
+
+      it('a borrower holds no supplied assets', async () => {
+        await cbbtc.connect(cbbtcHolder).approve(morpho.address, collateral);
+        await morpho.connect(cbbtcHolder).supplyCollateral(loanMarket, collateral, cbbtcHolder.address, '0x');
+        await morpho.connect(cbbtcHolder).borrow(loanMarket, borrowed, 0n, cbbtcHolder.address, cbbtcHolder.address);
+
+        const position = await morpho.position(loanMarketId, cbbtcHolder.address);
+        expect(position.supplyShares).to.be.eq(0n);
+        expect(position.borrowShares).to.be.gt(0n);
+        // borrow shares are debt, not a balance the registry controls
+        expect(await loanAdapter.deposited(cbbtcHolder.address)).to.be.eq(0n);
+      });
+
+      it('deposited grows as the market accrues interest', async () => {
+        const before = await loanAdapter.deposited(wbtcHolder.address);
+        await time.increase(30 * 24 * 60 * 60);
+        await morpho.connect(deployer).accrueInterest(loanMarket);
+
+        // the sole supplier earns the whole month of interest on the borrow
+        expect(await loanAdapter.deposited(wbtcHolder.address)).to.be.gt(before);
+      });
+    });
   });
 
   describe('Sparklend', () => {
@@ -411,7 +555,7 @@ describe('BsaDefiAdapters', () => {
     it('deploy adapter', async () => {
       fluidAdapter = (await deployContract<FluidProtocolT1Adapter>(
         'FluidProtocolT1Adapter',
-        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter'],
+        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter', MAX_FLUID_POSITIONS],
         false
       )) as FluidProtocolT1Adapter & Addressable;
       fluidAdapter.address = await fluidAdapter.getAddress();
@@ -429,6 +573,197 @@ describe('BsaDefiAdapters', () => {
       const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
     });
+
+    it('deposit refuses a recipient that cannot receive the position NFT', async () => {
+      // The position NFT *is* control of the collateral: handing it to a contract
+      // that cannot take delivery of it would leave the position unmanageable and
+      // the deposit silently trapped. Fluid's factory reverts with empty
+      // returndata here, hence the untyped assertion.
+      const stranger = await deployContract('MintableERC20', [], false); // no ERC-721 hook
+      const recipient = await stranger.getAddress();
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+
+      await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.be.reverted;
+
+      // nothing was opened, so the registry falls back to transferring tokens
+      expect(await fluidAdapter.deposited(recipient)).to.be.eq(0n);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(0n);
+    });
+
+    it('deposit hands the position to a contract that can receive it', async () => {
+      const holder = await deployContract('ERC721HolderMock', [], false);
+      const recipient = await holder.getAddress();
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
+    });
+
+    it("deposit returns only this call's leftover, never a pre-existing balance", async () => {
+      // The sweep returns the delta this deposit did not apply, not the whole
+      // balance — otherwise anyone could call deposit() and pocket tokens sent
+      // to the adapter by accident. A stray balance stands in for that.
+      const amount = 10_0000n;
+      const stray = 777n;
+      await wbtc.connect(wbtcHolder).transfer(fluidAdapter.address, stray);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
+
+      const recipient = await (await deployContract('ERC721HolderMock', [], false)).getAddress();
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      // this vault applies the full amount, so nothing comes back; the stray stays put
+      await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.changeTokenBalance(
+        wbtc,
+        wbtcHolder,
+        -amount
+      );
+
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
+    });
+
+    it('deposit tops up the existing position instead of opening another', async () => {
+      // Reading a position costs ~1.4e5 gas, so one position per deposit would grow
+      // `deposited()` without bound and eventually take the registry's
+      // currentBalance / isImbalanced / rebalance past the block gas limit with it.
+      const resolver = await ethers.getContractAt('IFluidVaultResolver', fluidResolverAddress);
+      const holder = await deployContract('ERC721HolderMock', [], false);
+      const recipient = await holder.getAddress();
+      const amount = 10_0000n;
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+      const [firstId, ...extra] = await resolver.positionsNftIdOfUser(recipient);
+      expect(extra).to.be.empty;
+      const gasWithOnePosition = await fluidAdapter.deposited.estimateGas(recipient);
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      // same NFT, twice the collateral, and reading it costs exactly what it did
+      expect([...(await resolver.positionsNftIdOfUser(recipient))]).to.deep.equal([firstId]);
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount * 2n, 2n);
+      expect(await fluidAdapter.deposited.estimateGas(recipient)).to.be.eq(gasWithOnePosition);
+    });
+
+    it('deposit opens a fresh position rather than top up one carrying debt', async () => {
+      // Fluid position NFTs are transferable, so an attacker can borrow against a
+      // position and send it to the depositor; topping that up would add the
+      // collateral to someone else's debt. The recipient here is an EOA so it owns
+      // the NFT and can draw debt, standing in for such a gifted position.
+      const resolver = await ethers.getContractAt('IFluidVaultResolver', fluidResolverAddress);
+      const vault = await ethers.getContractAt('IFluidVaultT1', fluidVaultT1Address);
+      const recipient = wbtcHolder.address;
+      const collateral = 1_000_0000n; // 0.1 WBTC, generous so a small borrow stays healthy
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, collateral);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, collateral, '0x');
+      const [debtPos, ...none] = await resolver.positionsNftIdOfUser(recipient);
+      expect(none).to.be.empty;
+
+      // the owner draws debt against its own position
+      await vault.connect(wbtcHolder).operate(debtPos, 0, 10_0000n, wbtcHolder.address);
+      expect((await resolver.positionByNftId(debtPos)).borrow).to.be.gt(0n);
+      const debtPosSupply = (await resolver.positionByNftId(debtPos)).supply;
+
+      // a further deposit must not land in the debt position: a new one is opened
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      const ids = await resolver.positionsNftIdOfUser(recipient);
+      expect(ids.length).to.be.eq(2, 'a second, debt-free position should have been opened');
+      const freshPos = ids.find((id: bigint) => id !== debtPos)!;
+      // the debt position was left untouched, the fresh one holds the new collateral
+      expect((await resolver.positionByNftId(debtPos)).supply).to.be.eq(debtPosSupply);
+      expect((await resolver.positionByNftId(freshPos)).borrow).to.be.eq(0n);
+      expect((await resolver.positionByNftId(freshPos)).supply).to.be.closeTo(amount, 1n);
+    });
+  });
+
+  describe('Fluid position window', () => {
+    // Fluid lists a user's positions across every vault, so the list is not
+    // something the adapter can bound: the depositor opens positions themselves and
+    // anyone may transfer more in. `deposited()` therefore scans at most
+    // `maxPositions` ids, and deposits are confined to that same window so the
+    // registry can always see the collateral this adapter placed.
+    let resolver: IFluidVaultResolver;
+    let recipient: string;
+
+    const deployT1 = async (maxPositions: bigint) =>
+      (await deployContract<FluidProtocolT1Adapter>(
+        'FluidProtocolT1Adapter',
+        [sar, fluidResolverAddress, fluidVaultT1Address, 'fluid adapter', maxPositions],
+        false
+      )) as FluidProtocolT1Adapter & Addressable;
+
+    const depositVia = async (adapter: FluidProtocolT1Adapter & Addressable, to: string, amount: bigint) => {
+      await wbtc.connect(wbtcHolder).approve(await adapter.getAddress(), amount);
+      return adapter.connect(wbtcHolder).deposit(to, amount, '0x');
+    };
+
+    before(async function () {
+      resolver = (await ethers.getContractAt('IFluidVaultResolver', fluidResolverAddress)) as IFluidVaultResolver;
+      recipient = await (await deployContract('ERC721HolderMock', [], false)).getAddress();
+    });
+
+    it('constructor rejects a zero limit', async () => {
+      await expect(deployT1(0n)).to.be.revertedWithCustomError(await deployT1(1n), 'ZeroMaxPositions');
+    });
+
+    it('counts the position it deposited into even when the window is full', async () => {
+      const adapter = await deployT1(1n);
+      const amount = 10_0000n;
+      await depositVia(adapter, recipient, amount);
+      expect([...(await resolver.positionsNftIdOfUser(recipient))]).to.have.length(1);
+      expect(await adapter.deposited(recipient)).to.be.closeTo(amount, 1n);
+
+      // a second deposit tops up that same position, which sits at index 0 and so
+      // stays inside a window of one
+      await depositVia(adapter, recipient, amount);
+      expect([...(await resolver.positionsNftIdOfUser(recipient))]).to.have.length(1);
+      expect(await adapter.deposited(recipient)).to.be.closeTo(amount * 2n, 2n);
+    });
+
+    it('refuses a deposit it could not report, so the registry can fall back', async () => {
+      // the recipient already holds one position (from the test above), filling a
+      // window of one; a new position in this vault would be appended past it and
+      // never counted, which would understate the account for good
+      const t3 = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter', 1n],
+        false
+      )) as FluidProtocolT3Adapter & Addressable;
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(await t3.getAddress(), amount);
+
+      // prettier-ignore
+      await expect(t3.connect(wbtcHolder).deposit(recipient, amount, '0x'))
+        .to.be.revertedWithCustomError(t3, 'TooManyPositions')
+        .withArgs(1n);
+
+      // room for it: the T3 position lands at index 1 and is inside the window
+      const roomier = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter', 2n],
+        false
+      )) as FluidProtocolT3Adapter & Addressable;
+      await wbtc.connect(wbtcHolder).approve(await roomier.getAddress(), amount);
+      await roomier.connect(wbtcHolder).deposit(recipient, amount, '0x');
+      expect([...(await resolver.positionsNftIdOfUser(recipient))]).to.have.length(2);
+      expect(await roomier.deposited(recipient)).to.be.closeTo(amount, 1n);
+    });
+
+    it('bounds the gas of deposited() by the window', async () => {
+      // the recipient now holds two ids: one in each vault
+      const wide = await deployT1(32n);
+      const narrow = await deployT1(1n);
+      expect(await narrow.deposited.estimateGas(recipient)).to.be.lessThan(await wide.deposited.estimateGas(recipient));
+      // and the narrow one still reports its own vault's position in full
+      expect(await narrow.deposited(recipient)).to.be.eq(await wide.deposited(recipient));
+    });
   });
 
   describe('Fluid T3', () => {
@@ -443,7 +778,7 @@ describe('BsaDefiAdapters', () => {
     it('deploy adapter', async () => {
       fluidAdapter = (await deployContract<FluidProtocolT3Adapter>(
         'FluidProtocolT3Adapter',
-        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter'],
+        [sar, fluidResolverAddress, fluidVaultT3Address, 'fluid adapter', MAX_FLUID_POSITIONS],
         false
       )) as FluidProtocolT3Adapter & Addressable;
       fluidAdapter.address = await fluidAdapter.getAddress();
@@ -460,6 +795,80 @@ describe('BsaDefiAdapters', () => {
 
       const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
+    });
+
+    it('deposit refuses a recipient that cannot receive the position NFT', async () => {
+      // The position NFT *is* control of the collateral: handing it to a contract
+      // that cannot take delivery of it would leave the position unmanageable and
+      // the deposit silently trapped. Fluid's factory reverts with empty
+      // returndata here, hence the untyped assertion.
+      const stranger = await deployContract('MintableERC20', [], false); // no ERC-721 hook
+      const recipient = await stranger.getAddress();
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+
+      await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.be.reverted;
+
+      // nothing was opened, so the registry falls back to transferring tokens
+      expect(await fluidAdapter.deposited(recipient)).to.be.eq(0n);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(0n);
+    });
+
+    it('deposit hands the position to a contract that can receive it', async () => {
+      const holder = await deployContract('ERC721HolderMock', [], false);
+      const recipient = await holder.getAddress();
+      const amount = 10_0000n;
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
+    });
+
+    it("deposit returns only this call's leftover, never a pre-existing balance", async () => {
+      // The sweep returns the delta this deposit did not apply, not the whole
+      // balance — otherwise anyone could call deposit() and pocket tokens sent
+      // to the adapter by accident. A stray balance stands in for that.
+      const amount = 10_0000n;
+      const stray = 777n;
+      await wbtc.connect(wbtcHolder).transfer(fluidAdapter.address, stray);
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
+
+      const recipient = await (await deployContract('ERC721HolderMock', [], false)).getAddress();
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      // this vault applies the full amount, so nothing comes back; the stray stays put
+      await expect(fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x')).to.changeTokenBalance(
+        wbtc,
+        wbtcHolder,
+        -amount
+      );
+
+      expect(await wbtc.balanceOf(fluidAdapter.address)).to.be.eq(stray);
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount, 1n);
+    });
+
+    it('deposit tops up the existing position instead of opening another', async () => {
+      // Reading a position costs ~1.4e5 gas, so one position per deposit would grow
+      // `deposited()` without bound and eventually take the registry's
+      // currentBalance / isImbalanced / rebalance past the block gas limit with it.
+      const resolver = await ethers.getContractAt('IFluidVaultResolver', fluidResolverAddress);
+      const holder = await deployContract('ERC721HolderMock', [], false);
+      const recipient = await holder.getAddress();
+      const amount = 10_0000n;
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+      const [firstId, ...extra] = await resolver.positionsNftIdOfUser(recipient);
+      expect(extra).to.be.empty;
+      const gasWithOnePosition = await fluidAdapter.deposited.estimateGas(recipient);
+
+      await wbtc.connect(wbtcHolder).approve(fluidAdapter.address, amount);
+      await fluidAdapter.connect(wbtcHolder).deposit(recipient, amount, '0x');
+
+      // same NFT, twice the collateral, and reading it costs exactly what it did
+      expect([...(await resolver.positionsNftIdOfUser(recipient))]).to.deep.equal([firstId]);
+      expect(await fluidAdapter.deposited(recipient)).to.be.closeTo(amount * 2n, 2n);
+      expect(await fluidAdapter.deposited.estimateGas(recipient)).to.be.eq(gasWithOnePosition);
     });
   });
 });

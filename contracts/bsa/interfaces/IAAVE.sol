@@ -102,64 +102,32 @@ interface IHub {
     ) external view returns (uint256);
 }
 
-type ReserveFlags is uint8;
-
 /// @title ISpoke
 /// @author Lombard.Finance
 /// @custom:security-contact security@lombard.finance
 interface ISpoke {
-    /// @notice Reserve level data.
-    /// @dev underlying The address of the underlying asset.
-    /// @dev hub The address of the associated Hub.
-    /// @dev assetId The identifier of the asset in the Hub.
-    /// @dev decimals The number of decimals of the underlying asset.
-    /// @dev dynamicConfigKey The key of the last reserve dynamic config.
-    /// @dev collateralRisk The risk associated with a collateral asset, expressed in BPS.
-    /// @dev flags The packed boolean flags of the reserve (a wrapped uint8).
-    struct Reserve {
+    /// @notice Leading portion of a spoke's `getReserve()` return — the only two
+    ///         fields this integration reads; trailing return data is ignored.
+    /// @dev    Canonical tail: `uint16 assetId, uint8 decimals,
+    ///         uint24 collateralRisk, uint8 flags, uint32 dynamicConfigKey`
+    ///         (verified vs the spoke implementation ABI; asserted in fork tests).
+    ///         Spokes are upgradeable proxies — re-verify before extending.
+    ///         See bsa/README.md, "Aave v4".
+    /// @param  underlying The address of the underlying asset.
+    /// @param  hub        The address of the associated Hub.
+    struct ReservePrefix {
         address underlying;
-        //
         IHub hub;
-        uint16 assetId;
-        uint8 decimals;
-        uint24 dynamicConfigKey;
-        uint24 collateralRisk;
-        ReserveFlags flags;
-    }
-
-    /// @notice User position data per reserve.
-    /// @dev drawnShares The drawn shares of the user position.
-    /// @dev premiumShares The premium shares of the user position.
-    /// @dev premiumOffsetRay The premium offset of the user position, used to calculate the premium, expressed in asset units and scaled by RAY.
-    /// @dev suppliedShares The supplied shares of the user position.
-    /// @dev dynamicConfigKey The key of the user position dynamic config.
-    struct UserPosition {
-        uint120 drawnShares;
-        uint120 premiumShares;
-        //
-        int200 premiumOffsetRay;
-        //
-        uint120 suppliedShares;
-        uint24 dynamicConfigKey;
     }
 
     /// @notice Returns the reserve struct data in storage.
     /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
+    ///      Only the leading fields are decoded — see {ReservePrefix}.
     /// @param reserveId The identifier of the reserve.
-    /// @return The reserve struct.
+    /// @return The leading fields of the reserve struct.
     function getReserve(
         uint256 reserveId
-    ) external view returns (Reserve memory);
-
-    /// @notice Returns the user position struct in storage.
-    /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
-    /// @param reserveId The identifier of the reserve.
-    /// @param user The address of the user.
-    /// @return The user position struct.
-    function getUserPosition(
-        uint256 reserveId,
-        address user
-    ) external view returns (UserPosition memory);
+    ) external view returns (ReservePrefix memory);
 
     /// @notice Returns the amount of assets supplied by a specific user for a given reserve.
     /// @dev It reverts if the reserve associated with the given reserve identifier is not listed.
@@ -212,6 +180,8 @@ interface ISpoke {
         address positionManager
     ) external view returns (bool);
 
+    /// @notice Number of reserves listed on this spoke.
+    /// @return The reserve count.
     function getReserveCount() external view returns (uint256);
 }
 
@@ -231,6 +201,7 @@ interface ISpokeConfig {
 
     /**
      * @dev Returns the current authority.
+     * @return The authority address.
      */
     function authority() external view returns (address);
 

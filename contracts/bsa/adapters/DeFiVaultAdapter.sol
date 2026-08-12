@@ -19,6 +19,10 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     /// @dev Basis points (10_000 = 100%). Applied to `previewDeposit` shares for `minimumMint`.
     uint256 public immutable slippageBps;
 
+    /// @dev Floor for the slippage-adjusted `minimumMint`, in shares; at least 1.
+    ///      See bsa/README.md, "DeFiVaultAdapter".
+    uint256 public immutable minMintLimit;
+
     uint256 internal constant BPS_DENOMINATOR = 10_000;
 
     IDeFiVault public immutable defiVault;
@@ -28,12 +32,15 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
     error SlippageTooHigh();
     error ZeroAddressDeFiVault();
     error ZeroAddressSmartAccountsRegistry();
+    error ZeroMinMintLimit();
+    error MinimumMintTooLow(uint256 minimumMint, uint256 limit);
 
     constructor(
         IDeFiVault defiVault_,
         ISmartAccountsRegistry smartAccountsRegistry_,
         uint256 slippageBps_,
-        string memory name_
+        string memory name_,
+        uint256 minMintLimit_
     ) {
         if (address(defiVault_) == address(0)) {
             revert ZeroAddressDeFiVault();
@@ -44,6 +51,10 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
         if (slippageBps_ > BPS_DENOMINATOR) {
             revert SlippageTooHigh();
         }
+        if (minMintLimit_ == 0) {
+            revert ZeroMinMintLimit();
+        }
+        minMintLimit = minMintLimit_;
         name = name_;
         defiVault = defiVault_;
         slippageBps = slippageBps_;
@@ -80,6 +91,11 @@ contract DeFiVaultAdapter is IDeFiProtocolAdapter {
             BPS_DENOMINATOR - slippageBps,
             BPS_DENOMINATOR
         );
+        // Rounding or slippage left too few shares; refuse so the registry falls
+        // back to a direct transfer.
+        if (minMint < minMintLimit) {
+            revert MinimumMintTooLow(minMint, minMintLimit);
+        }
         address vault = address(defiVault);
         t.forceApprove(vault, amount);
         bytes memory result = defiVault.deposit(

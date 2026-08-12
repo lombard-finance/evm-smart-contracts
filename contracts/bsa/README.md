@@ -1,0 +1,210 @@
+# Smart Bitcoin Accounts (BSA) — design notes
+
+Rationale behind non-obvious decisions in `contracts/bsa/`. Code comments state
+*what*; the *why* lives here so NatSpec stays short. Code references are to the
+current implementation; if they drift, this file loses.
+
+## Naming
+
+Three names for the same EVM address, telling where the value came from:
+
+- `account` — the registry's own state, events and getters (the default).
+- `defiAddress` — only on input structs mirroring the Ledger's
+  `lockPendingMsgArgs`; keeps the off-chain field name.
+- `recipient` — only the LockConfirmed message field: the account as the Ledger
+  reports it. Once read, it becomes an `account` like any other.
+
+## UTXO registration
+
+Two flows register lock data for a Bitcoin outpoint:
+
+- **Single-step** (`verifyAndStoreLockData`, OPERATOR_ROLE): stores data with the
+  three operator signatures and immediately binds the outpoint
+  (`utxoRefs[utxoId] = (account, CollateralPending)`). No fee — the operator
+  carries its own costs.
+- **Two-step** (`storeLockData` + `completeLockData`): the depositor stores the
+  same data minus signatures (`SignaturesPending`, not mintable) and escrows
+  `utxoRegistrationFee` per UTXO; the operator later attaches signatures
+  (`CollateralPending` in `pendingUtxoStatus`). The outpoint stays **unbound**
+  until the Ledger confirms it.
+
+Key decisions:
+
+- **Lock data is stored per account** (`utxos[account][utxoId]`), never in a
+  global list. Registering an outpoint claims nothing: several accounts may
+  register the same one, and the recipient named by the Ledger in LockConfirmed
+  decides who is minted to. This is what makes front-running a pre-registration
+  pointless.
+- **Both paths refuse identically** through one checker
+  (`getStoreLockDataBlocker`), so `canStoreLockData` predicts both: outpoint
+  already bound, own pre-registration exists, or own rejection.
+- **Other accounts' pre-registrations are never consulted.** A deposit address
+  derives from `(token, account, tweak)`, so an outpoint pays exactly one
+  account; scanning others would also let anyone block registration,
+  `storeLockData` being permissionless.
+- **Invariants**: `txId != 0`, `value > 0`. The UTXO timestamp comes from the
+  block so nobody picks their fee epoch. An empty operator set is accepted; it
+  registers nothing but persists the set's tweak data (a one-element set would
+  write the same, so refusing empty sets buys nothing).
+- `completeLockData` leaves the outpoint unbound: completing a bogus
+  registration cannot misdirect a mint (signatures are tweak-specific anyway).
+
+## Minting (LockConfirmed → `verifyAndMint`)
+
+- **Unbound outpoint**: the account is `lockMsg.recipient`, whose *completed*
+  pre-registration is taken over (`SignaturesPending` reverts — the message is
+  simply redelivered once completed; the Mailbox intentionally has no replay
+  protection). The escrowed fee is credited to the operator before the value
+  check: it compensates their work whether the outcome is mint or rejection.
+- **Pre-bound outpoint**: the operator's binding is trusted — both the operator
+  and the Ledger derive the account from the deposit's tweak, so they disagree
+  only on off-spec input.
+- **Refusal is terminal**: value or recipient mismatch writes
+  `utxoRefs = (account, Rejected)` and sends `LockDiscarded(Rejected)`; no later
+  delivery is accepted. Nothing on-chain can arbitrate between the two off-chain
+  derivations; recovery is on the Bitcoin side, stranded escrow via
+  `releaseStrandedRegistrationFees`.
+- **A prior rejection is reported from the message alone** — no record needs to
+  survive to bind. `reject` may have deleted the pre-registration, or none ever
+  existed. The rejection branch clears `pendingUtxoStatus` itself since
+  `_takePendingUtxo` is skipped.
+- **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
+  in every environment, so it says nothing about origin. Only the inbound path
+  resolving to `ledgerChainId` may mint (the mailbox can have several paths
+  enabled). Same pattern as BridgeV2.
+
+## Rejection (`reject` / `rejectTo`)
+
+- **Permanent** per (account, outpoint). Nothing clears the flag; neither
+  registration path accepts the outpoint for that account again. The remedy is
+  reclaiming the deposit on the Bitcoin side.
+- The caller's own pre-registration is deleted, signed or not — nothing reads it
+  again. Operator-bound data is not the account's to drop and stays.
+- **Escrow settlement**: nothing before `canRejectAfterBlock` (the operator's
+  window to act). A signed registration refunds only `utxoRegistrationRefund`,
+  the rest paying for the operator's gas; an unsigned one cost them nothing and
+  refunds in full.
+- **`rejectTo`** exists because the refund is a push: a contract depositor with
+  no payable receive could otherwise never reject at all. It is a separate name,
+  not an overload — clients cannot tell a two-argument `reject` from
+  `reject(utxos, overrides)`.
+
+## Registration fee escrow
+
+- `UtxoRegistrationFee` snapshots `(amount, canRejectAfterBlock)` at payment;
+  later parameter changes leave outstanding escrows alone.
+  `canRejectAfterBlock` doubles as the existence marker (a future block, never
+  zero).
+- The fee becomes operator-claimable when the lock reaches `CollateralActive`,
+  or via `releaseStrandedRegistrationFees` once the Ledger has confirmed the
+  outpoint to a *different* account — only a Ledger confirmation proves the
+  registration is dead (`CollateralPending` is the operator's own claim, and
+  trusting it would let them take the escrow). Unsigned registrations stay the
+  depositor's to reclaim, whatever became of the outpoint.
+
+## Rebalance
+
+`expectedBalance` is maintained as the sum of the values behind `utxoIds`
+(mint adds, unlock subtracts). `rebalance` therefore only subtracts what it
+spends instead of re-summing the survivors: cost is O(`utxoLimit`), not
+O(account's UTXO set). It consumes from the tail, which
+`setPreferredRebalanceOrder` lets the account arrange, and stops as soon as the
+deficit is covered or the limit is reached.
+
+## Fee schedule (SarConfig)
+
+- `feeList` is append-only with strictly increasing timestamps and `nonce + 1`
+  ordering; `getFee` walks backward, so reading the current fee is O(1) — the
+  cost driver is entries *after* the queried timestamp, capped at one by
+  construction.
+- `removeScheduledFee` drops only the not-yet-applicable tail (an applied fee is
+  a matter of record — the Ledger may have built transactions against it). It
+  exists to rescue a schedule frozen by a mistyped far-future timestamp, which
+  nothing could ever follow; re-adding reuses the removed nonce.
+
+## CexRegistry
+
+- **Proofs name their action**: digests are
+  `keccak(action, chainid, address(this), timestamp, …)`. Without the action
+  discriminator, `registerReporter` and `addAccountToPerimeter` signed identical
+  four-field digests — naming `R` as your reporter also authorized `R` to pull
+  you into its own perimeter.
+- **Reports are strictly monotonic** (`reportedTimestamp >= timestamp` refused).
+  `updateBalance` is permissionless (the reporter's signature is the
+  authorization), so equal timestamps would allow replaying an old proof, and
+  every accepted report clears a pending `requestBalanceUpdate` deadline.
+- **Perimeter changes invalidate the losing account's report two ways**:
+  `validUntil = 0` (stale immediately) *and* `reportedTimestamp = now`, which is
+  what makes it stick — any earlier-signed proof is dead, not replayable. The
+  reporter's next report must be signed strictly after the change.
+  Invalidation also arms one reporter deadline (as if `requestBalanceUpdate`
+  were called), **never refreshed while pending or lapsed unmet**: the balance
+  is unknown for at most one grace window, then reads zero and the account is
+  enforceable — perimeter churn cannot block `rebalance()` indefinitely.
+- `registerReporter` preserves `config.operator`: the operator is the account's
+  own choice via `setOperator`; a reporter rotation must not revoke it.
+- `OffchainAdapter.deposited()`: past `validUntil` the balance is *unknown*
+  (`type(uint256).max` → `WrongDeFiBalance`, blocking action), unless a
+  requested update's deadline has lapsed — then `0`, deliberately allowing
+  enforcement against a silent reporter.
+
+## DeFi adapters
+
+Common contract: `deposited()` returning `type(uint256).max` means "balance
+unknown" — the registry refuses to act on the account rather than guess. The
+registry counts an account's token balance plus adapter balances; its **own**
+balance counts for nothing, so mint leftovers are forwarded to the account
+(`_activateLock` sweep), and adapters return anything unspent to their caller.
+
+### Fluid (T1/T3)
+
+- **One debt-free position per depositor.** Deposits top up the depositor's
+  first debt-free position in the vault or open a fresh one. Reuse keeps
+  `deposited()` bounded (one position costs ~1.4e5 gas to read; one-per-deposit
+  would eventually blow the block gas limit through
+  `currentBalance`/`rebalance`). No adapter storage — adapters are deliberately
+  non-upgradeable, so the position is looked up, not remembered.
+- **Positions with `borrow > 0` are skipped**: position NFTs are transferable,
+  so an attacker can borrow against a position and gift the NFT; topping it up
+  would put fresh collateral behind someone else's debt.
+- **`maxPositions` window** (constructor, per deployment): `deposited()` reads at
+  most that many ids — Fluid lists positions across *all* vaults and anyone can
+  transfer more in. Deposits search exactly the same window, so protocol
+  collateral always lands where the registry can see it; a full window with no
+  eligible position refuses (`TooManyPositions`), and the registry falls back to
+  a direct transfer, which still counts.
+- **New position NFTs are handed over with `safeTransferFrom`**: the NFT *is*
+  control of the collateral, so a recipient that cannot take delivery could
+  never withdraw either. The revert rolls the deposit back into the registry's
+  token-transfer fallback.
+- **This deposit's unspent portion is returned to the caller** after `operate`
+  (Fluid may apply less than asked): the balance *delta*, snapshotted before the
+  pull, not the whole balance — so a stray balance sent to the adapter is never
+  paid out, and `deposit()` needs no caller gate. `newCol_`'s units are not
+  trusted.
+- `constantsView()`/`positionByNftId` use truncated prefix decoding; safe while
+  the leading fields stay static (resolver and vaults are non-proxy contracts,
+  so the layout cannot change under a deployed adapter).
+
+### Morpho
+
+`position()` returns `(supplyShares, borrowShares, collateral)`. The collateral
+side reports `collateral`; the loan side converts `supplyShares` to assets. The
+borrow side is never what this adapter reports.
+
+### DeFiVaultAdapter
+
+`minMintLimit` (constructor, > 0) floors the slippage-adjusted `minimumMint`. A
+zero floor is no floor: the vault could take the tokens and mint nothing while
+the deposit still reported success — the registry would count the amount as
+deposited and read the account as underbacked.
+
+### Aave v4
+
+`ISpoke.ReservePrefix` decodes only `underlying` and `hub` — the two fields the
+adapter reads. Spokes are upgradeable proxies, so the tail can move beneath a
+deployed adapter; the canonical continuation
+(`uint16 assetId, uint8 decimals, uint24 collateralRisk, uint8 flags,
+uint32 dynamicConfigKey` — verified against the spoke implementation ABI) is
+asserted in the fork tests against `getReserveConfig`. Extending the struct
+requires re-verifying the layout first.
