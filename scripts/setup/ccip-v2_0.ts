@@ -156,7 +156,7 @@ task('ccip-v2_0-verifier-set-path', 'Sets path in LombardVerifier')
       );
       console.log(`setPath: ${JSON.stringify(txData, null, 2)}`);
     } else {
-      const tx = await verifier.setPath(chainSelector, chainId, allowedCallerBytes);
+      const tx = await verifier.setPath(chainSelector, chainId, allowedCallerBytes, remoteBridgeSenderBytes);
       await tx.wait(2);
     }
 
