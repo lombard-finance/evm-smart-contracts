@@ -131,20 +131,29 @@ task('ccip-v2_0-verifier-set-path', 'Sets path in LombardVerifier')
   .addParam('chainSelector', 'The remote chain selectors')
   .addParam('chainId', 'The remote chain ID')
   .addParam('allowedCaller', 'The allowed caller')
+  .addParam('remoteBridgeSender', 'The remote sender (bridge)')
   .addFlag('populate', 'Show transaction data and do not broadcast')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
     const encoder = ethers.AbiCoder.defaultAbiCoder();
 
-    const { verifier: verifierAddr, chainSelector, chainId, allowedCaller, populate } = taskArgs;
+    const { verifier: verifierAddr, chainSelector, chainId, allowedCaller, remoteBridgeSender, populate } = taskArgs;
 
     const allowedCallerBytes =
       allowedCaller.length != 42 ? allowedCaller : encoder.encode(['address'], [allowedCaller]);
 
+    const remoteBridgeSenderBytes =
+      remoteBridgeSender.length != 42 ? remoteBridgeSender : encoder.encode(['address'], [remoteBridgeSender]);
+
     const verifier = await ethers.getContractAt(VERIFIER_CONTRACT, verifierAddr);
 
     if (populate) {
-      const txData = await verifier.setPath.populateTransaction(chainSelector, chainId, allowedCallerBytes);
+      const txData = await verifier.setPath.populateTransaction(
+        chainSelector,
+        chainId,
+        allowedCallerBytes,
+        remoteBridgeSenderBytes
+      );
       console.log(`setPath: ${JSON.stringify(txData, null, 2)}`);
     } else {
       const tx = await verifier.setPath(chainSelector, chainId, allowedCallerBytes);
