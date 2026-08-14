@@ -2,8 +2,6 @@
 
 This folder consists of the audit reports performed on Lombard EVM smart contracts by various security firms.
 
-⚠️ Some of the contracts were modified after they were audited.
-
 | Audit Purpose                        | Scope                                                                        | Report                                                                                                                             | Firm                                         | Date       |
 | ------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------- |
 | V1 Release                           | `consortium`, `LBTC`, `libs`, `bascule`                                      | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/Halborn_V1.pdf)                        | [Halborn](https://www.halborn.com)           | 05.08.2024 |
