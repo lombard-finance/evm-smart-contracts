@@ -4,11 +4,26 @@ import '@openzeppelin/hardhat-upgrades';
 import '@nomicfoundation/hardhat-ethers';
 import 'hardhat-gas-reporter';
 import 'hardhat-deploy';
+import 'hardhat-preprocessor';
 
 import './scripts';
 import './tasks';
 
+const importRewrites = [['@openzeppelin/contracts@5.3.0', '@openzeppelin/contracts-5.3.0']];
+
 const config: HardhatUserConfig = {
+  preprocess: {
+    eachLine: () => ({
+      transform: line => {
+        if (/^\s*import\s/.test(line)) {
+          for (const [from, to] of importRewrites) line = line.split(from).join(to);
+        }
+        return line;
+      },
+      // ensures rewrites also apply to files in node_modules
+      settings: { rewrites: importRewrites }
+    })
+  },
   gasReporter: {
     enabled: process.env.HARDHAT_DISABLE_GAS_REPORTER !== '1',
     currency: 'USD',

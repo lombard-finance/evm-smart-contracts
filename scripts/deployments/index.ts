@@ -33,3 +33,4 @@ export * from './share-token';
 export * from './blocklist-oracle';
 export * from './merkle-allowlist-validator';
 export * from './shard';
+export * from './ccip-v2_0';
