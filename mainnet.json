@@ -130,9 +130,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0xf191a1CE04fD54f090B4d97316258b6009C562d7",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0xa67a4483d08715e9cA6f639F5C44449D80E4b00e",
+        "AdvancedPoolHooks": "0xeF054BF85e5b108261b6f6dEd27bbc74B2E6e8dF",
+        "LombardTokenPool_LBTC": "0xa383A3001974a3a3bF94bDE6651400844eFE37D1"
       }
     },
     "stakeAndBake": {
@@ -479,9 +479,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0xd24658051aa6c8ACf874F686D5dA325a87d2D146",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
+        "LombardVerifier": "0x6bc15D7930839Ec18A57F6f7dF72aE1B439D077f",
+        "AdvancedPoolHooks": "0xa9FC147f45239b56781D09ec748df194d54A7913",
+        "LombardTokenPool_LBTC": "0x07f983EC8B1bDE40bC76501f34703758484fcd10",
         "LombardTokenPool_BTCb": ""
       }
     },
