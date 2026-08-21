@@ -66,9 +66,10 @@ Key decisions:
   the recipient. Recovery is on the Bitcoin side, stranded escrow via
   `releaseStrandedRegistrationFees`.
 - **A prior rejection is reported from the message alone** — no record needs to
-  survive to bind. `reject` may have deleted the pre-registration, or none ever
-  existed. The rejection branch clears `pendingUtxoStatus` itself since
-  `_takePendingUtxo` is skipped.
+  survive to bind. A record may never have existed (nothing was pre-registered);
+  where one does, `reject` retains it and clears only its `pendingUtxoStatus`.
+  Either way the status is already `Unknown` here, so the rejection branch relies
+  on that rather than clearing it again.
 - **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
   in every environment, so it says nothing about origin. Only the inbound path
   resolving to `ledgerChainId` may mint (the mailbox can have several paths
