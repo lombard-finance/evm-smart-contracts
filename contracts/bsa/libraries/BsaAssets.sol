@@ -213,33 +213,6 @@ library BsaAssets {
         $.utxos[account][utxoId] = utxo;
     }
 
-    /// @dev Marks a single-step registration `CollateralPending` and emits
-    /// {LockPending}. The outpoint is left UNBOUND (`utxoRefs` untouched): only the
-    /// Ledger's confirmation may bind it, from the tweak-derived recipient. Binding
-    /// here from operator calldata would let the operator misdirect an outpoint
-    /// another depositor funded. See bsa/README.md, "UTXO registration".
-    function _markLockPending(
-        SmartAccountsRegistryStorage storage $,
-        bytes32 utxoId,
-        address defiAddress,
-        bytes32 txId,
-        uint32 vout,
-        uint256 value,
-        address defiAdapterAddress
-    ) private {
-        $.pendingUtxoStatus[defiAddress][utxoId] = ISmartAccountsRegistry
-            .UTXOStatus
-            .CollateralPending;
-
-        emit ISmartAccountsRegistry.LockPending(
-            defiAddress,
-            txId,
-            vout,
-            value,
-            defiAdapterAddress
-        );
-    }
-
     /// @notice Single-step (operator) registration of a set of UTXOs for one
     /// `defiAddress`: {storeLockData} and {completeLockData} in one call. A single
     /// UTXO is a one-element set.
@@ -265,6 +238,11 @@ library BsaAssets {
             lockSet.tweak,
             lockSet.unlockAddressScript
         );
+        // Registers `CollateralPending` per-account; the outpoint is left UNBOUND
+        // (`utxoRefs` untouched) — only the Ledger's confirmation binds it, from
+        // the tweak-derived recipient. See bsa/README.md, "UTXO registration".
+        mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
+            storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
 
         for (uint256 i; i < lockSet.elements.length; i++) {
             ISmartAccountsRegistry.LockPendingElement memory element = lockSet
@@ -284,9 +262,10 @@ library BsaAssets {
                     element.operatorUnlockSig
                 )
             );
-            _markLockPending(
-                $,
-                utxoId,
+            accountStatus[utxoId] = ISmartAccountsRegistry
+                .UTXOStatus
+                .CollateralPending;
+            emit ISmartAccountsRegistry.LockPending(
                 lockSet.defiAddress,
                 lockSet.txId,
                 element.vout,
@@ -697,8 +676,8 @@ library BsaAssets {
         }
 
         if (rejected) {
-            // Cleared here: {_takePendingUtxo} was skipped for rejected outpoints.
-            delete $.pendingUtxoStatus[account][utxoId];
+            // `pendingUtxoStatus` is already Unknown here: {reject} cleared it, or
+            // the value-mismatch path above ran {_takePendingUtxo} which clears it.
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
