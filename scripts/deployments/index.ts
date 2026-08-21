@@ -37,3 +37,4 @@ export * from './shard';
 export * from './smart-accounts-registry';
 export * from './bsa-deposit-adapters';
 export * from './library';
+export * from './ccip-v2_0';

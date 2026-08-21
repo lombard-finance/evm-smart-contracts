@@ -9,7 +9,7 @@ import 'hardhat-preprocessor';
 import './scripts';
 import './tasks';
 
-const importRewrites: string[][] = [];
+const importRewrites = [['@openzeppelin/contracts@5.3.0', '@openzeppelin/contracts-5.3.0']];
 
 const config: HardhatUserConfig = {
   preprocess: {

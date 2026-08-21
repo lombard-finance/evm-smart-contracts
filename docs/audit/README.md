@@ -2,8 +2,6 @@
 
 This folder consists of the audit reports performed on Lombard EVM smart contracts by various security firms.
 
-⚠️ Some of the contracts were modified after they were audited.
-
 | Audit Purpose                        | Scope                                                                        | Report                                                                                                                             | Firm                                         | Date       |
 | ------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ---------- |
 | V1 Release                           | `consortium`, `LBTC`, `libs`, `bascule`                                      | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/Halborn_V1.pdf)                        | [Halborn](https://www.halborn.com)           | 05.08.2024 |
@@ -25,3 +23,5 @@ This folder consists of the audit reports performed on Lombard EVM smart contrac
 | Strategies                           | `strategy`, `StakedLBTCOracle`, `BaseLBTC`                                   | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/OZ_strategies_06_26.pdf)               | [OpenZeppelin](https://www.openzeppelin.com) | 22.05.2026 |
 | Mint limits                          | `BaseLBTC`, `BridgeTokenAdapter`, `NativeLBTC`, `StakedLBTC`, `RateLimitsV2` | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/Sherlock_mintlimit_06_26.pdf)          | [Sherlock](https://sherlock.xyz/)            | 25.06.2026 |
 | Mint limits                          | `BaseLBTC`, `BridgeTokenAdapter`, `NativeLBTC`, `StakedLBTC`, `RateLimitsV2` | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/OZ_mintlimit_07_26.pdf)                | [OpenZeppelin](https://www.openzeppelin.com) | 07.07.2026 |
+| CCIP V2.0                            | `LombardVerifier`, `LombardTokenPool`, `AdvancedPoolHooks`                | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/Chainlink_CCIP_v2.0_20260313.pdf)      | [Dedaub](https://dedaub.com/)                | 01.04.2026 |
+| CCIP v2.0                            | `LombardVerifier`, `LombardTokenPool`, `VersionedVerifierResolver`        | [pdf](https://raw.githubusercontent.com/lombard-finance/evm-smart-contracts/main/docs/audit/Sigma_Prime_CCIP_v2_Report_v3_0.pdf)   | [Sigma Prime](https://sigmaprime.io/)        | 01.05.2026 |
