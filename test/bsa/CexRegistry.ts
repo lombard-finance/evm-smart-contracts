@@ -1420,4 +1420,47 @@ describe('CexRegistry', () => {
       });
     });
   });
+
+  describe('Revoked reporter with a standing report (finding 4)', () => {
+    const balance = randomBigInt(6);
+
+    before(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+      const ts = (await time.latest()) - 1;
+      const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+      await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+    });
+
+    it('honors the standing report while the reporter is set', async () => {
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(balance);
+    });
+
+    it('revoking the reporter blocks seizure (unknown) instead of zeroing the account', async () => {
+      await cexRegistry.connect(reporterAdmin).unregisterReporter(defiAccount.address);
+      // not instant zero: the report is no longer trusted, but the account is not
+      // seizable — it degrades to the unknown sentinel like an expired report
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(ethers.MaxUint256);
+      await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+    });
+
+    it('a requested update that lapses unmet makes it seizable', async () => {
+      const execTs = (await time.latest()) + 1;
+      await time.setNextBlockTimestamp(execTs);
+      await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+      const deadline = (await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp;
+
+      // still blocked before the deadline
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(ethers.MaxUint256);
+
+      // once the requested report misses its deadline, it reads zero → seizable
+      await time.increaseTo(deadline + 1n);
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+      expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
+    });
+
+    it('a never-registered account still reads zero (outside the program)', async () => {
+      expect(await offchainAdapter.deposited(signer1.address)).to.equal(0n);
+    });
+  });
 });

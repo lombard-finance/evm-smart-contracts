@@ -42,15 +42,20 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
     ) external view override returns (uint256) {
         IOffchainControlledRegistry.AuthorizationConfig memory config = registry
             .reporterConfig(depositor);
-        if (config.reporter == address(0)) {
-            return 0;
-        }
         IOffchainControlledRegistry.AuthorizedReport memory report = registry
             .balanceStatus(depositor);
+        // Outside the program: no reporter and no report ever filed.
+        if (config.reporter == address(0) && report.reportedTimestamp == 0) {
+            return 0;
+        }
         if (block.timestamp < report.reportedTimestamp) {
             revert InvalidBalanceData();
         }
-        if (block.timestamp > report.validUntil) {
+        // A revoked reporter's number is no longer trusted: treat it like an
+        // expired report — degrade to "unknown", not instant zero. See bsa/README.md.
+        if (
+            config.reporter == address(0) || block.timestamp > report.validUntil
+        ) {
             if (
                 report.expectedUpdateTimestamp > block.timestamp ||
                 report.expectedUpdateTimestamp == 0

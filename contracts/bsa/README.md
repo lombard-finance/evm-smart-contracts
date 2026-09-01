@@ -179,6 +179,16 @@ deficit is covered or the limit is reached.
   (`type(uint256).max` → `WrongDeFiBalance`, blocking action), unless a
   requested update's deadline has lapsed — then `0`, deliberately allowing
   enforcement against a silent reporter.
+- **A revoked reporter is treated like an expired report, not an absent one.**
+  `unregisterReporter` (the emergency response to a compromised key) zeroes only
+  `config.reporter` and leaves the report; a compromised key may have reported
+  inflated balances, so that number is no longer trusted. But revocation does
+  *not* zero the account outright — that would instantly seize every honest
+  account under the reporter before it could re-register. Instead the adapter
+  degrades to *unknown* (blocking seizure) while a report exists, so enforcement
+  waits on a requested update's deadline (≥ the delivery timeframe) exactly as a
+  stale report does. Only a genuinely never-registered account
+  (`reportedTimestamp == 0`) reads `0`.
 
 ## DeFi adapters
 
