@@ -25,6 +25,7 @@ contract SarConfig is
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
     error SarConfig_InvalidSignature();
+    error SarConfig_OldFeeTimestamp();
 
     event SarConfig_ApproverChanged(
         address indexed prevVal,
@@ -136,6 +137,9 @@ contract SarConfig is
         uint32 anchorValue,
         uint16 nonce
     ) external override onlyRole(FEE_MANAGER_ROLE) {
+        if (timestamp < block.timestamp) {
+            revert SarConfig_OldFeeTimestamp();
+        }
         SarConfigStorage storage $ = _getSarConfigStorage();
         _addNewFee($, timestamp, fee, anchorValue, nonce);
     }
