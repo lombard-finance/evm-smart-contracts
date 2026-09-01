@@ -126,6 +126,13 @@ O(account's UTXO set). It consumes from the tail, which
 `setPreferredRebalanceOrder` lets the account arrange, and stops as soon as the
 deficit is covered or the limit is reached.
 
+- **`rebalanceThreshold` is the imbalance tolerance** in the only gate
+  (`expectedBalance > currentBalance + threshold`). It is set at initialization
+  and floored at `MIN_REBALANCE_THRESHOLD` (100 sats) in both the initializer and
+  the setter: zero would let a share-based adapter's ≤1-unit rounding read a fully
+  backed account as imbalanced, and a single-satoshi shortfall then costs a whole
+  outpoint. The floor absorbs that rounding.
+
 ## Fee schedule (SarConfig)
 
 - `feeList` is append-only with strictly increasing timestamps and `nonce + 1`

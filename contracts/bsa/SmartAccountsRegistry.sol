@@ -72,6 +72,11 @@ contract SmartAccountsRegistry is
     bytes32 public constant DEFI_ADMIN_ROLE = keccak256("DEFI_ADMIN_ROLE");
     bytes32 public constant TREASURER_ROLE = keccak256("TREASURER_ROLE");
 
+    /// @dev Lower bound on the rebalance tolerance (100 sats; LBTC has 8 decimals,
+    /// so 1 unit = 1 sat). Zero would let a share-based adapter's ≤1-unit rounding
+    /// read a fully backed account as imbalanced and seizable.
+    uint256 public constant MIN_REBALANCE_THRESHOLD = 100;
+
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -86,7 +91,8 @@ contract SmartAccountsRegistry is
         address token_,
         bytes32 ledgerChainId_,
         address config_,
-        address treasury_
+        address treasury_,
+        uint256 rebalanceThreshold_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
@@ -99,7 +105,8 @@ contract SmartAccountsRegistry is
             mailbox_,
             token_,
             config_,
-            treasury_
+            treasury_,
+            rebalanceThreshold_
         );
     }
 
@@ -815,7 +822,8 @@ contract SmartAccountsRegistry is
         address mailbox_,
         address token_,
         address config_,
-        address treasury_
+        address treasury_,
+        uint256 rebalanceThreshold_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -826,6 +834,7 @@ contract SmartAccountsRegistry is
         _changeSarConfig(config_);
         _changeLedgerChainID(ledgerChainId_);
         _changeTreasury(treasury_);
+        _changeRebalanceThreshold(rebalanceThreshold_);
     }
 
     /**
@@ -1095,6 +1104,9 @@ contract SmartAccountsRegistry is
     }
 
     function _changeRebalanceThreshold(uint256 newVal) internal {
+        if (newVal < MIN_REBALANCE_THRESHOLD) {
+            revert RebalanceThresholdTooLow(MIN_REBALANCE_THRESHOLD, newVal);
+        }
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         emit RebalanceThresholdChanged($.rebalanceThreshold, newVal);

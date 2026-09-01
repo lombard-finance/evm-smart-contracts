@@ -25,6 +25,7 @@ interface ISmartAccountsRegistry {
     error WrongTotalUnlockAmount();
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
+    error RebalanceThresholdTooLow(uint256 min, uint256 provided);
     error TimeLimitNotExpired();
     error IncorrectTimeLimit();
     error UnexpectedUtxoList();
