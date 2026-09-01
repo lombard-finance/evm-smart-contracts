@@ -470,12 +470,15 @@ contract SmartAccountsRegistry is
             $.utxoRefs[utxoId].status = UTXOStatus.SpentOnRebalance;
             emit SpentOnRebalance(account_, utxo.txId, utxo.vout, value_);
 
+            // Operator-gated path: the Mailbox fee (if any) is the operator's to
+            // handle via fee exemption, not funded here.
             _sendLockDiscarded(
                 $,
                 utxo.txId,
                 utxo.vout,
                 value_,
-                LockDiscardedAction.SpentOnRebalance
+                LockDiscardedAction.SpentOnRebalance,
+                0
             );
 
             accountInfo_.utxoIds.pop();
@@ -499,11 +502,13 @@ contract SmartAccountsRegistry is
     ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _cooperativeUnlockPreHook(
+        _unlock(
             $,
-            utxoIndexes_.length
+            msg.sender,
+            utxoIndexes_,
+            amount_,
+            LockDiscardedAction.UnlockedCooperative
         );
-        _unlock($, msg.sender, utxoIndexes_, amount_, action);
     }
 
     /**
@@ -512,13 +517,7 @@ contract SmartAccountsRegistry is
     function unlock(
         UTXOshort[] calldata utxos_
     ) external payable override nonReentrant {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _cooperativeUnlockPreHook(
-            $,
-            utxos_.length
-        );
-        _unlock(msg.sender, utxos_, action);
+        _unlock(msg.sender, utxos_, LockDiscardedAction.UnlockedCooperative);
     }
 
     /**
@@ -527,7 +526,7 @@ contract SmartAccountsRegistry is
     function unilateralUnlock(
         uint256[] calldata utxoIndexes_,
         uint256 amount_
-    ) external override nonReentrant {
+    ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         _unlock(
@@ -544,7 +543,7 @@ contract SmartAccountsRegistry is
      */
     function unilateralUnlock(
         UTXOshort[] calldata utxos_
-    ) external override nonReentrant {
+    ) external payable override nonReentrant {
         _unlock(msg.sender, utxos_, LockDiscardedAction.UnlockedUnilateral);
     }
 
@@ -914,6 +913,18 @@ contract SmartAccountsRegistry is
             revert InvalidIndex();
         }
 
+        // Depositor funds the exit: one Mailbox fee per discarded UTXO, plus the
+        // cooperative fee if cooperative. See bsa/README.md, "Unlock".
+        uint256 msgFee = _lockDiscardedMsgFee($);
+        uint256 count = utxoIndexes_.length;
+        uint256 coopFee = action_ == LockDiscardedAction.UnlockedCooperative
+            ? $.config.getCooperativeUnlockFee(count)
+            : 0;
+        uint256 requiredValue = msgFee * count + coopFee;
+        if (msg.value < requiredValue) {
+            revert IncorrectFee();
+        }
+
         uint256 withdrawnAmount_ = 0;
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             bytes32 utxoIdentifier_ = utxoIds_[utxoIndexes_[i]];
@@ -932,7 +943,14 @@ contract SmartAccountsRegistry is
             utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
             // delete $.utxos[account_][utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
 
-            _sendLockDiscarded($, utxo_.txId, utxo_.vout, utxo_.value, action_);
+            _sendLockDiscarded(
+                $,
+                utxo_.txId,
+                utxo_.vout,
+                utxo_.value,
+                action_,
+                msgFee
+            );
 
             emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
             unchecked {
@@ -949,6 +967,16 @@ contract SmartAccountsRegistry is
         IBaseLBTC($.token).burn(account_, withdrawnAmount_);
 
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
+
+        // ETH transfers last: cooperative fee to treasury, overpayment refunded.
+        if (coopFee > 0) {
+            if ($.treasury == address(0)) revert ZeroAddress();
+            SafeTransferLib.safeTransferETH($.treasury, coopFee);
+        }
+        uint256 refund = msg.value - requiredValue;
+        if (refund > 0) {
+            SafeTransferLib.safeTransferETH(msg.sender, refund);
+        }
     }
 
     function _unlock(
@@ -966,19 +994,18 @@ contract SmartAccountsRegistry is
         _unlock($, account_, utxoIndexes, uint256(0), action_);
     }
 
-    function _cooperativeUnlockPreHook(
-        SmartAccountsRegistryStorage storage $,
-        uint256 utxoCount_
-    ) internal returns (LockDiscardedAction) {
-        uint256 requiredFee = $.config.getCooperativeUnlockFee(utxoCount_);
-        if (msg.value != requiredFee) revert IncorrectFee();
-        if (requiredFee > 0) {
-            if ($.treasury == address(0)) revert ZeroAddress();
-            // safeTransferETH reverts on failure; the unilateral unlock path is always available as a fallback,
-            // and it is the admin's responsibility to ensure the treasury can receive ETH
-            SafeTransferLib.safeTransferETH($.treasury, requiredFee);
-        }
-        return LockDiscardedAction.UnlockedCooperative;
+    /// @dev Per-message Mailbox fee for a LockDiscarded send. The fee depends only
+    /// on payload length, constant here, so a representative encoding sizes it.
+    function _lockDiscardedMsgFee(
+        SmartAccountsRegistryStorage storage $
+    ) internal view returns (uint256) {
+        bytes memory sample = BsaAssets.encodeLockDiscarded(
+            bytes32(uint256(1)), // non-zero: encodeLockDiscarded rejects a zero txId
+            0,
+            0,
+            uint8(LockDiscardedAction.UnlockedUnilateral)
+        );
+        return $.mailbox.getFee(address(this), sample);
     }
 
     function _setPreferredRebalanceOrder(
@@ -1026,7 +1053,8 @@ contract SmartAccountsRegistry is
         bytes32 txId_,
         uint32 vout_,
         uint256 amount_,
-        LockDiscardedAction action_
+        LockDiscardedAction action_,
+        uint256 fee_
     ) internal {
         bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
             txId_,
@@ -1034,7 +1062,7 @@ contract SmartAccountsRegistry is
             amount_,
             uint8(action_)
         );
-        $.mailbox.send(
+        $.mailbox.send{value: fee_}(
             $.ledgerChainId,
             Assets.ASSETS_MODULE_ADDRESS,
             BsaAssets.LEDGER_CALLER,

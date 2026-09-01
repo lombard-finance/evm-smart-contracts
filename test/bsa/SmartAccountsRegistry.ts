@@ -566,6 +566,47 @@ describe('SmartAccountsRegistry', function () {
           .setInitialFee(Math.round(Date.now() / 1000 - 10000), initialFee, anchorValue, 1000);
       });
 
+      describe('addNewFee()', function () {
+        // Fresh config per test: scheduling fees is not undone by the shared snapshot.
+        let feeConfig: SarConfig & Addressable;
+        const initialTs = Math.round(Date.now() / 1000 - 10000);
+
+        beforeEach(async function () {
+          feeConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+            'SarConfig',
+            [owner.address, 0n, operator.address],
+            true,
+            { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+          );
+          feeConfig.address = await feeConfig.getAddress();
+          await feeConfig.connect(owner).setInitialFee(initialTs, initialFee, anchorValue, 1);
+          await feeConfig.connect(owner).grantRole(await feeConfig.FEE_MANAGER_ROLE(), operator.address);
+        });
+
+        it('rejects a fee timestamped in the past', async function () {
+          // later than the initial fee (so not SarConfig_FeeNotLatest) but before now:
+          // a backdated fee would apply retroactively against records already settled
+          const past = (await time.latest()) - 5;
+          // prettier-ignore
+          await expect(feeConfig.connect(operator).addNewFee(past, 5000, 400, 2))
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_OldFeeTimestamp');
+        });
+
+        it('accepts a fee scheduled in the future', async function () {
+          const soon = (await time.latest()) + 3600;
+          await feeConfig.connect(operator).addNewFee(soon, 5000, 400, 2);
+          expect(await feeConfig.getFee(soon)).to.deep.equal([BigInt(soon), 5000n, 2n, 400n]);
+        });
+
+        it('accepts a fee at exactly the current block timestamp', async function () {
+          // the guard is `timestamp < block.timestamp`, so equality is allowed
+          const at = (await time.latest()) + 5;
+          await time.setNextBlockTimestamp(at);
+          await feeConfig.connect(operator).addNewFee(at, 5000, 400, 2);
+          expect(await feeConfig.getFee(at)).to.deep.equal([BigInt(at), 5000n, 2n, 400n]);
+        });
+      });
+
       describe('removeScheduledFee()', function () {
         // A fresh config per test: these schedule fees, which is not undone by the
         // shared snapshot the suite restores.
@@ -4678,21 +4719,14 @@ describe('SmartAccountsRegistry', function () {
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
     });
 
-    it('unlock refuses ETH when no cooperative fee is owed', async function () {
-      // The fee is zero by default, so nothing is due. Sending ETH anyway used to be
-      // accepted and the value simply kept by the registry, with no way to retrieve
-      // it — `msg.value` is now checked whether or not a fee is owed.
+    it('unlock refunds ETH when no cooperative fee is owed', async function () {
+      // The fee is zero by default (and the Mailbox charges nothing here), so
+      // nothing is due. Any ETH sent anyway is refunded, never stranded.
       expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(0n);
-      // prettier-ignore
-      await expect(
-        sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value, { value: 1n })
-      ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+      const overpay = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value, { value: 1n });
+      await expect(overpay).to.changeEtherBalance(treasury, 0n);
+      await expect(overpay).to.changeEtherBalance(recipient, 0n, { includeFee: false });
       expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
-
-      // ...while paying nothing still unlocks, and no ETH moves anywhere
-      const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxos[0].value);
-      await expect(tx).to.changeEtherBalance(treasury, 0n);
-      await expect(tx).to.changeEtherBalance(sar, 0n);
     });
 
     describe('with constant and per-deposit fee', function () {
@@ -4862,22 +4896,91 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
     });
 
-    it('unilateralUnlock does not require ETH', async function () {
-      // sending ETH to a non-payable function should revert
+    it('unilateralUnlock requires no ETH and refunds any sent', async function () {
+      // It is payable (to fund the Mailbox fee when charged), but nothing is due
+      // here, so any ETH sent is refunded and none is stranded.
       const utxo = uniUtxos[0];
-      await expect(
-        recipient.sendTransaction({
-          to: await sar.getAddress(),
-          data: sar.interface.encodeFunctionData('unilateralUnlock(uint256[],uint256)', [[0n], utxo.value]),
-          value: 1n
-        })
-      ).to.be.reverted;
+      const tx = await sar.connect(recipient)['unilateralUnlock(uint256[],uint256)']([0n], utxo.value, { value: 1n });
+      await expect(tx).to.emit(sar, 'Unlocked');
+      await expect(tx).to.changeEtherBalance(recipient, 0n, { includeFee: false });
+      expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
     });
 
     it('unilateralUnlock rejects when the list is empty', async function () {
       // prettier-ignore
       await expect(sar.connect(recipient)['unilateralUnlock((bytes32,uint32)[])']([]))
         .to.be.revertedWithCustomError(sar, 'EmptyArray');
+    });
+
+    describe('with Mailbox fees enabled (registry not exempt)', function () {
+      // The finding's scenario: the Mailbox charges a fee and the registry's
+      // exemption has been dropped, so the depositor must fund the LockDiscarded
+      // message(s) for the unilateral exit to go through.
+      const FEE_PER_BYTE = 100n;
+      const SAR_MAX_PAYLOAD = 4 + 32 * 5 + 32 * 2 + 128 * 5;
+      let msgFee: bigint;
+
+      beforeEach(async () => {
+        await mailbox.connect(owner).setFee(FEE_PER_BYTE);
+        await mailbox.connect(owner).setSenderConfig(sar.address, SAR_MAX_PAYLOAD, false);
+        // per-message fee (constant: it depends only on the fixed payload length)
+        const body = getPayloadForAction(
+          [
+            encode(['bytes32'], [uniUtxos[0].txId]),
+            uniUtxos[0].vout,
+            uniUtxos[0].value,
+            LockDiscardedAction.UnlockedUnilateral
+          ],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+        msgFee = await mailbox.getFee(sar.address, body);
+        expect(msgFee).to.be.gt(0n);
+      });
+
+      it('reverts when the fee is not funded', async function () {
+        // prettier-ignore
+        await expect(
+          sar.connect(recipient)['unilateralUnlock(uint256[],uint256)']([0], uniUtxos[0].value)
+        ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+      });
+
+      it('succeeds when funded, forwarding the fee to the Mailbox', async function () {
+        const utxo = uniUtxos[0];
+        const tx = await sar
+          .connect(recipient)
+          ['unilateralUnlock(uint256[],uint256)']([0], utxo.value, { value: msgFee });
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
+        await expect(tx).to.changeEtherBalance(mailbox, msgFee);
+        await expect(tx).to.changeEtherBalance(recipient, -msgFee, { includeFee: false });
+        expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
+      });
+
+      it('refunds any overpayment above the fee', async function () {
+        const utxo = uniUtxos[0];
+        const tx = await sar
+          .connect(recipient)
+          ['unilateralUnlock(uint256[],uint256)']([0], utxo.value, { value: msgFee + 777n });
+        await expect(tx).to.changeEtherBalance(mailbox, msgFee);
+        await expect(tx).to.changeEtherBalance(recipient, -msgFee, { includeFee: false });
+        expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
+      });
+
+      it('funds one fee per UTXO on a multi-UTXO exit', async function () {
+        const indexes = [0, 1, 2];
+        const total = uniUtxos[0].value + uniUtxos[1].value + uniUtxos[2].value;
+        // underfunding by one message is refused
+        // prettier-ignore
+        await expect(
+          sar.connect(recipient)['unilateralUnlock(uint256[],uint256)'](indexes, total, { value: msgFee * 3n - 1n })
+        ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+        // exactly 3x the per-message fee clears it
+        const tx = await sar
+          .connect(recipient)
+          ['unilateralUnlock(uint256[],uint256)'](indexes, total, { value: msgFee * 3n });
+        await expect(tx).to.changeEtherBalance(mailbox, msgFee * 3n);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -total);
+      });
     });
   });
 
@@ -5013,12 +5116,16 @@ describe('SmartAccountsRegistry', function () {
       ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
     });
 
-    it('cooperativeUnlock reverts with IncorrectFee when overpaying', async function () {
+    it('cooperativeUnlock refunds the surplus when overpaying', async function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
-      // prettier-ignore
-      await expect(
-        sar.connect(recipient)['unlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n })
-      ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+      const tx = await sar
+        .connect(recipient)
+        ['unlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n });
+      // treasury gets exactly the fee; the extra wei is refunded, so the caller
+      // is out only the fee (excluding gas) and nothing stays in the registry
+      await expect(tx).to.changeEtherBalance(treasury, fee);
+      await expect(tx).to.changeEtherBalance(recipient, -fee, { includeFee: false });
+      expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
     });
 
     it('cooperativeUnlock with zero fee succeeds without ETH', async function () {

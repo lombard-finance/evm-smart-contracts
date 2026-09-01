@@ -338,7 +338,7 @@ interface ISmartAccountsRegistry {
     function unilateralUnlock(
         uint256[] calldata utxoIndexes,
         uint256 amount
-    ) external;
+    ) external payable;
 
     /**
      * @dev unlocks the specified UTXOs from the account, without any involvement from the
@@ -347,7 +347,7 @@ interface ISmartAccountsRegistry {
      *
      * @param utxos the UTXOs to withdraw
      */
-    function unilateralUnlock(UTXOshort[] calldata utxos) external;
+    function unilateralUnlock(UTXOshort[] calldata utxos) external payable;
 
     /**
      * Permanently rejects the UTXOs for the caller: a later LockConfirmed refuses

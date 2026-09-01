@@ -102,6 +102,21 @@ Key decisions:
   trusting it would let them take the escrow). Unsigned registrations stay the
   depositor's to reclaim, whatever became of the outpoint.
 
+## Unlock (`unlock` / `unilateralUnlock`)
+
+- Every exit notifies the Ledger with a `LockDiscarded` message per UTXO through
+  the Mailbox, which may charge a per-byte fee. **The depositor funds it**: the
+  call is `payable` and requires `msg.value >= N * msgFee` (unilateral) or
+  `cooperativeFee + N * msgFee` (cooperative). The per-message fee is read from
+  `mailbox.getFee` and is constant (fixed payload length); overpayment is
+  refunded. This keeps the exit — the unilateral one especially, which must work
+  with no operator, backend or consortium — self-sufficient rather than dependent
+  on the registry being fee-exempt on a Mailbox it does not own.
+- The cooperative fee still goes to the treasury; ETH transfers (treasury, then
+  refund) happen after all state changes. `rebalance` is operator-gated, not a
+  depositor exit, so it does not fund the Mailbox fee here — that is the
+  operator's to handle via a sender exemption.
+
 ## Rebalance
 
 `expectedBalance` is maintained as the sum of the values behind `utxoIds`
