@@ -2,9 +2,7 @@
 pragma solidity 0.8.24;
 
 import {GMPUtils} from "../../gmp/libs/GMPUtils.sol";
-import {IMailbox} from "../../gmp/IMailbox.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
-import {ISarConfig} from "../interfaces/ISarConfig.sol";
 import {SmartAccountsRegistryStorage} from "../SmartAccountsRegistryStorage.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IBaseLBTC} from "../../LBTC/interfaces/IBaseLBTC.sol";

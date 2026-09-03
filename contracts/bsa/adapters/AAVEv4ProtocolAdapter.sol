@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity 0.8.24;
 
-import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
+import {ISpoke} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";

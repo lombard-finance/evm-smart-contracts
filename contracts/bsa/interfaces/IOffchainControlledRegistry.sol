@@ -41,8 +41,6 @@ interface IOffchainControlledRegistry {
         uint256 timestamp
     );
 
-    event ValidatorUpdated(address indexed newValue, address indexed oldValue);
-
     /// @dev Returns address whitelisted to update balance for certain defiAddress.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The whitelisted address.

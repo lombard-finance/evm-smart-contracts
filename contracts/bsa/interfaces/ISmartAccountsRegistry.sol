@@ -17,7 +17,6 @@ interface ISmartAccountsRegistry {
     error InvalidIndex();
     error UTXOAlreadyUsed(bytes32 id);
     error WrongUtxoStatus();
-    error WrongUtxoValue();
     error WrongUnlockScriptAddress();
     error UTXONotCollateral();
     error UTXORejected();

@@ -32,7 +32,6 @@ contract CexRegistry is
         uint256 balanceValidityTimeframe;
     }
 
-    error ZeroAddress();
     error UnknownDeFiAddress();
     error Unauthorized();
     error InvalidProof();

@@ -14,7 +14,6 @@ import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
 import {SmartAccountsRegistryStorage} from "./SmartAccountsRegistryStorage.sol";
 import "./libraries/BsaAssets.sol";
-import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
@@ -36,7 +35,6 @@ contract SmartAccountsRegistry is
     error MailboxExpected();
     error WrongSender();
     error WrongSourceChain(bytes32 chainId);
-    error GmpMessageProcessingError(bytes res);
     error ZeroValue();
     error UnknownMessageType(bytes4 selector);
     error DefiProtocolAlreadyAdded();
