@@ -2170,11 +2170,16 @@ describe('SmartAccountsRegistry', function () {
       await setRegistrationParams();
     });
 
-    it('changeUtxoRegistrationParams() rejects a time limit that cannot be snapshotted', async function () {
-      await expect(setRegistrationParams(registrationFee, 2n ** 64n, registrationRefund)).to.be.revertedWithCustomError(
+    it('changeUtxoRegistrationParams() rejects a time limit above the maximum lockout', async function () {
+      const max = await sar.MAX_UTXO_REGISTRATION_TIME_LIMIT();
+      await expect(setRegistrationParams(registrationFee, max + 1n, registrationRefund)).to.be.revertedWithCustomError(
         sar,
         'IncorrectTimeLimit'
       );
+      // exactly the maximum is accepted
+      await setRegistrationParams(registrationFee, max, registrationRefund);
+      expect(await sar.getUtxoRegistrationTimeLimit()).to.equal(max);
+      await setRegistrationParams();
     });
 
     it('reject() waits for the time limit', async function () {
@@ -2473,26 +2478,47 @@ describe('SmartAccountsRegistry', function () {
       expect((await sar.claimableFees()) - claimableBefore).to.be.equal(retained);
     });
 
-    it('reject() of a completed utxo caps the refund at what was escrowed', async function () {
+    it('reject() of a completed utxo settles on the refund snapshotted at payment', async function () {
       const vout = randomBigInt(6);
-      await storeByDepositor([vout]);
+      await storeByDepositor([vout]); // escrows the fee and snapshots the refund
       await sar
         .connect(operator)
         .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
-      // the refund is raised above what this utxo escrowed, e.g. after a fee rise
+      // params are repriced after payment: neither the higher fee nor the higher
+      // refund reaches an escrow already outstanding — it settles on its snapshot
       await setRegistrationParams(registrationFee * 3n, registrationTimeLimit, registrationFee * 2n);
       await mine(registrationTimeLimit);
 
       const claimableBefore = await sar.claimableFees();
       const tx = await sar.connect(recipient).reject([{ txId, vout }]);
-      // capped: the depositor gets back the escrow, never more, and nothing is
-      // retained because there is nothing left over
+      // the depositor gets the refund in force at payment; the rest of the
+      // escrowed fee is the operator's
+      const retained = registrationFee - registrationRefund;
       // prettier-ignore
       await expect(tx)
         .to.emit(sar, 'UtxoRegistrationFeeRefunded')
-        .withArgs(dstAddress, txId, vout, registrationFee, 0n);
-      await expect(tx).to.changeEtherBalance(recipient, registrationFee);
-      expect(await sar.claimableFees()).to.be.equal(claimableBefore);
+        .withArgs(dstAddress, txId, vout, registrationRefund, retained);
+      await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
+      expect((await sar.claimableFees()) - claimableBefore).to.be.equal(retained);
+      await setRegistrationParams();
+    });
+
+    it('a refund cut after payment cannot reprice an outstanding escrow', async function () {
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]); // snapshots refund = registrationRefund
+      await sar
+        .connect(operator)
+        .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+      // admin drops the refund to zero while the depositor is still in the lockout
+      await setRegistrationParams(registrationFee, registrationTimeLimit, 0n);
+      await mine(registrationTimeLimit);
+
+      const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+      // the depositor still gets the refund promised at payment, not the new zero
+      await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
+      await expect(tx)
+        .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+        .withArgs(dstAddress, txId, vout, registrationRefund, registrationFee - registrationRefund);
       await setRegistrationParams();
     });
 

@@ -156,11 +156,14 @@ interface ISmartAccountsRegistry {
         bytes unlockAddressScript;
     }
 
-    /// @dev Escrowed registration fee, one slot. Snapshots taken at payment, so
-    /// later param changes leave outstanding escrows alone; `canRejectAfterBlock`
-    /// (never zero) doubles as the existence marker.
+    /// @dev Escrowed registration fee, one slot. The fee `amount`, the `refund`
+    /// payable on rejecting a completed registration, and the block after which
+    /// rejection is allowed are all snapshotted at payment, so later param changes
+    /// leave outstanding escrows alone. `canRejectAfterBlock` (never zero) doubles
+    /// as the existence marker.
     struct UtxoRegistrationFee {
-        uint192 amount;
+        uint96 amount;
+        uint96 refund;
         uint64 canRejectAfterBlock;
     }
 
