@@ -11,10 +11,10 @@ interface IDeFiProtocolAdapter {
     function name() external view returns (string memory);
 
     /// @dev Collateral token is fixed per adapter (set from SmartAccountsRegistry at deployment).
-    ///      This function returns the total amount of token if collected (redeemed) from destinatio
-    ///      right now. In some cases this amount will be less that amount deposited due to the
+    ///      This function returns the total amount of token if collected (redeemed) from the destination
+    ///      right now. In some cases this amount will be less than the amount deposited due to the
     ///      rounding in math calculations. Ex. user deposits token to the vault and gets shares.
-    ///      If immedeately after deposit user triggers redeem the token amount returned mmight be
+    ///      If immediately after deposit user triggers redeem the token amount returned might be
     ///      a bit less because of rounding to floor in converting token amount to shares amount and
     ///      then back to token amount.
     /// @param depositor The account whose protocol balance is reported.

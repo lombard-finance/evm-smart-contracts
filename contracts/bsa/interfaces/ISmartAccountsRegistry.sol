@@ -299,8 +299,8 @@ interface ISmartAccountsRegistry {
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
      * based on the rebalance strategy. Can be called by anyone.
-     * This function allows current balance to be less that expected balance by amount of rebalance
-     * threshold configured by contract admin.
+     * This function allows current balance to be less than the expected balance by up to the
+     * rebalance threshold configured by contract admin.
      *
      * @param account the account to rebalance
      * @param utxoLimit the max number of UTXO to be the target for rebalance
