@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import {GMPUtils} from "../../gmp/libs/GMPUtils.sol";
 import {IMailbox} from "../../gmp/IMailbox.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
+import {ISarConfig} from "../interfaces/ISarConfig.sol";
 import {SmartAccountsRegistryStorage} from "../SmartAccountsRegistryStorage.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IBaseLBTC} from "../../LBTC/interfaces/IBaseLBTC.sol";
@@ -775,5 +776,176 @@ library BsaAssets {
             lockMsg.vout,
             amount
         );
+    }
+
+    /// @dev Resolves a utxo to the account holding its lock data and its status.
+    function _resolveUtxo(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        bytes32 utxoId
+    )
+        private
+        view
+        returns (address account, ISmartAccountsRegistry.UTXOStatus status)
+    {
+        ISmartAccountsRegistry.UtxoRef memory ref = $.utxoRefs[utxoId];
+        if (account_ == address(0) || ref.owner == account_) {
+            return (ref.owner, ref.status);
+        }
+        status = $.pendingUtxoStatus[account_][utxoId];
+        if (status != ISmartAccountsRegistry.UTXOStatus.Unknown) {
+            return (account_, status);
+        }
+        // A rejection keeps the record but clears the status; surface it under the
+        // queried account for the arbitration path. See bsa/README.md.
+        if ($.rejectedUtxos[account_][utxoId]) {
+            return (account_, ISmartAccountsRegistry.UTXOStatus.Rejected);
+        }
+        return (address(0), ISmartAccountsRegistry.UTXOStatus.Unknown);
+    }
+
+    /// @dev Decorates a stored UTXO with its status and the fee at its timestamp.
+    function _extendUtxo(
+        SmartAccountsRegistryStorage storage $,
+        address account,
+        ISmartAccountsRegistry.UTXO storage utxo,
+        ISmartAccountsRegistry.UTXOStatus status
+    ) private view returns (ISmartAccountsRegistry.UTXOExtended memory) {
+        return
+            ISmartAccountsRegistry.UTXOExtended(
+                utxo,
+                $.config.getFee(utxo.timestamp).fee,
+                status,
+                account
+            );
+    }
+
+    /// @notice UTXO getters, kept in the library so the registry stays under the
+    /// 24,576-byte contract size limit. Registry-side wrappers are thin stubs.
+    function getUTXODetails(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        bytes32 txId,
+        uint32 vout
+    ) external view returns (ISmartAccountsRegistry.UTXOExtended memory) {
+        bytes32 utxoId = _utxoId(txId, vout);
+        (
+            address account,
+            ISmartAccountsRegistry.UTXOStatus status
+        ) = _resolveUtxo($, account_, utxoId);
+        return _extendUtxo($, account, $.utxos[account][utxoId], status);
+    }
+
+    function getUTXODetailsWithTweak(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        bytes32 txId,
+        uint32 vout
+    )
+        external
+        view
+        returns (
+            ISmartAccountsRegistry.UTXOExtended memory,
+            bytes memory,
+            bytes memory
+        )
+    {
+        bytes32 utxoId = _utxoId(txId, vout);
+        (
+            address account,
+            ISmartAccountsRegistry.UTXOStatus status
+        ) = _resolveUtxo($, account_, utxoId);
+        ISmartAccountsRegistry.UTXO storage utxo_ = $.utxos[account][utxoId];
+        return (
+            _extendUtxo($, account, utxo_, status),
+            $.tweakData[utxo_.tweakKey].tweak,
+            $.tweakData[utxo_.tweakKey].unlockAddressScript
+        );
+    }
+
+    function getUTXOsForAccount(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        uint256 start,
+        uint256 end
+    )
+        external
+        view
+        returns (ISmartAccountsRegistry.UTXOExtended[] memory utxos)
+    {
+        uint256 len = $.accountInfo[account_].utxoIds.length;
+        if (end > len) {
+            end = len;
+        }
+        if (start > end) {
+            revert ISmartAccountsRegistry.WrongArrayStartIndex();
+        }
+        utxos = new ISmartAccountsRegistry.UTXOExtended[](end - start);
+        for (uint256 i = start; i < end; ) {
+            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
+            utxos[i - start] = _extendUtxo(
+                $,
+                account_,
+                $.utxos[account_][utxoId],
+                $.utxoRefs[utxoId].status
+            );
+            unchecked {
+                i++;
+            }
+        }
+    }
+
+    /// @notice Controlled balance of `account`: its token balance plus every
+    /// adapter's reported collateral. A `type(uint256).max` from any adapter means
+    /// "unknown" — reverts with `revertOnError_`, else propagates the sentinel.
+    function currentBalance(
+        SmartAccountsRegistryStorage storage $,
+        address account_,
+        bool revertOnError_
+    ) public view returns (uint256 balance_) {
+        uint256 controlledAmount_ = IERC20($.token).balanceOf(account_);
+        uint256 len = $.defiProtocols.length();
+        for (uint256 i; i < len; ) {
+            uint256 bal = IDeFiProtocolAdapter($.defiProtocols.at(i)).deposited(
+                account_
+            );
+            if (bal == type(uint256).max) {
+                if (revertOnError_) {
+                    revert ISmartAccountsRegistry.WrongDeFiBalance();
+                }
+                return type(uint256).max;
+            }
+            controlledAmount_ += bal;
+            unchecked {
+                ++i;
+            }
+        }
+        return controlledAmount_;
+    }
+
+    /// @notice Signed imbalance (expected − controlled) per account; positive means
+    /// underbacked, `type(int256).max` means unknown or a surplus past the int range.
+    function getImbalances(
+        SmartAccountsRegistryStorage storage $,
+        address[] calldata accounts
+    ) external view returns (int256[] memory result) {
+        result = new int256[](accounts.length);
+        for (uint256 i; i < accounts.length; i++) {
+            uint256 expectedBalance = $
+                .accountInfo[accounts[i]]
+                .expectedBalance;
+            uint256 actualBalance = currentBalance($, accounts[i], false);
+            if (actualBalance == type(uint256).max) {
+                result[i] = type(int256).max;
+            } else if (expectedBalance > actualBalance) {
+                result[i] = int256(expectedBalance - actualBalance);
+            } else if (
+                actualBalance - expectedBalance > type(uint256).max / 2
+            ) {
+                result[i] = type(int256).max;
+            } else {
+                result[i] = int256(actualBalance - expectedBalance) * -1;
+            }
+        }
     }
 }
