@@ -18,10 +18,12 @@ Three names for the same EVM address, telling where the value came from:
 
 Two flows register lock data for a Bitcoin outpoint:
 
-- **Single-step** (`verifyAndStoreLockData`, OPERATOR_ROLE): stores data with the
-  three operator signatures and immediately binds the outpoint
-  (`utxoRefs[utxoId] = (account, CollateralPending)`). No fee — the operator
-  carries its own costs.
+- **Single-step** (`verifyAndStoreLockData`, OPERATOR_ROLE): stores the data with
+  the three operator signatures under the named account (`CollateralPending` in
+  `pendingUtxoStatus`), leaving the outpoint **unbound**. No fee. It does *not*
+  write `utxoRefs`: binding from operator calldata would let the operator
+  misdirect an outpoint another depositor funded (finding 1) — only the Ledger's
+  tweak-derived confirmation binds.
 - **Two-step** (`storeLockData` + `completeLockData`): the depositor stores the
   same data minus signatures (`SignaturesPending`, not mintable) and escrows
   `utxoRegistrationFee` per UTXO; the operator later attaches signatures
@@ -51,23 +53,23 @@ Key decisions:
 
 ## Minting (LockConfirmed → `verifyAndMint`)
 
-- **Unbound outpoint**: the account is `lockMsg.recipient`, whose *completed*
-  pre-registration is taken over (`SignaturesPending` reverts — the message is
-  simply redelivered once completed; the Mailbox intentionally has no replay
+- **The account is always `lockMsg.recipient`** — the Ledger's tweak-derived
+  truth, never operator-supplied state. The outpoint must be `Unknown` (unbound)
+  on arrival; any other status means it was already processed. The recipient's
+  *completed* pre-registration is taken over (`SignaturesPending` reverts — the
+  message is redelivered once completed; the Mailbox intentionally has no replay
   protection). The escrowed fee is credited to the operator before the value
-  check: it compensates their work whether the outcome is mint or rejection.
-- **Pre-bound outpoint**: the operator's binding is trusted — both the operator
-  and the Ledger derive the account from the deposit's tweak, so they disagree
-  only on off-spec input.
-- **Refusal is terminal**: value or recipient mismatch writes
+  check, compensating their work whether the outcome is mint or rejection.
+- **Refusal is terminal**: a stored value disagreeing with the message writes
   `utxoRefs = (account, Rejected)` and sends `LockDiscarded(Rejected)`; no later
-  delivery is accepted. Nothing on-chain can arbitrate between the two off-chain
-  derivations; recovery is on the Bitcoin side, stranded escrow via
+  delivery is accepted. The recipient can no longer mismatch — the account *is*
+  the recipient. Recovery is on the Bitcoin side, stranded escrow via
   `releaseStrandedRegistrationFees`.
 - **A prior rejection is reported from the message alone** — no record needs to
-  survive to bind. `reject` may have deleted the pre-registration, or none ever
-  existed. The rejection branch clears `pendingUtxoStatus` itself since
-  `_takePendingUtxo` is skipped.
+  survive to bind. A record may never have existed (nothing was pre-registered);
+  where one does, `reject` retains it and clears only its `pendingUtxoStatus`.
+  Either way the status is already `Unknown` here, so the rejection branch relies
+  on that rather than clearing it again.
 - **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
   in every environment, so it says nothing about origin. Only the inbound path
   resolving to `ledgerChainId` may mint (the mailbox can have several paths
@@ -78,8 +80,11 @@ Key decisions:
 - **Permanent** per (account, outpoint). Nothing clears the flag; neither
   registration path accepts the outpoint for that account again. The remedy is
   reclaiming the deposit on the Bitcoin side.
-- The caller's own pre-registration is deleted, signed or not — nothing reads it
-  again. Operator-bound data is not the account's to drop and stays.
+- The caller's own record is **retained** (only the pending status is cleared):
+  its challenge-resolution signatures live nowhere else, and the arbitration path
+  reads them per-account — even while the Ledger is down, so no confirmation is
+  needed to make the rejection resolvable (finding 2). A per-account read
+  surfaces the retained record as `Rejected`.
 - **Escrow settlement**: nothing before `canRejectAfterBlock` (the operator's
   window to act). A signed registration refunds only `utxoRegistrationRefund`,
   the rest paying for the operator's gas; an unsigned one cost them nothing and
