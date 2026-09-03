@@ -30,6 +30,7 @@ import {
 import {
   BsaAssets,
   BsaDepositAdapterMock,
+  BsaReentrantRebalanceAdapterMock,
   Consortium,
   GMPBasculeV2,
   ISmartAccountsRegistry,
@@ -4336,6 +4337,56 @@ describe('SmartAccountsRegistry', function () {
         }
 
         expect(await sar.isImbalanced(recipient)).to.be.false;
+      });
+
+      it('rebalance() reentered from a defi adapter during the mint is blocked by the guard', async function () {
+        await snapshot.restore();
+
+        // A defi adapter that re-enters rebalance() from inside deposit(), i.e.
+        // during the very mint that is crediting this deposit.
+        const reentrantAdapter = await deployContract<BsaReentrantRebalanceAdapterMock>(
+          'BsaReentrantRebalanceAdapterMock',
+          [nativeLbtc.address, sar.address, ethers.MaxUint256],
+          false
+        );
+        const adapterAddress = await reentrantAdapter.getAddress();
+        await sar.connect(defiAdmin).addDefiProtocol(adapterAddress);
+        // The re-entering frame carries REBALANCE_ADMIN_ROLE, the only bound the finding names.
+        await sar.connect(owner).grantRole(await sar.REBALANCE_ADMIN_ROLE(), adapterAddress);
+
+        const value = 100_000n;
+        // Store the lock and deliver LockConfirmed; the mint routes value through the adapter.
+        const tx = await deliverUtxoData(
+          sar,
+          operator,
+          mailbox,
+          txId,
+          vout,
+          value,
+          dstAddress,
+          adapterAddress,
+          tweak,
+          signatures3,
+          unlockAddressScript,
+          sarBytes,
+          [notary1, notary2],
+          [true, true],
+          signer1
+        );
+
+        // The guard reverts the reentrant rebalance with ReentrancyGuardReentrantCall
+        // (selector 0x3ee5aeb5); the mint catches it and falls back to a direct transfer.
+        await expect(tx).to.not.emit(sar, 'SpentOnRebalance');
+        await expect(tx)
+          .to.emit(sar, 'LockActivatedDepositSkipped')
+          .withArgs(dstAddress, adapterAddress, value, '0x3ee5aeb5');
+
+        // The deposit is neither seized nor reported spent: active collateral, in the
+        // account's list, and the full amount delivered to the recipient.
+        expect(await utxoStatus(txId, vout)).to.be.eq(2n); // CollateralActive
+        expect((await sar['getUTXOsForAccount(address)'](dstAddress)).length).to.be.eq(1);
+        expect(await sar.isImbalanced(recipient)).to.be.false;
+        expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(value);
       });
 
       it('rebalance() 0 utxos', async function () {
