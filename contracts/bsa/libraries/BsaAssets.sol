@@ -213,40 +213,12 @@ library BsaAssets {
         $.utxos[account][utxoId] = utxo;
     }
 
-    /// @dev Binds a fully registered UTXO to its account as `CollateralPending`
-    /// and emits the {LockPending} event. Last step of the single-step
-    /// registration; {completeLockData} reaches the same state for a
-    /// pre-registration, but leaves the outpoint unbound until the Ledger
-    /// confirms it.
-    function _markLockPending(
-        SmartAccountsRegistryStorage storage $,
-        bytes32 utxoId,
-        address defiAddress,
-        bytes32 txId,
-        uint32 vout,
-        uint256 value,
-        address defiAdapterAddress
-    ) private {
-        $.utxoRefs[utxoId] = ISmartAccountsRegistry.UtxoRef(
-            defiAddress,
-            ISmartAccountsRegistry.UTXOStatus.CollateralPending
-        );
-
-        emit ISmartAccountsRegistry.LockPending(
-            defiAddress,
-            txId,
-            vout,
-            value,
-            defiAdapterAddress
-        );
-    }
-
     /// @notice Single-step (operator) registration of a set of UTXOs for one
     /// `defiAddress`: {storeLockData} and {completeLockData} in one call. A single
     /// UTXO is a one-element set.
-    /// @dev Every UTXO is stored with its signatures and promoted straight to
-    /// `CollateralPending`. No fee is escrowed — the operator carries this flow's
-    /// costs themselves.
+    /// @dev Every UTXO is stored with its signatures and set `CollateralPending`
+    /// per-account, but the outpoint is left UNBOUND — only the Ledger's
+    /// confirmation binds it. No fee is escrowed. See bsa/README.md.
     function verifyAndStoreLockData(
         SmartAccountsRegistryStorage storage $,
         ISmartAccountsRegistry.LockPendingSet memory lockSet
@@ -266,6 +238,11 @@ library BsaAssets {
             lockSet.tweak,
             lockSet.unlockAddressScript
         );
+        // Registers `CollateralPending` per-account; the outpoint is left UNBOUND
+        // (`utxoRefs` untouched) — only the Ledger's confirmation binds it, from
+        // the tweak-derived recipient. See bsa/README.md, "UTXO registration".
+        mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
+            storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
 
         for (uint256 i; i < lockSet.elements.length; i++) {
             ISmartAccountsRegistry.LockPendingElement memory element = lockSet
@@ -285,9 +262,10 @@ library BsaAssets {
                     element.operatorUnlockSig
                 )
             );
-            _markLockPending(
-                $,
-                utxoId,
+            accountStatus[utxoId] = ISmartAccountsRegistry
+                .UTXOStatus
+                .CollateralPending;
+            emit ISmartAccountsRegistry.LockPending(
                 lockSet.defiAddress,
                 lockSet.txId,
                 element.vout,
@@ -491,15 +469,9 @@ library BsaAssets {
                 utxos[i].txId,
                 utxos[i].vout
             );
-            // Drop the own pre-registration (nothing reads it again); operator-
-            // bound data is not this account's to drop. Escrow settled above.
-            if (
-                $.pendingUtxoStatus[account][utxoId] !=
-                ISmartAccountsRegistry.UTXOStatus.Unknown
-            ) {
-                delete $.utxos[account][utxoId];
-                delete $.pendingUtxoStatus[account][utxoId];
-            }
+            // Keep the record (its signatures live nowhere else, read by the
+            // arbitration path); clear only the status. See bsa/README.md.
+            delete $.pendingUtxoStatus[account][utxoId];
             $.rejectedUtxos[account][utxoId] = true;
             emit ISmartAccountsRegistry.LockRejected(
                 account,
@@ -681,43 +653,31 @@ library BsaAssets {
         uint256 msgNonce
     ) external {
         bytes32 utxoId = _utxoId(lockMsg.txId, lockMsg.vout);
-        ISmartAccountsRegistry.UtxoRef memory ref = $.utxoRefs[utxoId];
-        address account;
-        bool rejected;
-        if (ref.status == ISmartAccountsRegistry.UTXOStatus.Unknown) {
-            // Unbound: the Ledger's recipient decides whose pre-registration is
-            // real. See bsa/README.md, "Minting".
-            account = lockMsg.recipient;
-            rejected = $.rejectedUtxos[account][utxoId];
-            // A rejected outpoint may have no record left; the message exists so
-            // the Ledger learns of the refusal — do not revert for want of one.
-            if (!rejected) {
-                _takePendingUtxo($, utxoId, account);
-            }
-        } else if (
-            ref.status != ISmartAccountsRegistry.UTXOStatus.CollateralPending
+        // Must be unbound; the account comes from the message (tweak-derived),
+        // never operator state. See bsa/README.md, "Minting".
+        if (
+            $.utxoRefs[utxoId].status !=
+            ISmartAccountsRegistry.UTXOStatus.Unknown
         ) {
             revert ISmartAccountsRegistry.WrongUtxoStatus();
-        } else {
-            // Pre-bound by the operator; as authoritative as the message (both
-            // derive the account from the tweak).
-            account = ref.owner;
-            rejected = $.rejectedUtxos[account][utxoId];
+        }
+        address account = lockMsg.recipient;
+        bool rejected = $.rejectedUtxos[account][utxoId];
+        // A rejected outpoint may have no record left; report from the message
+        // alone rather than reverting for want of one.
+        if (!rejected) {
+            _takePendingUtxo($, utxoId, account);
         }
         ISmartAccountsRegistry.UTXO storage utxo = $.utxos[account][utxoId];
-        // A record disagreeing with the Ledger is refused, terminally.
-        // See bsa/README.md, "Minting".
-        if (
-            !rejected &&
-            (utxo.value != lockMsg.value || account != lockMsg.recipient)
-        ) {
+        // A stored value disagreeing with the Ledger is refused, terminally.
+        if (!rejected && utxo.value != lockMsg.value) {
             $.rejectedUtxos[account][utxoId] = true;
             rejected = true;
         }
 
         if (rejected) {
-            // Cleared here: {_takePendingUtxo} was skipped for rejected outpoints.
-            delete $.pendingUtxoStatus[account][utxoId];
+            // `pendingUtxoStatus` is already Unknown here: {reject} cleared it, or
+            // the value-mismatch path above ran {_takePendingUtxo} which clears it.
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
