@@ -49,7 +49,10 @@ Key decisions:
   registers nothing but persists the set's tweak data (a one-element set would
   write the same, so refusing empty sets buys nothing).
 - `completeLockData` leaves the outpoint unbound: completing a bogus
-  registration cannot misdirect a mint (signatures are tweak-specific anyway).
+  registration cannot misdirect a mint (signatures are tweak-specific anyway). It
+  **refuses an outpoint already bound** (`utxoRefs != Unknown`): such a lock can
+  never be minted from a stored reg, so completing it would only flip the caller's
+  unsigned pre-registration into a no-refund `CollateralPending` (L-01).
 
 ## Minting (LockConfirmed → `verifyAndMint`)
 

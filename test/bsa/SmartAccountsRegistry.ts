@@ -2701,6 +2701,32 @@ describe('SmartAccountsRegistry', function () {
         expect((await nativeLbtc.balanceOf(signer1.address)) - balanceBefore).to.be.equal(0n);
       });
 
+      it('completeLockData is refused once the outpoint is bound elsewhere (L-01)', async function () {
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+        // both register the same outpoint; only the victim completes and mints
+        await storeByAttacker([vout], victimTweak);
+        await storeByDepositor([vout], { tweak: victimTweak });
+        await completeFor(dstAddress, vout);
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript
+        );
+        await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive, bound to the victim
+
+        // The front-runner still holds an unsigned pre-registration; completing it
+        // now is refused, so their escrow is not flipped into a no-refund
+        // CollateralPending — they keep the full-refund (unsigned) reject path.
+        await expect(completeFor(signer1.address, vout)).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+        expect(await statusForAccount(vout, signer1.address)).to.be.equal(SIGNATURES_PENDING);
+      });
+
       it('reject() by the victim blocks the mint of their own registration', async function () {
         const vout = randomBigInt(6);
         const victimTweak = randomHex(112);

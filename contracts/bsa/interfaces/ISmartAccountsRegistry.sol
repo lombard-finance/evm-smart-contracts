@@ -635,8 +635,11 @@ interface ISmartAccountsRegistry {
     function getUtxoRegistrationTimeLimit() external view returns (uint256);
 
     /**
-     * Wei refunded per UTXO on rejecting a *completed* registration (the rest
-     * pays the operator; unsigned ones refund in full).
+     * Wei refunded per UTXO on rejecting a *completed* registration whose outpoint
+     * is still unbound (the rest pays the operator's signing gas). Unsigned ones
+     * refund in full. A completed registration whose outpoint the Ledger confirmed
+     * to a *different* account is instead the operator's entirely, via
+     * {releaseStrandedRegistrationFees}. See bsa/README.md, "Registration fee escrow".
      * @return The refund in wei.
      */
     function getUtxoRegistrationRefund() external view returns (uint256);
