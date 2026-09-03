@@ -105,6 +105,13 @@ describe('SmartAccountsRegistry', function () {
   const utxoStatus = async (txIdArg: string, voutArg: number | bigint) =>
     (await sar.getUTXODetails(ethers.ZeroAddress, txIdArg, voutArg)).status;
 
+  // Per-account status. Single-step and depositor registrations live here and
+  // leave the outpoint unbound; only the Ledger's confirmation binds it.
+  const accountStatus = async (account: string, txIdArg: string, voutArg: number | bigint) =>
+    (await sar.getUTXODetails(account, txIdArg, voutArg)).status;
+
+  const REJECTED = 5; // UTXOStatus.Rejected
+
   before(async function () {
     await network.provider.request({ method: 'hardhat_reset', params: [] });
     [_, owner, treasury, minter, claimer, operator, pauser, notary1, notary2, signer1, rebalancer, defiAdmin] =
@@ -849,9 +856,11 @@ describe('SmartAccountsRegistry', function () {
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
       await expect(txDP).not.to.changeTokenBalance(nativeLbtc, recipient, amount);
 
-      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
+      // single-step registers per-account and leaves the outpoint unbound
+      expect(await utxoStatus(txId, vout)).to.be.equal(0); // unbound outpoint-wide
+      expect(await accountStatus(dstAddress, txId, vout)).to.be.equal(1); // CollateralPending
 
-      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
+      const details = await sar.getUTXODetails(dstAddress, txId, vout);
       const tweakWithAddons = '0x' + nativeLbtc.address.substring(2) + dstAddress.substring(2) + tweak.substring(2);
       expect(details.status).to.be.equal(1); // CollateralPending
       expect(details.utxo.txId).to.be.equal(txId);
@@ -1197,9 +1206,10 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(mailbox, 'MessageHandleError')
         .withArgs(payloadHash, signer1.address, '', sar.interface.encodeErrorResult('WrongSourceChain', [otherChainId]));
 
-      // nothing minted, and the lock is still only pending
+      // nothing minted, and the lock is still only pending per-account (the
+      // outpoint stays unbound until a valid confirmation)
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, 0n);
-      expect(await utxoStatus(txId, vout)).to.be.eq(1n); // CollateralPending
+      expect(await accountStatus(dstAddress, txId, vout)).to.be.eq(1n); // CollateralPending
     });
 
     it('handlePayload() refuses the ledger path on a registry bound elsewhere', async function () {
@@ -1286,8 +1296,8 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(sar, 'LockPending')
         .withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
 
-      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
-      const details = await sar.getUTXODetails(ethers.ZeroAddress, txId, vout);
+      expect(await accountStatus(dstAddress, txId, vout)).to.be.equal(1); // CollateralPending
+      const details = await sar.getUTXODetails(dstAddress, txId, vout);
 
       expect(details.utxo.value).to.be.eq(lock.value);
       expect(details.utxo.txId).to.be.eq(txId);
@@ -1316,10 +1326,10 @@ describe('SmartAccountsRegistry', function () {
       });
       await expect(tx).to.emit(sar, 'LockPending');
 
-      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[0])).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, vouts[1])).utxo.tweakKey;
-      expect(await utxoStatus(txId, vouts[0])).to.be.equal(1); // CollateralPending
-      expect(await utxoStatus(txId, vouts[1])).to.be.equal(1); // CollateralPending
+      const firstKey = (await sar.getUTXODetails(dstAddress, txId, vouts[0])).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(dstAddress, txId, vouts[1])).utxo.tweakKey;
+      expect(await accountStatus(dstAddress, txId, vouts[0])).to.be.equal(1); // CollateralPending
+      expect(await accountStatus(dstAddress, txId, vouts[1])).to.be.equal(1); // CollateralPending
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
@@ -1346,8 +1356,8 @@ describe('SmartAccountsRegistry', function () {
         elements: [lockElement(secondVout)]
       });
 
-      const firstKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, firstVout)).utxo.tweakKey;
-      const secondKey = (await sar.getUTXODetails(ethers.ZeroAddress, txId, secondVout)).utxo.tweakKey;
+      const firstKey = (await sar.getUTXODetails(dstAddress, txId, firstVout)).utxo.tweakKey;
+      const secondKey = (await sar.getUTXODetails(dstAddress, txId, secondVout)).utxo.tweakKey;
       expect(secondKey).to.be.equal(firstKey);
       expect(await sar.getTweakByKey(firstKey)).to.be.equal(tweak);
     });
@@ -1730,7 +1740,8 @@ describe('SmartAccountsRegistry', function () {
     it('canStoreLockData() is false once the utxo is bound to an account', async function () {
       const vout = randomBigInt(6);
       const tweakLocal = randomHex(112);
-      // the operator registering it in one step binds it immediately
+      // a single-step registration does NOT bind the outpoint: another account can
+      // still register it, and the Ledger decides which one is real
       await sar.connect(operator).verifyAndStoreLockData(
         toLockPendingSet({
           txId,
@@ -1745,12 +1756,10 @@ describe('SmartAccountsRegistry', function () {
           unlockAddressScript
         })
       );
-      // false for everyone, not just the account it is bound to
-      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false;
-      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
-      await expect(storeByDepositor([vout])).to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+      expect(await sar.canStoreLockData(signer1.address, txId, vout)).to.be.false; // own pre-registration
+      expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.true; // still open to others
 
-      // and still false after the tokens have been minted
+      // binding — and false-for-everyone — happens only at the Ledger confirmation
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
@@ -2021,7 +2030,10 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           })
         );
-        expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        // the operator's single-step no longer binds the outpoint at all, so it
+        // cannot be used to strand the depositor's escrow
+        expect(await utxoStatus(txId, vout)).to.be.equal(0); // still unbound
+        expect(await accountStatus(signer1.address, txId, vout)).to.be.equal(1); // signer1's own claim
         await expect(
           sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }])
         ).to.be.revertedWithCustomError(sar, 'UtxoNotStranded');
@@ -2181,7 +2193,7 @@ describe('SmartAccountsRegistry', function () {
       expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
     });
 
-    it('reject() of an unsigned pre-registration refunds in full and drops the record', async function () {
+    it('reject() of an unsigned pre-registration refunds in full and keeps the record', async function () {
       const vout = randomBigInt(6);
       await storeByDepositor([vout]);
       await mine(registrationTimeLimit);
@@ -2199,9 +2211,9 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeEtherBalance(recipient, registrationFee);
       expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
 
-      // nothing could ever bind an unsigned record, so it is not kept around
-      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
-      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(0);
+      // the record is retained for the arbitration path; its status reads Rejected
+      expect(await statusForAccount(vout)).to.be.equal(REJECTED);
+      expect((await detailsForAccount(vout)).utxo.value).to.be.equal(amount);
     });
 
     it('reject() of an unsigned pre-registration closes both registration routes', async function () {
@@ -2210,8 +2222,9 @@ describe('SmartAccountsRegistry', function () {
       await storeByDepositor([vout]);
       await mine(registrationTimeLimit);
       await sar.connect(recipient).reject([{ txId, vout }]);
-      // the record is gone, so the depositor's own route to a mint is closed...
-      expect(await statusForAccount(vout)).to.be.equal(0); // Unknown
+      // the record is retained (status Rejected), but both registration routes
+      // are closed by the rejection flag...
+      expect(await statusForAccount(vout)).to.be.equal(REJECTED);
       expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
 
       // ...and so is the operator's, both paths refusing a rejected outpoint alike
@@ -2267,6 +2280,28 @@ describe('SmartAccountsRegistry', function () {
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
     });
 
+    it('reject keeps a signed record readable per-account with no confirmation (finding 2)', async function () {
+      // Ledger-down: the depositor rejects and withdraws on Bitcoin, and no
+      // confirmation ever arrives to write the outpoint-level status. The
+      // arbitration path must still read the record — with its signatures — from
+      // the tweak-derived account. Deleting it here was the bug.
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      const el = completionElement(vout);
+      await sar.connect(operator).completeLockData({ txId, defiAddress: dstAddress, elements: [el] });
+      await mine(registrationTimeLimit);
+
+      await sar.connect(recipient).reject([{ txId, vout }]);
+
+      const [details] = await sar.getUTXODetailsWithTweak(dstAddress, txId, vout);
+      expect(details.status).to.be.equal(REJECTED);
+      expect(details.utxo.value).to.be.equal(amount);
+      expect(details.utxo.operatorUnlockSig).to.be.deep.equal(el.operatorUnlockSig);
+      expect(details.utxo.unlockingChallengeResolutionSig).to.be.deep.equal(el.unlockingChallengeResolutionSig);
+      expect(details.utxo.rebalanceChallengeResolutionSig).to.be.deep.equal(el.rebalanceChallengeResolutionSig);
+      expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+    });
+
     // A contract may pay the registration fee and still have no payable receive, so
     // pushing the refund at the caller would leave it unable to refuse a deposit at
     // all. The two-argument reject() names somewhere the refund can go.
@@ -2318,7 +2353,7 @@ describe('SmartAccountsRegistry', function () {
         // the escrow was never signed, so it comes back in full — to signer1
         await expect(tx).to.changeEtherBalances([signer1, depositor], [registrationFee, 0n]);
         expect(await sar.isUTXORejected(depositorAddress, txId, depositorVout)).to.be.true;
-        expect(await statusForAccount(depositorVout, depositorAddress)).to.be.equal(0); // Unknown
+        expect(await statusForAccount(depositorVout, depositorAddress)).to.be.equal(REJECTED);
       });
 
       it('reject() rejects a zero refund recipient', async function () {
@@ -2699,10 +2734,11 @@ describe('SmartAccountsRegistry', function () {
         expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       });
 
-      it('a LockConfirmed disagreeing with operator-stored lock data is refused', async function () {
-        // Same guard on the single-step flow: the Ledger's recipient is checked
-        // against the record the operator stored, so a wrong destination is
-        // rejected rather than minted to.
+      it('a LockConfirmed naming an account with no record does not mint or misdirect', async function () {
+        // The mint keys the account off the Ledger's recipient, not off whatever
+        // the operator stored. A recipient with no record of its own is refused
+        // (redeliverable), and the operator's record under a different account is
+        // neither minted nor bound. See bsa/README.md, "UTXO registration".
         const vout = randomBigInt(6);
         const tweakLocal = randomHex(112);
         const msgs = await depositKit.prepareDepositMsgs(
@@ -2734,7 +2770,58 @@ describe('SmartAccountsRegistry', function () {
 
         const mintTx = await mailbox.connect(operator).deliverAndHandle(msgs.payloadDC, msgs.proofDC);
         await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
-        expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
+        // prettier-ignore
+        await expect(mintTx)
+          .to.emit(mailbox, 'MessageHandleError')
+          .withArgs(msgs.payloadDChash, operator.address, '', WRONG_UTXO_STATUS_ERROR);
+        // the named recipient (signer1) minted nothing and the outpoint is unbound;
+        // the operator's dstAddress record is untouched
+        expect(await utxoStatus(txId, vout)).to.be.equal(0);
+        expect(await accountStatus(dstAddress, txId, vout)).to.be.equal(1);
+      });
+
+      it('single-step cannot misbind an outpoint the victim funded (finding 1)', async function () {
+        // The victim registers and the operator completes it (the documented 2-step),
+        // then the operator single-steps the SAME outpoint under an account it
+        // controls — the attack. It must not bind the outpoint or divert the mint.
+        const vout = randomBigInt(6);
+        const victimTweak = randomHex(112);
+        await storeByDepositor([vout], { tweak: victimTweak });
+        await completeFor(dstAddress, vout);
+
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: signer1.address,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak: victimTweak,
+            operatorUnlockSig: signature1,
+            unlockingChallengeResolutionSig: signature2,
+            rebalanceChallengeResolutionSig: signature3,
+            unlockAddressScript
+          })
+        );
+        expect(await utxoStatus(txId, vout)).to.be.equal(0); // not bound
+
+        const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          victimTweak,
+          signatures3,
+          unlockAddressScript
+        );
+        const tx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
+
+        // the Ledger's recipient (the victim) is minted and owns the outpoint;
+        // the operator's account got nothing and never bound it
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
+        expect(await utxoStatus(txId, vout)).to.be.equal(2); // CollateralActive
+        expect(await ownerOf(vout)).to.be.equal(dstAddress);
+        expect(await nativeLbtc.balanceOf(signer1.address)).to.be.equal(0n);
       });
 
       it("reusing the victim's tweak gains the attacker nothing", async function () {
@@ -3019,10 +3106,11 @@ describe('SmartAccountsRegistry', function () {
       expect(await statusForAccount(vout)).to.be.equal(SIGNATURES_PENDING);
       expect((await detailsForAccount(vout)).utxo.value).to.be.equal(amount);
 
-      // another account's records are a separate namespace: not blocked
+      // another account's records are a separate namespace: not blocked, and it
+      // does not bind the outpoint (only the Ledger does)
       await oneStepForAccount(signer1.address);
-      expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
-      expect(await ownerOf(vout)).to.be.equal(signer1.address);
+      expect(await utxoStatus(txId, vout)).to.be.equal(0); // still unbound
+      expect(await accountStatus(signer1.address, txId, vout)).to.be.equal(1); // CollateralPending
     });
   });
 
@@ -3512,7 +3600,7 @@ describe('SmartAccountsRegistry', function () {
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, 0n);
       });
 
-      it('reports a rejection that deleted an unsigned pre-registration', async function () {
+      it('reports a rejection of an unsigned pre-registration, keeping its record', async function () {
         await snapshot.restore();
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
@@ -3523,8 +3611,8 @@ describe('SmartAccountsRegistry', function () {
           signatures3,
           unlockAddressScript
         );
-        // the depositor pre-registers, then refuses before the operator signs, which
-        // deletes the record: there is nothing left for the confirmation to bind
+        // the depositor pre-registers, then refuses before the operator signs; the
+        // record is retained and the confirmation reports the rejection from the flag
         await sar.connect(recipient).storeLockData({
           txId,
           defiAddress: dstAddress,
@@ -3535,7 +3623,9 @@ describe('SmartAccountsRegistry', function () {
         });
         expect((await sar.getUTXODetails(dstAddress, txId, vout)).status).to.be.equal(6); // SignaturesPending
         await sar.connect(recipient).reject([{ txId, vout }]);
-        expect((await sar.getUTXODetails(dstAddress, txId, vout)).utxo.value).to.be.equal(0n);
+        const kept = await sar.getUTXODetails(dstAddress, txId, vout);
+        expect(kept.status).to.be.equal(REJECTED);
+        expect(kept.utxo.value).to.be.equal(amount);
 
         const tx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         // prettier-ignore
@@ -3582,7 +3672,9 @@ describe('SmartAccountsRegistry', function () {
             unlockAddressScript
           })
         );
-        expect(await utxoStatus(txId, vout)).to.be.equal(1);
+        // single-step registers per-account; the outpoint stays unbound
+        expect(await accountStatus(dstAddress, txId, vout)).to.be.equal(1);
+        expect(await utxoStatus(txId, vout)).to.be.equal(0);
       });
 
       it('reject() by recipient after LockPending delivered', async function () {
@@ -3591,7 +3683,14 @@ describe('SmartAccountsRegistry', function () {
         await expect(rTx)
           .to.emit(sar, 'LockRejected')
           .withArgs(recipient.address, txId, 0);
-        expect(await utxoStatus(txId, vout)).to.be.equal(1);
+        expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
+        // bug 2: the record is retained for the arbitration path — its signatures
+        // survive the rejection even though the pending status is cleared
+        const kept = await sar.getUTXODetails(dstAddress, txId, vout);
+        expect(kept.utxo.value).to.be.equal(amount);
+        expect(kept.utxo.operatorUnlockSig).to.be.deep.equal(signatures3[0]);
+        // still unbound outpoint-wide until the Ledger confirms
+        expect(await utxoStatus(txId, vout)).to.be.equal(0);
       });
 
       it('deliverAndHandle() LockConfirmed sends back GMP LockDiscarded', async function () {
@@ -3792,7 +3891,8 @@ describe('SmartAccountsRegistry', function () {
         await expect(tx).to.emit(sar, 'LockPending').withArgs(dstAddress, txId, vout, amount, ethers.ZeroAddress);
         await expect(tx).to.not.emit(mailbox, 'MessageSent');
 
-        expect(await utxoStatus(txId, vout)).to.be.equal(1); // CollateralPending
+        expect(await accountStatus(dstAddress, txId, vout)).to.be.equal(1); // CollateralPending
+        expect(await utxoStatus(txId, vout)).to.be.equal(0); // still unbound
       });
 
       it('reject() between LockPending and LockConfirmed', async function () {

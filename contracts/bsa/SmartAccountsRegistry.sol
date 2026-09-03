@@ -1127,8 +1127,16 @@ contract SmartAccountsRegistry is
             return (ref.owner, ref.status);
         }
         status = $.pendingUtxoStatus[account_][utxoIdentifier];
+        if (status != UTXOStatus.Unknown) {
+            return (account_, status);
+        }
+        // A rejection keeps the record but clears the status; surface it under
+        // the queried account for the arbitration path. See bsa/README.md.
+        if ($.rejectedUtxos[account_][utxoIdentifier]) {
+            return (account_, UTXOStatus.Rejected);
+        }
         // Empty query returns no account: non-zero `account` means "record exists".
-        account = status == UTXOStatus.Unknown ? address(0) : account_;
+        return (address(0), UTXOStatus.Unknown);
     }
 
     /// @dev Decorates a stored UTXO with its status and the fee that applied at
