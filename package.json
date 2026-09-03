@@ -5,6 +5,7 @@
   "author": "Lombrad Finance",
   "license": "MIT",
   "scripts": {
+    "postinstall": "patch-package",
     "format": "prettier --write './**/*.{sol,ts,js,json}'",
     "format:check": "prettier --check './**/*.{sol,ts,js,json}'",
     "test": "hardhat test",
@@ -49,6 +50,8 @@
     "hardhat-deploy": "^0.14.0",
     "hardhat-gas-reporter": "2.3.0",
     "hardhat-preprocessor": "^0.1.5",
+    "patch-package": "^8.0.1",
+    "postinstall-postinstall": "^2.1.0",
     "prettier": "^3.3.3",
     "prettier-plugin-solidity": "^1.4.1",
     "secp256k1": "^5.0.0",
