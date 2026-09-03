@@ -39,9 +39,9 @@ struct SmartAccountsRegistryStorage {
     /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxos`;
     /// the record is deleted when the fee is credited to the operator or refunded.
     mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
-    /// @dev Escrowed fees whose locks reached `CollateralActive`, claimable by
-    /// the Token Operator.
-    uint256 claimableUtxoRegistrationFees;
+    /// @dev Accrued protocol fees claimable by the Token Operator: registration
+    /// escrow of locks that reached `CollateralActive`, plus cooperative-unlock fees.
+    uint256 claimableFees;
     /// @dev Wei per UTXO escrowed by `storeLockData`. The three params below get
     /// a slot each: global singletons, packing buys nothing and costs code.
     uint256 utxoRegistrationFee;

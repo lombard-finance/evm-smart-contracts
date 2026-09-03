@@ -60,7 +60,7 @@ contract SmartAccountsRegistry is
         uint256 prevRefund,
         uint256 newRefund
     );
-    event UtxoRegistrationFeesClaimed(address indexed to, uint256 amount);
+    event FeesClaimed(address indexed to, uint256 amount);
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION =
@@ -332,29 +332,29 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountsRegistry
      */
-    function claimableUtxoRegistrationFees() external view returns (uint256) {
-        return _getSmartAccountsRegistryStorage().claimableUtxoRegistrationFees;
+    function claimableFees() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().claimableFees;
     }
 
     /**
-     * Restricted method to withdraw the escrowed registration fees of UTXOs
-     * whose locks reached `CollateralActive` with the mint. Fees of UTXOs
-     * still awaiting completion or mint are not claimable.
+     * Restricted method to withdraw accrued protocol fees: registration escrow of
+     * UTXOs whose locks reached `CollateralActive`, plus cooperative-unlock fees.
+     * Registration escrow still awaiting completion or mint is not included.
      * @param to_ the recipient of the fees
      *
-     * Emits a {UtxoRegistrationFeesClaimed} event.
+     * Emits a {FeesClaimed} event.
      */
-    function claimUtxoRegistrationFees(
+    function claimFees(
         address to_
     ) external onlyRole(TREASURER_ROLE) nonReentrant {
         if (to_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        uint256 amount = $.claimableUtxoRegistrationFees;
+        uint256 amount = $.claimableFees;
         if (amount == 0) revert ZeroValue();
-        $.claimableUtxoRegistrationFees = 0;
+        $.claimableFees = 0;
         SafeTransferLib.safeTransferETH(to_, amount);
-        emit UtxoRegistrationFeesClaimed(to_, amount);
+        emit FeesClaimed(to_, amount);
     }
 
     /**
@@ -977,10 +977,10 @@ contract SmartAccountsRegistry is
 
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
 
-        // ETH transfers last: cooperative fee to treasury, overpayment refunded.
+        // Cooperative fee accrues to the pull-claimed pool (no push to fail on),
+        // then the caller's overpayment is refunded.
         if (coopFee > 0) {
-            if ($.treasury == address(0)) revert ZeroAddress();
-            SafeTransferLib.safeTransferETH($.treasury, coopFee);
+            $.claimableFees += coopFee;
         }
         uint256 refund = msg.value - requiredValue;
         if (refund > 0) {

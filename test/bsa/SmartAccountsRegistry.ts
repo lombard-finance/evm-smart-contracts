@@ -1608,7 +1608,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeEtherBalance(treasury, 0n);
       await expect(tx).to.not.emit(sar, 'LockPending');
       // nothing is claimable by the operator until the mint
-      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(0n);
+      expect(await sar.claimableFees()).to.be.equal(0n);
 
       for (const vout of vouts) {
         // the outpoint is not in the global list at all: it is bound to an
@@ -1857,7 +1857,7 @@ describe('SmartAccountsRegistry', function () {
       }
 
       const totalSupplyBefore = await nativeLbtc.totalSupply();
-      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const claimableBefore = await sar.claimableFees();
       for (const vout of vouts) {
         const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
           txId,
@@ -1880,9 +1880,7 @@ describe('SmartAccountsRegistry', function () {
       }
       expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount * vouts.length);
       // the escrowed fees became claimable by the operator
-      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(
-        registrationFee * BigInt(vouts.length)
-      );
+      expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee * BigInt(vouts.length));
     });
 
     // A and B both pre-register the same outpoint; the Ledger binds it to B. A's
@@ -1945,7 +1943,7 @@ describe('SmartAccountsRegistry', function () {
           'UTXOAlreadyUsed'
         );
 
-        const claimableBefore = await sar.claimableUtxoRegistrationFees();
+        const claimableBefore = await sar.claimableFees();
         const tx = await sar.connect(treasury).releaseStrandedRegistrationFees(dstAddress, [{ txId, vout }]);
         // prettier-ignore
         await expect(tx)
@@ -1954,7 +1952,7 @@ describe('SmartAccountsRegistry', function () {
         // the escrow stays in the contract, it only becomes claimable
         await expect(tx).to.changeEtherBalance(sar, 0n);
         await expect(tx).to.changeEtherBalance(recipient, 0n);
-        expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
+        expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
 
         // the dead lock data is gone, so it cannot be released twice
         expect(await statusForAccount(vout, dstAddress)).to.be.equal(0); // Unknown
@@ -2053,37 +2051,34 @@ describe('SmartAccountsRegistry', function () {
       });
     });
 
-    it('claimUtxoRegistrationFees() treasurer withdraws fees of minted locks', async function () {
-      const claimable = await sar.claimableUtxoRegistrationFees();
+    it('claimFees() treasurer withdraws fees of minted locks', async function () {
+      const claimable = await sar.claimableFees();
       expect(claimable).to.be.greaterThan(0n); // accrued by the previous test
 
-      const tx = await sar.connect(treasury).claimUtxoRegistrationFees(signer1.address);
+      const tx = await sar.connect(treasury).claimFees(signer1.address);
       // prettier-ignore
       await expect(tx)
-        .to.emit(sar, 'UtxoRegistrationFeesClaimed')
+        .to.emit(sar, 'FeesClaimed')
         .withArgs(signer1.address, claimable);
       await expect(tx).to.changeEtherBalance(signer1, claimable);
       await expect(tx).to.changeEtherBalance(sar, -claimable);
-      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(0n);
+      expect(await sar.claimableFees()).to.be.equal(0n);
 
       // nothing left to claim
-      await expect(sar.connect(treasury).claimUtxoRegistrationFees(signer1.address)).to.be.revertedWithCustomError(
-        sar,
-        'ZeroValue'
-      );
+      await expect(sar.connect(treasury).claimFees(signer1.address)).to.be.revertedWithCustomError(sar, 'ZeroValue');
     });
 
-    it('claimUtxoRegistrationFees() rejects when called by not the treasurer', async function () {
+    it('claimFees() rejects when called by not the treasurer', async function () {
       // holding OPERATOR_ROLE is not enough: claiming has its own role
       for (const caller of [signer1, operator]) {
-        await expect(sar.connect(caller).claimUtxoRegistrationFees(caller.address))
+        await expect(sar.connect(caller).claimFees(caller.address))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
           .withArgs(caller.address, await sar.TREASURER_ROLE());
       }
     });
 
-    it('claimUtxoRegistrationFees() rejects the zero address recipient', async function () {
-      await expect(sar.connect(treasury).claimUtxoRegistrationFees(ethers.ZeroAddress)).to.be.revertedWithCustomError(
+    it('claimFees() rejects the zero address recipient', async function () {
+      await expect(sar.connect(treasury).claimFees(ethers.ZeroAddress)).to.be.revertedWithCustomError(
         sar,
         'ZeroAddress'
       );
@@ -2431,7 +2426,7 @@ describe('SmartAccountsRegistry', function () {
       await mine(registrationTimeLimit);
 
       const retained = registrationFee - registrationRefund;
-      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const claimableBefore = await sar.claimableFees();
       const tx = await sar.connect(recipient).reject([{ txId, vout }]);
       // prettier-ignore
       await expect(tx)
@@ -2440,7 +2435,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
       // what the operator spent posting the signatures stays behind for them
       await expect(tx).to.changeEtherBalance(sar, -registrationRefund);
-      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(retained);
+      expect((await sar.claimableFees()) - claimableBefore).to.be.equal(retained);
     });
 
     it('reject() of a completed utxo caps the refund at what was escrowed', async function () {
@@ -2453,7 +2448,7 @@ describe('SmartAccountsRegistry', function () {
       await setRegistrationParams(registrationFee * 3n, registrationTimeLimit, registrationFee * 2n);
       await mine(registrationTimeLimit);
 
-      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const claimableBefore = await sar.claimableFees();
       const tx = await sar.connect(recipient).reject([{ txId, vout }]);
       // capped: the depositor gets back the escrow, never more, and nothing is
       // retained because there is nothing left over
@@ -2462,7 +2457,7 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(sar, 'UtxoRegistrationFeeRefunded')
         .withArgs(dstAddress, txId, vout, registrationFee, 0n);
       await expect(tx).to.changeEtherBalance(recipient, registrationFee);
-      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(claimableBefore);
+      expect(await sar.claimableFees()).to.be.equal(claimableBefore);
       await setRegistrationParams();
     });
 
@@ -2480,7 +2475,7 @@ describe('SmartAccountsRegistry', function () {
 
       // an incoming LockConfirmed now takes the rejected path and does not
       // credit the operator any further (the escrow was already settled)
-      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const claimableBefore = await sar.claimableFees();
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
@@ -2494,7 +2489,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
       await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
-      expect(await sar.claimableUtxoRegistrationFees()).to.be.equal(claimableBefore);
+      expect(await sar.claimableFees()).to.be.equal(claimableBefore);
     });
 
     it('reject() by a third party does not touch the escrowed fee', async function () {
@@ -2519,7 +2514,7 @@ describe('SmartAccountsRegistry', function () {
         .connect(operator)
         .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
 
-      const claimableBefore = await sar.claimableUtxoRegistrationFees();
+      const claimableBefore = await sar.claimableFees();
       const { payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
         txId,
         vout,
@@ -2536,7 +2531,7 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       // ...and the fee still compensates the operator's processing costs
-      expect((await sar.claimableUtxoRegistrationFees()) - claimableBefore).to.be.equal(registrationFee);
+      expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
     });
 
     // The depositor half of the two-step flow is open to anyone, so an attacker
@@ -2834,7 +2829,7 @@ describe('SmartAccountsRegistry', function () {
       // Measures 23,607 at the time of writing, which is the worst case: the
       // residual is a fresh `utxoRefs` slot (the single-step flow already paid for
       // it at registration and only updates it here) plus the very first
-      // `claimableUtxoRegistrationFees` credit, less the refunds from deleting the
+      // `claimableFees` credit, less the refunds from deleting the
       // pending status and escrow records. Once that fee counter is non-zero the
       // overhead is materially smaller. The bound leaves room for a storage write
       // or two while still failing loudly if confirmation goes back to copying the
@@ -4866,11 +4861,14 @@ describe('SmartAccountsRegistry', function () {
         expect(await sarConfig.getCooperativeUnlockFee(1)).to.equal(expectedFee);
 
         const utxo = utxos[0];
+        const claimableBefore = await sar.claimableFees();
         const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
-        await expect(tx).to.changeEtherBalance(treasury, expectedFee);
+        // the fee accrues to the pull-claimed pool, not pushed to the treasury
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
       });
 
       it('multiple UTXOs: fee = constantFee + perDepositFee * count', async function () {
@@ -4880,12 +4878,14 @@ describe('SmartAccountsRegistry', function () {
 
         const indexes = [0, 1, 2];
         const totalValue = utxos[0].value + utxos[1].value + utxos[2].value;
+        const claimableBefore = await sar.claimableFees();
         const tx = await sar
           .connect(recipient)
           ['unlock(uint256[],uint256)'](indexes, totalValue, { value: expectedFee });
 
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -totalValue);
-        await expect(tx).to.changeEtherBalance(treasury, expectedFee);
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
       });
 
       it('perDepositFee scales linearly with UTXO count', async function () {
@@ -4911,15 +4911,17 @@ describe('SmartAccountsRegistry', function () {
         ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
       });
 
-      it('by txid:vout: correct fee paid to treasury', async function () {
+      it('by txid:vout: fee accrues to the claimable pool', async function () {
         const utxo = utxos[0];
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE;
+        const claimableBefore = await sar.claimableFees();
         const tx = await sar
           .connect(recipient)
           ['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: expectedFee });
 
         await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
-        await expect(tx).to.changeEtherBalance(treasury, expectedFee);
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
       });
     });
   });
@@ -5148,9 +5150,10 @@ describe('SmartAccountsRegistry', function () {
       }
     });
 
-    it('cooperativeUnlock by id sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
+    it('cooperativeUnlock by id sends UnlockedCooperative GMP and accrues the fee', async function () {
       const utxo = coopUtxos[0];
       const fee = await sarConfig.getCooperativeUnlockFee(1);
+      const claimableBefore = await sar.claimableFees();
 
       const rBody = getPayloadForAction(
         [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LockDiscardedAction.UnlockedCooperative],
@@ -5179,12 +5182,14 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(mailbox, 'MessageSent')
         .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
-      await expect(tx).to.changeEtherBalance(treasury, fee);
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
+      expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
     });
 
-    it('cooperativeUnlock by txid:vout sends UnlockedCooperative GMP and forwards fee to treasury', async function () {
+    it('cooperativeUnlock by txid:vout sends UnlockedCooperative GMP and accrues the fee', async function () {
       const utxo = coopUtxos[0];
       const fee = await sarConfig.getCooperativeUnlockFee(1);
+      const claimableBefore = await sar.claimableFees();
 
       const rBody = getPayloadForAction(
         [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LockDiscardedAction.UnlockedCooperative],
@@ -5215,7 +5220,8 @@ describe('SmartAccountsRegistry', function () {
         .to.emit(mailbox, 'MessageSent')
         .withArgs(LEDGER_CHAIN_ID, sar.address, ASSETS_MODULE_ADDRESS, (m: string) => regex.test(m));
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
-      await expect(tx).to.changeEtherBalance(treasury, fee);
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
+      expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
     });
 
     it('cooperativeUnlock multiple UTXOs charges constantFee + perDepositFee * count', async function () {
@@ -5223,10 +5229,12 @@ describe('SmartAccountsRegistry', function () {
       expect(fee).to.be.equal(CONSTANT_FEE + PER_DEPOSIT_FEE * BigInt(coopUtxoCount));
 
       const indexes = [...Array(coopUtxoCount).keys()];
+      const claimableBefore = await sar.claimableFees();
       const tx = await sar.connect(recipient)['unlock(uint256[],uint256)'](indexes, coopTotalDeposited, { value: fee });
 
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -coopTotalDeposited);
-      await expect(tx).to.changeEtherBalance(treasury, fee);
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
+      expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
     });
 
     it('cooperativeUnlock reverts with IncorrectFee when underpaying', async function () {
@@ -5239,14 +5247,15 @@ describe('SmartAccountsRegistry', function () {
 
     it('cooperativeUnlock refunds the surplus when overpaying', async function () {
       const fee = await sarConfig.getCooperativeUnlockFee(1);
+      const claimableBefore = await sar.claimableFees();
       const tx = await sar
         .connect(recipient)
         ['unlock(uint256[],uint256)']([0], coopUtxos[0].value, { value: fee + 1n });
-      // treasury gets exactly the fee; the extra wei is refunded, so the caller
-      // is out only the fee (excluding gas) and nothing stays in the registry
-      await expect(tx).to.changeEtherBalance(treasury, fee);
+      // the fee accrues to the claimable pool (not the treasury); the extra wei is
+      // refunded, so the caller is out only the fee (excluding gas)
+      await expect(tx).to.changeEtherBalance(treasury, 0n);
       await expect(tx).to.changeEtherBalance(recipient, -fee, { includeFee: false });
-      expect(await ethers.provider.getBalance(sar.address)).to.be.equal(0n);
+      expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
     });
 
     it('cooperativeUnlock with zero fee succeeds without ETH', async function () {
