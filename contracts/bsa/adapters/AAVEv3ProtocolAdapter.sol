@@ -60,7 +60,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
 
     /// @inheritdoc IDeFiProtocolAdapter
     /// @dev Pulls underlying from `msg.sender` (SAR), then `pool.supply` credits `owner_` with aTokens.
-    /// @return ABI-encoded `amount` supplied (decode with `abi.decode(ret, (uint256))`), for indexing.
+    /// @return Empty bytes; this adapter reports nothing worth forwarding.
     function deposit(
         address owner_,
         uint256 amount,

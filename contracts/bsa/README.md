@@ -151,9 +151,12 @@ deficit is covered or the limit is reached.
 ## Fee schedule (SarConfig)
 
 - `feeList` is append-only with strictly increasing timestamps and `nonce + 1`
-  ordering; `getFee` walks backward, so reading the current fee is O(1) — the
-  cost driver is entries *after* the queried timestamp, capped at one by
-  construction.
+  ordering; `getFee` walks backward from the newest entry, so its cost is the
+  number of entries *newer* than the queried timestamp. Nothing bounds how many
+  not-yet-applicable (future-dated) entries may be appended, and UTXO views query
+  a UTXO's historical `registrationTimestamp`, so the walk grows with the number
+  of fee entries added since that outpoint was registered — not O(1). The
+  accessor offers no pagination, so keep the schedule short.
 - `removeScheduledFee` drops only the not-yet-applicable tail (an applied fee is
   a matter of record — the Ledger may have built transactions against it). It
   exists to rescue a schedule frozen by a mistyped far-future timestamp, which

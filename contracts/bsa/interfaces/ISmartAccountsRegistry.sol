@@ -274,6 +274,7 @@ interface ISmartAccountsRegistry {
      * Adds a new defi protocol to the registry in order to
      * count the deposited collateral as funds under user control.
      *
+     * @dev Restricted to `DEFI_ADMIN_ROLE`.
      * @param protocol the defi protocol to add
      */
     function addDefiProtocol(address protocol) external;
@@ -303,7 +304,7 @@ interface ISmartAccountsRegistry {
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
-     * based on the rebalance strategy. Can be called by anyone.
+     * based on the rebalance strategy. Restricted to `REBALANCE_ADMIN_ROLE`.
      * This function allows current balance to be less that expected balance by amount of rebalance
      * threshold configured by contract admin.
      *
@@ -313,11 +314,14 @@ interface ISmartAccountsRegistry {
     function rebalance(address account, uint256 utxoLimit) external;
 
     /**
-     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
+     * @dev Unlocks the specified UTXOs from the account so the Token Operator executes the unlock on
+     * the Bitcoin side cooperatively. Requires `msg.value >= cooperativeFee + N * msgFee`: the
+     * per-message `msgFee` funds the Ledger notification, the `cooperativeFee` accrues to the
+     * registry's `claimableFees` (withdrawn by `TREASURER_ROLE` via `claimFees`); overpayment is refunded.
      *
      * @param utxoIndexes the indexes of the UTXOs to withdraw
-     * @param amount the total amount of BTC caller is willing to unlock
+     * @param amount expected total value of the referenced UTXOs; must equal it exactly, or 0 to skip
+     * the check (a non-zero mismatch reverts `WrongTotalUnlockAmount`)
      */
     function unlock(
         uint256[] calldata utxoIndexes,
@@ -325,8 +329,9 @@ interface ISmartAccountsRegistry {
     ) external payable;
 
     /**
-     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
+     * @dev Unlocks the specified UTXOs from the account so the Token Operator executes the unlock on
+     * the Bitcoin side cooperatively. Fees as in the index-based `unlock`; the `cooperativeFee`
+     * accrues to `claimableFees`, not paid to the Token Operator.
      *
      * @param utxos the UTXOs to withdraw
      */
@@ -338,7 +343,8 @@ interface ISmartAccountsRegistry {
      * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
      *
      * @param utxoIndexes the indexes of the UTXOs to withdraw
-     * @param amount the total amount of BTC caller is willing to unlock
+     * @param amount expected total value of the referenced UTXOs; must equal it exactly, or 0 to skip
+     * the check (a non-zero mismatch reverts `WrongTotalUnlockAmount`)
      */
     function unilateralUnlock(
         uint256[] calldata utxoIndexes,
