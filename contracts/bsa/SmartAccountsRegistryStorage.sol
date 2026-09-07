@@ -13,6 +13,9 @@ import {ISmartAccountsRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 /// free struct so linked libraries (`BsaAssets`) can take it as a parameter.
 /// @dev Free file-level type: the OZ upgrades plugin synthesizes a state variable,
 /// which interfaces disallow. Field order is on-chain layout — do not reorder.
+/// The `@custom:storage-location` below is deliberately file-level: per ERC-7201 it
+/// is therefore not attributed to a contract namespace, and the layout is instead
+/// pinned by `SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION` in `SmartAccountsRegistry`.
 /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
 /// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking

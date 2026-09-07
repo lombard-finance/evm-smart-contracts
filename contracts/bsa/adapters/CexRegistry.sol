@@ -19,7 +19,8 @@ contract CexRegistry is
 {
     using EnumerableSet for EnumerableSet.AddressSet;
 
-    struct TeeCexRegistryStorage {
+    /// @custom:storage-location erc7201:lombardfinance.storage.CexRegistry
+    struct CexRegistryStorage {
         EnumerableSet.AddressSet defiAccounts;
         mapping(address => address) parentDefiAccounts;
         mapping(address => AuthorizationConfig) configs;
@@ -68,9 +69,9 @@ contract CexRegistry is
     bytes32 public constant UPDATE_BALANCE_ACTION =
         keccak256("CexRegistry.updateBalance");
 
-    // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.TeeCexRegistry")) - 1)) & ~bytes32(uint256(0xff))
-    bytes32 private constant TEE_CEX_REGISTRY_STORAGE_LOCATION =
-        0x831903e6580fec54f387f74549e5756946aa2209f26b2929168049e37fcdad00;
+    // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.CexRegistry")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant CEX_REGISTRY_STORAGE_LOCATION =
+        0x27891fae0dbf771e9cc92afc268818e2dd79f22d2d012bd39ae9ff1b6dd85d00;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -100,7 +101,7 @@ contract CexRegistry is
     function authorizedReporter(
         address defiAddress
     ) external view returns (address) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -111,7 +112,7 @@ contract CexRegistry is
     function reportValidityTimeframe(
         address defiAddress
     ) external view returns (uint256) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -122,20 +123,20 @@ contract CexRegistry is
     function balanceStatus(
         address defiAddress
     ) external view returns (AuthorizedReport memory) {
-        return _getTeeCexRegistryStorage().reports[defiAddress];
+        return _getCexRegistryStorage().reports[defiAddress];
     }
 
     /// @inheritdoc IOffchainControlledRegistry
     function reporterConfig(
         address defiAddress
     ) external view returns (AuthorizationConfig memory) {
-        return _getTeeCexRegistryStorage().configs[defiAddress];
+        return _getCexRegistryStorage().configs[defiAddress];
     }
 
     /// @inheritdoc IOffchainControlledRegistry
     function setOperator(address operator_) external {
         address defiAddress = msg.sender;
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -151,7 +152,7 @@ contract CexRegistry is
         uint256 timestamp,
         bytes calldata proof
     ) external {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -201,7 +202,7 @@ contract CexRegistry is
         address defiAddress,
         address subAccount
     ) external {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -225,7 +226,7 @@ contract CexRegistry is
     ///      reporter one non-refreshable grace window before the balance reads
     ///      zero and enforcement can proceed. See bsa/README.md, "CexRegistry".
     function _invalidateReport(
-        TeeCexRegistryStorage storage $,
+        CexRegistryStorage storage $,
         address account
     ) private {
         AuthorizedReport storage report = $.reports[account];
@@ -247,7 +248,7 @@ contract CexRegistry is
         uint256 timestamp,
         bytes calldata proof
     ) external {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         bytes32 data = keccak256(
             abi.encode(
                 UPDATE_BALANCE_ACTION,
@@ -268,7 +269,7 @@ contract CexRegistry is
     function subAccountsNumber(
         address defiAddress
     ) external view returns (uint256) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -281,7 +282,7 @@ contract CexRegistry is
         uint256 start,
         uint256 end
     ) external view returns (address[] memory) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -292,7 +293,7 @@ contract CexRegistry is
     function requestBalanceUpdate(
         address defiAddress
     ) external onlyRole(OPERATOR_ROLE) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -311,7 +312,7 @@ contract CexRegistry is
             uint256 reportDeliveryTimeframe
         )
     {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         return (
             _proofValidityThreshold($),
             _balanceValidityTimeframe($),
@@ -332,7 +333,7 @@ contract CexRegistry is
         ) {
             revert InvalidTimeframe();
         }
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         emit TimingParamsChanged(
             _proofValidityThreshold($),
             proofValidityThreshold,
@@ -347,21 +348,21 @@ contract CexRegistry is
     }
 
     function _proofValidityThreshold(
-        TeeCexRegistryStorage storage $
+        CexRegistryStorage storage $
     ) private view returns (uint256) {
         uint256 val = $.proofValidityThreshold;
         return val == 0 ? PROOF_TIMESTAMP_VALIDITY_THRESHOLD : val;
     }
 
     function _balanceValidityTimeframe(
-        TeeCexRegistryStorage storage $
+        CexRegistryStorage storage $
     ) private view returns (uint256) {
         uint256 val = $.balanceValidityTimeframe;
         return val == 0 ? BALANCE_VALIDITY_TIMEFRAME : val;
     }
 
     function _reportDeliveryTimeframe(
-        TeeCexRegistryStorage storage $
+        CexRegistryStorage storage $
     ) private view returns (uint256) {
         uint256 val = $.reportDeliveryTimeframe;
         return val == 0 ? REPORT_DELIVERY_EXPECTED_TIMEFRAME : val;
@@ -374,7 +375,7 @@ contract CexRegistry is
         uint256 timestamp,
         bytes calldata proof
     ) external onlyRole(REPORTER_SETTER_ROLE) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (
             (block.timestamp < timestamp) ||
             ((block.timestamp - timestamp) > _proofValidityThreshold($))
@@ -412,7 +413,7 @@ contract CexRegistry is
     function unregisterReporter(
         address defiAddress
     ) external onlyRole(REPORTER_ADMIN_ROLE) {
-        TeeCexRegistryStorage storage $ = _getTeeCexRegistryStorage();
+        CexRegistryStorage storage $ = _getCexRegistryStorage();
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
@@ -453,7 +454,7 @@ contract CexRegistry is
     }
 
     function _updateBalance(
-        TeeCexRegistryStorage storage $,
+        CexRegistryStorage storage $,
         address defiAddress,
         uint256 balance,
         uint256 timestamp
@@ -478,13 +479,13 @@ contract CexRegistry is
         emit BalanceUpdated(defiAddress, balance, timestamp);
     }
 
-    function _getTeeCexRegistryStorage()
+    function _getCexRegistryStorage()
         private
         pure
-        returns (TeeCexRegistryStorage storage $)
+        returns (CexRegistryStorage storage $)
     {
         assembly {
-            $.slot := TEE_CEX_REGISTRY_STORAGE_LOCATION
+            $.slot := CEX_REGISTRY_STORAGE_LOCATION
         }
     }
 }
