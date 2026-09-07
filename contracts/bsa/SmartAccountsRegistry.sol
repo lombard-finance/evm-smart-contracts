@@ -489,7 +489,8 @@ contract SmartAccountsRegistry is
             );
 
             accountInfo_.utxoIds.pop();
-            // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
+            // Record deliberately kept (only the enumeration entry drops): the
+            // surrendered outpoint's evidence stays readable via getUTXODetails.
 
             spentAmount_ += value_;
         }
@@ -901,8 +902,9 @@ contract SmartAccountsRegistry is
             withdrawnAmount_ += utxo_.value;
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
-            utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
-            // delete $.utxos[account_][utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
+            utxoIds_.pop();
+            // Record deliberately kept (only the enumeration entry drops): the
+            // unlocked outpoint's evidence stays readable via getUTXODetails.
 
             _sendLockDiscarded(
                 $,
