@@ -2591,6 +2591,8 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.changeEtherBalance(recipient, 0n);
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
+      // the terminal rejection is announced for indexers
+      await expect(mintTx).to.emit(sar, 'LockRejected').withArgs(dstAddress, txId, vout);
       // ...and the fee still compensates the operator's processing costs
       expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
     });
@@ -4778,7 +4780,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(tx)
           .to.emit(sar, 'Unlocked')
-          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
         // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
@@ -4818,7 +4820,7 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(tx)
           .to.emit(sar, 'Unlocked')
-          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+          .withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
         // prettier-ignore
         await expect(tx)
           .to.emit(mailbox, 'MessageSent')
@@ -5016,7 +5018,7 @@ describe('SmartAccountsRegistry', function () {
         const claimableBefore = await sar.claimableFees();
         const tx = await sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: expectedFee });
 
-        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
         // the fee accrues to the pull-claimed pool, not pushed to the treasury
         await expect(tx).to.changeEtherBalance(treasury, 0n);
@@ -5071,7 +5073,7 @@ describe('SmartAccountsRegistry', function () {
           .connect(recipient)
           ['unlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }], { value: expectedFee });
 
-        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
         await expect(tx).to.changeEtherBalance(treasury, 0n);
         expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
       });
@@ -5132,7 +5134,7 @@ describe('SmartAccountsRegistry', function () {
 
       const tx = await sar.connect(recipient)['unilateralUnlock(uint256[],uint256)']([0], utxo.value);
       // prettier-ignore
-      await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+      await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, false);
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
@@ -5163,7 +5165,7 @@ describe('SmartAccountsRegistry', function () {
         .connect(recipient)
         ['unilateralUnlock((bytes32,uint32)[])']([{ txId: utxo.txId, vout: utxo.vout }]);
       // prettier-ignore
-      await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+      await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, false);
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
@@ -5224,7 +5226,7 @@ describe('SmartAccountsRegistry', function () {
         const tx = await sar
           .connect(recipient)
           ['unilateralUnlock(uint256[],uint256)']([0], utxo.value, { value: msgFee });
-        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, false);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
         await expect(tx).to.changeEtherBalance(mailbox, msgFee);
         await expect(tx).to.changeEtherBalance(recipient, -msgFee, { includeFee: false });
@@ -5328,7 +5330,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(sar, 'Unlocked')
-        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
@@ -5336,6 +5338,8 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
       await expect(tx).to.changeEtherBalance(treasury, 0n);
       expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
+      // the cooperative fee payment is logged (account, utxo count, amount)
+      await expect(tx).to.emit(sar, 'CooperativeUnlockFeePaid').withArgs(recipient, 1, fee);
     });
 
     it('cooperativeUnlock by txid:vout sends UnlockedCooperative GMP and accrues the fee', async function () {
@@ -5366,7 +5370,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(sar, 'Unlocked')
-        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
       // prettier-ignore
       await expect(tx)
         .to.emit(mailbox, 'MessageSent')
@@ -5374,6 +5378,8 @@ describe('SmartAccountsRegistry', function () {
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
       await expect(tx).to.changeEtherBalance(treasury, 0n);
       expect((await sar.claimableFees()) - claimableBefore).to.equal(fee);
+      // the cooperative fee payment is logged (account, utxo count, amount)
+      await expect(tx).to.emit(sar, 'CooperativeUnlockFeePaid').withArgs(recipient, 1, fee);
     });
 
     it('cooperativeUnlock multiple UTXOs charges constantFee + perDepositFee * count', async function () {
@@ -5421,7 +5427,7 @@ describe('SmartAccountsRegistry', function () {
       // prettier-ignore
       await expect(tx)
         .to.emit(sar, 'Unlocked')
-        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value);
+        .withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
       await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
     });
 

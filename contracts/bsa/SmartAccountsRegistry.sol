@@ -882,8 +882,7 @@ contract SmartAccountsRegistry is
         uint256 coopFee = action_ == LockDiscardedAction.UnlockedCooperative
             ? $.config.getCooperativeUnlockFee(count)
             : 0;
-        uint256 requiredValue = msgFee * count + coopFee;
-        if (msg.value < requiredValue) {
+        if (msg.value < msgFee * count + coopFee) {
             revert IncorrectFee();
         }
 
@@ -915,7 +914,13 @@ contract SmartAccountsRegistry is
                 msgFee
             );
 
-            emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit Unlocked(
+                account_,
+                utxo_.txId,
+                utxo_.vout,
+                utxo_.value,
+                action_ == LockDiscardedAction.UnlockedCooperative
+            );
             unchecked {
                 i--;
             }
@@ -935,8 +940,9 @@ contract SmartAccountsRegistry is
         // then the caller's overpayment is refunded.
         if (coopFee > 0) {
             $.claimableFees += coopFee;
+            emit CooperativeUnlockFeePaid(account_, count, coopFee);
         }
-        uint256 refund = msg.value - requiredValue;
+        uint256 refund = msg.value - (msgFee * count + coopFee);
         if (refund > 0) {
             SafeTransferLib.safeTransferETH(msg.sender, refund);
         }

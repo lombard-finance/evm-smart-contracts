@@ -706,6 +706,11 @@ library BsaAssets {
                 account,
                 ISmartAccountsRegistry.UTXOStatus.Rejected
             );
+            emit ISmartAccountsRegistry.LockRejected(
+                account,
+                lockMsg.txId,
+                lockMsg.vout
+            );
             return;
         }
 

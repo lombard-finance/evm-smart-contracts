@@ -41,11 +41,16 @@ interface ISmartAccountsRegistry {
         uint32 indexed vout,
         uint256 value
     );
+    /// @dev `cooperative` is true for the operator-assisted exit (`unlock`), false
+    ///      for the operator-independent `unilateralUnlock`. The stored status is
+    ///      `Unlocked` for both; otherwise the distinction rides only on the
+    ///      outbound GMP payload, so this field surfaces it on the registry's log.
     event Unlocked(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value
+        uint256 value,
+        bool cooperative
     );
     event LockPending(
         address indexed account,
@@ -82,6 +87,14 @@ interface ISmartAccountsRegistry {
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout
+    );
+
+    /// @dev Cooperative exit fee accrued to `claimableFees`. Emitted only when the
+    ///      configured fee is non-zero; `utxoCount` is the number of unlocked outpoints.
+    event CooperativeUnlockFeePaid(
+        address indexed account,
+        uint256 utxoCount,
+        uint256 amount
     );
 
     /// @dev Depositor pre-registered lock data (`SignaturesPending`). The same
