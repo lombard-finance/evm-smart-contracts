@@ -198,6 +198,13 @@ deficit is covered or the limit is reached.
   were called), **never refreshed while pending or lapsed unmet**: the balance
   is unknown for at most one grace window, then reads zero and the account is
   enforceable — perimeter churn cannot block `rebalance()` indefinitely.
+- **`requestBalanceUpdate` clamps its deadline to `max(now, validUntil) +
+  delivery`.** The delivery window is shorter than the validity window by
+  default, so a deadline armed from `now` while a report is fresh would expire
+  unseen behind that still-valid report; a later invalidation would then find a
+  non-zero, already-lapsed deadline, decline to arm a fresh one, and drop the
+  balance straight to zero — denying the grace window. Starting the window at the
+  report's expiry keeps the deadline from ever lapsing while its report is valid.
 - `registerReporter` preserves `config.operator`: the operator is the account's
   own choice via `setOperator`; a reporter rotation must not revoke it.
 - `OffchainAdapter.deposited()`: past `validUntil` the balance is *unknown*

@@ -898,6 +898,35 @@ describe('CexRegistry', () => {
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 
+      it('a premature update deadline does not deny the grace window on invalidation', async () => {
+        // Deliver a report; default timing has delivery (6h) < validity (10h).
+        const balance = randomBigInt(8);
+        const reportTs = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, reportTs, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, proof);
+        const validUntil = (await cexRegistry.balanceStatus(defiAccount.address)).validUntil;
+        const delivery = (await cexRegistry.getTimingParams()).reportDeliveryTimeframe;
+
+        // Operator requests an update while the report is valid: the clamp starts
+        // the window at the report's expiry, so the deadline outlives the report.
+        await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(
+          validUntil + delivery
+        );
+
+        // Advance past where the unclamped deadline (reportTs + delivery) would
+        // have lapsed, but keep the report valid: nothing changes.
+        await time.increaseTo(BigInt(reportTs) + delivery + 60n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // A perimeter change now invalidates the report. Pre-clamp the stale
+        // deadline would deny the grace window and drop the balance to zero; the
+        // clamped deadline is still pending, so the balance reads unknown (grace).
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(ethers.MaxUint256);
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+      });
+
       it('invalidation cannot block enforcement past one grace window', async () => {
         // Removing a sub-account is self-service, so if "unknown balance" were
         // permanent an underbacked account could front-run rebalance() forever.
@@ -1410,7 +1439,9 @@ describe('CexRegistry', () => {
       it('operator requests another update', async () => {
         const execTs = (await time.latest()) + 1;
         await time.setNextBlockTimestamp(execTs);
-        deadline = execTs + deadlineTimeframe;
+        // Clamped: the window starts from the standing report's expiry, not now,
+        // so the deadline cannot lapse while the report is still valid (L-07).
+        deadline = reportedTs + validity + deadlineTimeframe;
 
         await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
         expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
