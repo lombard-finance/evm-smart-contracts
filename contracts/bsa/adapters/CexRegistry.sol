@@ -31,6 +31,10 @@ contract CexRegistry is
         uint256 reportDeliveryTimeframe;
         uint256 proofValidityThreshold;
         uint256 balanceValidityTimeframe;
+        /// @dev Last accepted perimeter proof timestamp per sub-account. Each new
+        ///      proof must be strictly newer, so an earlier one cannot be replayed
+        ///      to pull the member back against later consent.
+        mapping(address => uint256) lastPerimeterProofTimestamp;
     }
 
     error UnknownDeFiAddress();
@@ -167,7 +171,10 @@ contract CexRegistry is
         }
         if (
             (block.timestamp < timestamp) ||
-            ((block.timestamp - timestamp) > _proofValidityThreshold($))
+            ((block.timestamp - timestamp) > _proofValidityThreshold($)) ||
+            // Strictly monotonic per sub-account, as {updateBalance} is: an
+            // earlier-signed proof cannot be replayed over later consent.
+            ($.lastPerimeterProofTimestamp[subAccount] >= timestamp)
         ) {
             revert DataTooOld();
         }
@@ -188,6 +195,7 @@ contract CexRegistry is
             revert InvalidProof();
         }
 
+        $.lastPerimeterProofTimestamp[subAccount] = timestamp;
         $.accountPerimeter[defiAddress].add(subAccount);
         $.parentDefiAccounts[subAccount] = defiAddress;
         emit SubAccountAdded(subAccount, defiAddress, oldParent);
