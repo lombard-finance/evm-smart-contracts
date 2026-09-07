@@ -384,7 +384,7 @@ contract SmartAccountsRegistry is
     ) external override nonReentrant returns (bytes memory) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (_msgSender() != address($.mailbox)) {
+        if (msg.sender != address($.mailbox)) {
             revert MailboxExpected();
         }
         if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
@@ -772,7 +772,7 @@ contract SmartAccountsRegistry is
     ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (lockPendingSet.defiAddress != _msgSender()) revert Unauthorized();
+        if (lockPendingSet.defiAddress != msg.sender) revert Unauthorized();
         if (lockPendingSet.elements.length == 0) revert EmptyArray();
         if (
             msg.value != $.utxoRegistrationFee * lockPendingSet.elements.length
