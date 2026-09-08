@@ -360,6 +360,36 @@ describe('CexRegistry', () => {
           .withArgs(defiAccount.address, reporter.address, validityTimeframe);
       });
 
+      it('registerReporter() accepts an ERC-1271 contract account as the DeFi account', async () => {
+        // A smart-contract wallet cannot sign with ECDSA itself; the proof is its
+        // owner's signature, which the wallet validates through isValidSignature.
+        const wallet = await ethers.deployContract('ERC1271WalletMock', [signer1.address]);
+        const walletAddr = await wallet.getAddress();
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexReporterProof(cexRegistry, signer1, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(walletAddr, reporter.address, ts, proof))
+          .to.emit(cexRegistry, 'ReporterConfigUpdated')
+          .withArgs(walletAddr, reporter.address, validityTimeframe);
+        expect(await cexRegistry.authorizedReporter(walletAddr)).to.equal(reporter.address);
+
+        // the wallet honours no key but its owner's
+        const wrong = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(walletAddr, reporter.address, ts, wrong))
+          .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+      });
+
+      it('registerReporter() rejects a contract account without ERC-1271', async () => {
+        // Nothing to call: a contract with no isValidSignature can never prove ownership.
+        const plain = await ethers.deployContract('TokenMock', ['Plain', 'PLN', 8]);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexReporterProof(cexRegistry, signer1, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(await plain.getAddress(), reporter.address, ts, proof))
+          .to.be.reverted;
+      });
+
       it('authorizedReporter() returns the registered reporter', async () => {
         expect(await cexRegistry.authorizedReporter(defiAccount.address)).to.equal(reporter.address);
       });
@@ -443,11 +473,13 @@ describe('CexRegistry', () => {
             .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
         });
 
-        it('reverts when the proof is invalid', async () => {
+        it('reverts when the proof is malformed', async () => {
+          // A signature ECDSA cannot even parse surfaces the library's error; a
+          // well-formed signature from the wrong key is the `Unauthorized` case above.
           const ts = (await time.latest()) - 1;
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, '0x01'))
-            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+            .to.be.revertedWithCustomError(cexRegistry, 'ECDSAInvalidSignatureLength');
         });
 
         it('reverts when called without REPORTER_SETTER_ROLE', async () => {
@@ -827,10 +859,12 @@ describe('CexRegistry', () => {
         });
 
         it('reverts when the proof is empty', async () => {
+          // An unparseable signature surfaces the ECDSA library's error; a
+          // well-formed one from the wrong key is the `InvalidProof` case above.
           const ts = (await time.latest()) - 1;
           // prettier-ignore
           await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, '0x'))
-            .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+            .to.be.revertedWithCustomError(cexRegistry, 'ECDSAInvalidSignatureLength');
         });
 
         it('reverts when re-adding the same sub-account to the same parent', async () => {

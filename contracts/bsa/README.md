@@ -179,6 +179,15 @@ deficit is covered or the limit is reached.
   discriminator, `registerReporter` and `addAccountToPerimeter` signed identical
   four-field digests — naming `R` as your reporter also authorized `R` to pull
   you into its own perimeter.
+- **Signers may be contract accounts.** `_checkProof` defers to the shared
+  `EIP1271SignatureUtils.checkSignature`: an EOA — including an EIP-7702-delegated
+  one, judged by its own key — verifies via ECDSA; any other contract via ERC-1271
+  `isValidSignature`. That call is a `view`, hence a staticcall, so a contract
+  authority cannot reenter the registry from inside the check. The library is
+  shared and deliberately left as-is, so an *unparseable* signature surfaces
+  ECDSA's own error (`ECDSAInvalidSignatureLength`) rather than the registry's,
+  and a contract without ERC-1271 reverts raw; a well-formed signature from the
+  wrong key still yields `Unauthorized` / `InvalidProof`.
 - **Reports are strictly monotonic** (`reportedTimestamp >= timestamp` refused).
   `updateBalance` is permissionless (the reporter's signature is the
   authorization), so equal timestamps would allow replaying an old proof, and

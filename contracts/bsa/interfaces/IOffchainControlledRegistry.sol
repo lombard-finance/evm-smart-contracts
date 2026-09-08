@@ -78,7 +78,7 @@ interface IOffchainControlledRegistry {
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @param balance The new balance of the DeFi account
     /// @param timestamp The timestamp when this balance was calculated
-    /// @param proof The proof provided by reporter
+    /// @param proof The proof provided by reporter (EOA or ERC-1271 contract signature)
     function updateBalance(
         address defiAddress,
         uint256 balance,
@@ -102,7 +102,8 @@ interface IOffchainControlledRegistry {
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @param reporter The reporter address
     /// @param timestamp The timestamp used to generate the proof
-    /// @param proof The proof of ownership over DeFi account
+    /// @param proof The proof of ownership over DeFi account: its EOA signature, or an
+    ///        ERC-1271 signature when the account is a contract
     function registerReporter(
         address defiAddress,
         address reporter,
