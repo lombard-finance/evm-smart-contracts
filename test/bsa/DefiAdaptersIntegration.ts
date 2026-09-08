@@ -16,6 +16,7 @@ import {
   AccessManagerStub,
   BsaAssets,
   FluidProtocolT1Adapter,
+  FluidResolverRevertingMock,
   FluidProtocolT3Adapter,
   IFluidVaultResolver,
   IMorpho,
@@ -574,6 +575,30 @@ describe('BsaDefiAdapters', () => {
       expect(deposited).to.closeTo(amount, 1n);
     });
 
+    it('deposited() survives a reverting positionByNftId via the oracle-free raw fallback', async () => {
+      // positionByNftId assembles a full vault snapshot, including an oracle read
+      // that can revert. A resolver double that reverts there but forwards the raw
+      // storage views drives the adapter's fallback against real vault storage.
+      const revertingResolver = await deployContract<FluidResolverRevertingMock>(
+        'FluidResolverRevertingMock',
+        [fluidResolverAddress],
+        false
+      );
+      const fallbackAdapter = (await deployContract<FluidProtocolT1Adapter>(
+        'FluidProtocolT1Adapter',
+        [sar, await revertingResolver.getAddress(), fluidVaultT1Address, 'fluid adapter', MAX_FLUID_POSITIONS],
+        false
+      )) as FluidProtocolT1Adapter & Addressable;
+
+      // The primary path is unavailable on this resolver...
+      await expect(revertingResolver.positionByNftId(1n)).to.be.revertedWith('oracle unavailable');
+      // ...yet the read does not blind: the raw BigMath decode scaled by the vault's
+      // exchange price reproduces the real resolver's figure exactly.
+      const expected = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(expected).to.be.gt(0n);
+      expect(await fallbackAdapter.deposited(wbtcHolder.address)).to.be.eq(expected);
+    });
+
     it('deposit refuses a recipient that cannot receive the position NFT', async () => {
       // The position NFT *is* control of the collateral: handing it to a contract
       // that cannot take delivery of it would leave the position unmanageable and
@@ -795,6 +820,26 @@ describe('BsaDefiAdapters', () => {
 
       const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
+    });
+
+    it('deposited() survives a reverting positionByNftId via the oracle-free raw fallback', async () => {
+      // Same guarantee as T1: the base adapter's fallback is shared, and the T3
+      // vault's position word uses the same layout, so the raw decode must match.
+      const revertingResolver = await deployContract<FluidResolverRevertingMock>(
+        'FluidResolverRevertingMock',
+        [fluidResolverAddress],
+        false
+      );
+      const fallbackAdapter = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, await revertingResolver.getAddress(), fluidVaultT3Address, 'fluid adapter', MAX_FLUID_POSITIONS],
+        false
+      )) as FluidProtocolT3Adapter & Addressable;
+
+      await expect(revertingResolver.positionByNftId(1n)).to.be.revertedWith('oracle unavailable');
+      const expected = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(expected).to.be.gt(0n);
+      expect(await fallbackAdapter.deposited(wbtcHolder.address)).to.be.eq(expected);
     });
 
     it('deposit refuses a recipient that cannot receive the position NFT', async () => {

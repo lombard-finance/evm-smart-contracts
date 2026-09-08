@@ -77,6 +77,23 @@ contract MockFluidResolverFactory is IFluidVaultResolver, IFluidVaultFactory {
         p.borrow = _borrowOf[nftId];
     }
 
+    // Raw storage views are only reached by the oracle-free fallback, which the
+    // always-succeeding positionByNftId above never triggers here.
+    function getPositionDataRaw(
+        address,
+        uint256
+    ) external pure returns (uint256) {
+        return 0;
+    }
+
+    function getTickDataRaw(address, int256) external pure returns (uint256) {
+        return 0;
+    }
+
+    function getVaultVariables2Raw(address) external pure returns (uint256) {
+        return 0;
+    }
+
     // --- IFluidVaultFactory (IERC721Enumerable) ---
 
     function balanceOf(address) external view returns (uint256) {
