@@ -15,6 +15,7 @@ import {
   AAVEv4ProtocolAdapter,
   AccessManagerStub,
   BsaAssets,
+  BsaDepositAdapterMock,
   FluidProtocolT1Adapter,
   FluidProtocolT3Adapter,
   IFluidVaultResolver,
@@ -26,7 +27,8 @@ import {
   MintableERC20,
   MorphoProtocolAdapter,
   SarConfig,
-  SmartAccountsRegistry
+  SmartAccountsRegistry,
+  TokenMock
 } from '../../typechain-types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
@@ -175,6 +177,26 @@ describe('BsaDefiAdapters', () => {
         false
       );
       aave3Adapter.address = await aave3Adapter.getAddress();
+    });
+
+    it('deploy rejects a token Aave has not listed (zero aToken)', async () => {
+      // A token deployed on this fork cannot be listed on real Aave, so its
+      // reserve data reads back all-zero. The constructor must refuse it rather
+      // than cache a zero aToken and blind every balance read via balanceOf(0).
+      const unlisted = await deployContract<TokenMock>('TokenMock', ['Unlisted', 'UNL', 8], false);
+      // Any contract exposing `token()` stands in for the registry the adapter reads.
+      const standIn = await deployContract<BsaDepositAdapterMock>(
+        'BsaDepositAdapterMock',
+        [await unlisted.getAddress(), 'stand-in'],
+        false
+      );
+      const factory = await ethers.getContractFactory('AAVEv3ProtocolAdapter');
+      await expect(factory.deploy(await standIn.getAddress(), aaveV3Address, 'aave3')).to.be.revertedWithCustomError(
+        factory,
+        'ZeroAddress'
+      );
+      // ...whereas the listed asset above cached a live aToken
+      expect(await aave3Adapter.spToken()).to.not.equal(ethers.ZeroAddress);
     });
 
     it('account with 0 balance', async () => {
