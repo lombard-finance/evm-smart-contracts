@@ -477,6 +477,34 @@ describe('BsaDefiAdapters', () => {
         expect(await loanAdapter.deposited(cbbtcHolder.address)).to.be.eq(0n);
       });
 
+      it('deposited() prices shares against virtually accrued totals, exactly as Morpho will realize them', async () => {
+        // Morpho's stored totals refresh only on state-changing calls, so between
+        // them the same shares convert to fewer assets than the position is worth.
+        // Compare, at one timestamp, the read with NO interaction against the read
+        // right after Morpho realizes the accrual: they must agree to the wei.
+        const at = (await time.latest()) + 30 * 24 * 60 * 60;
+
+        const snap = await takeSnapshot();
+        await time.setNextBlockTimestamp(at);
+        await morpho.connect(deployer).accrueInterest(loanMarket);
+        const realized = await loanAdapter.deposited(wbtcHolder.address);
+        // guard against a vacuous 0 == 0: the holder must actually hold a position
+        expect(realized).to.be.gt(0n);
+        await snap.restore();
+
+        // same timestamp, storage totals still stale — no accrueInterest, no supply/withdraw
+        await time.increaseTo(at);
+        const live = await loanAdapter.deposited(wbtcHolder.address);
+        expect(live).to.be.eq(realized);
+
+        // ...and converting against the stale stored totals would have understated it
+        const [supplyShares] = await morpho.position(loanMarketId, wbtcHolder.address);
+        const stale = await morpho.market(loanMarketId);
+        // Morpho's toAssetsDown: shares * (totalAssets + 1) / (totalShares + 1e6)
+        const staleAssets = (supplyShares * (stale.totalSupplyAssets + 1n)) / (stale.totalSupplyShares + 1_000_000n);
+        expect(staleAssets).to.be.lt(live);
+      });
+
       it('deposited grows as the market accrues interest', async () => {
         const before = await loanAdapter.deposited(wbtcHolder.address);
         await time.increase(30 * 24 * 60 * 60);

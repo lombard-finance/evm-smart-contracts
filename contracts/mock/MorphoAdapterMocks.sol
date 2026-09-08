@@ -7,6 +7,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Id, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
 import {SharesMathLib} from "@morpho-org/morpho-blue/src/libraries/SharesMathLib.sol";
+import {MorphoStorageLib} from "@morpho-org/morpho-blue/src/libraries/periphery/MorphoStorageLib.sol";
 import {IDeFiProtocolAdapter} from "../bsa/interfaces/IDeFiProtocolAdapter.sol";
 
 /// @dev Minimal Morpho Blue stand-in for unit tests: tracks both sides of a
@@ -33,6 +34,9 @@ contract MockMorphoForAdapter {
 
     mapping(bytes32 => mapping(address => MockPosition)) internal positions;
     mapping(bytes32 => MockMarket) internal markets;
+    /// @dev Values served by {extSloads}, keyed by the slot Morpho Blue itself
+    ///      would use, so `MorphoLib`/`MorphoBalancesLib` reads work unchanged.
+    mapping(bytes32 => bytes32) internal slotValues;
 
     /// @dev Return order mirrors Morpho Blue: supply shares, borrow shares, collateral.
     function position(
@@ -59,6 +63,16 @@ contract MockMorphoForAdapter {
             0, // lastUpdate
             0 // fee
         );
+    }
+
+    /// @dev Raw slot reads, as Morpho Blue exposes them; backs `MorphoLib.supplyShares`.
+    function extSloads(
+        bytes32[] calldata slots
+    ) external view returns (bytes32[] memory res) {
+        res = new bytes32[](slots.length);
+        for (uint256 i; i < slots.length; ++i) {
+            res[i] = slotValues[slots[i]];
+        }
     }
 
     function supplyCollateral(
@@ -91,6 +105,13 @@ contract MockMorphoForAdapter {
             m.totalSupplyShares
         );
         positions[id][onBehalf].supplyShares += shares;
+        // Mirror the real position slot so library reads via extSloads see it.
+        slotValues[
+            MorphoStorageLib.positionSupplySharesSlot(
+                marketParams.id(),
+                onBehalf
+            )
+        ] = bytes32(positions[id][onBehalf].supplyShares);
         m.totalSupplyAssets += uint128(assets);
         m.totalSupplyShares += uint128(shares);
         return (assets, shares);
