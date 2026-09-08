@@ -282,6 +282,20 @@ zero floor is no floor: the vault could take the tokens and mint nothing while
 the deposit still reported success — the registry would count the amount as
 deposited and read the account as underbacked.
 
+### Aave v3
+
+The constructor caches the position token from `getReserveData(token)` and
+**rejects a zero result**. Aave returns an all-zero struct for an asset it has
+not listed rather than reverting, so without the check construction would
+succeed with a zero `spToken` and every `deposited()` would call `balanceOf(0)`,
+which reverts in the ABI decoder — and because the registry's balance loop
+has no try/catch, that blinds *every* account's read (and the rebalance path),
+not just depositors using Aave. Registration cannot catch it: the only
+venue-facing check compares the adapter's token against the registry's own,
+which the constructor read from that same registry. The cached `spToken` is
+guaranteed non-zero, so a reserve delisted after deployment still reads the
+existing aToken's balance rather than reverting.
+
 ### Aave v4
 
 `ISpoke.ReservePrefix` decodes only `underlying` and `hub` — the two fields the
