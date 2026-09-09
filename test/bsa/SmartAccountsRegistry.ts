@@ -2551,6 +2551,10 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
       expect(await sar.claimableFees()).to.be.equal(claimableBefore);
+      // the refused mint is announced, but the rejection act was announced by
+      // reject() above and must not be repeated here
+      await expect(mintTx).to.emit(sar, 'MintRejected').withArgs(dstAddress, txId, vout);
+      await expect(mintTx).to.not.emit(sar, 'LockRejected');
     });
 
     it('reject() by a third party does not touch the escrowed fee', async function () {
@@ -2591,8 +2595,9 @@ describe('SmartAccountsRegistry', function () {
       await expect(mintTx).to.changeEtherBalance(recipient, 0n);
       await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
       expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
-      // the terminal rejection is announced for indexers
+      // the mismatch is a rejection act (LockRejected) and it refuses the mint (MintRejected)
       await expect(mintTx).to.emit(sar, 'LockRejected').withArgs(dstAddress, txId, vout);
+      await expect(mintTx).to.emit(sar, 'MintRejected').withArgs(dstAddress, txId, vout);
       // ...and the fee still compensates the operator's processing costs
       expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
     });
@@ -2781,6 +2786,10 @@ describe('SmartAccountsRegistry', function () {
         const mintTx = await mailbox.connect(operator).deliverAndHandle(payloadDC, proofDC);
         await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
         expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
+        // announced as a refused mint only: the victim's reject() already
+        // announced the rejection act itself
+        await expect(mintTx).to.emit(sar, 'MintRejected').withArgs(dstAddress, txId, vout);
+        await expect(mintTx).to.not.emit(sar, 'LockRejected');
       });
 
       it('a LockConfirmed naming an account with no record does not mint or misdirect', async function () {
