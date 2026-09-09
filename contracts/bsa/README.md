@@ -150,9 +150,12 @@ deficit is covered or the limit is reached.
 
 ## Fee schedule (SarConfig)
 
-- `feeList` is append-only with strictly increasing timestamps and `nonce + 1`
-  ordering; `getFee` walks backward from the newest entry, so its cost is the
-  number of entries *newer* than the queried timestamp. Nothing bounds how many
+- `feeList` keeps strictly increasing timestamps and `nonce + 1` ordering. Every
+  entry that has come into effect is **immutable** — appended once, never edited
+  or removed — so the applied history is a permanent record; only the
+  *not-yet-applicable* tail can be popped (see `removeScheduledFee` below).
+  `getFee` walks backward from the newest entry, so its cost is the number of
+  entries *newer* than the queried timestamp. Nothing bounds how many
   not-yet-applicable (future-dated) entries may be appended, and UTXO views query
   a UTXO's historical `registrationTimestamp`, so the walk grows with the number
   of fee entries added since that outpoint was registered — not O(1). The
