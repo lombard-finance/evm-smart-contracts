@@ -17,6 +17,7 @@
     "lombard": {
       "ProxyFactory_general": "0xA24b1EB85810F68153721007E5A57d495C117918",
       "ProxyFactory_strategies": "0x4cfdca28291f796e4ad511521c90da56206b075d",
+      "RateLimitsV2": "0xCABadBF260FA051eaF5dA09cBf359865B49D1bCF",
       "StakedLBTC": "0x8236a87084f8B84306f72007F36F2618A5634494",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
@@ -62,10 +63,10 @@
       "LombardCrossChainVaultAdapter_btcoc": "0x33d25a5766708e84a55004b63f9affd97c96a5e8",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
-        "LombardTokenPool_BTCb": ""
+        "LombardVerifier": "0xEFE78f75c563173a46c1CE5317207fCF79f02f00",
+        "AdvancedPoolHooks": "0x5A05a3a70A25F3D5aFe3833AB1331F00EC49E818",
+        "LombardTokenPool_LBTC": "0x626BdEe51E85A127eb6A08ed79c68a4b7AC80b4A",
+        "LombardTokenPool_BTCb": "0xD7012F3Fda127e45022175b2C92933823A1868ea"
       }
     },
     "stakeAndBake": {
@@ -111,6 +112,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "0xa7917e7C4A5B420dA08889710e3c70D34163c6d7",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -164,6 +166,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "0x585eCE4942771cCe91bf3D32A019b2E02c5Bb68B",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -185,9 +188,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0x2A70CbF60a9252Ff312719885088283f930750BA",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0xE9BBa975c6D582aC90556e9c7E94174e051c7cE9",
+        "AdvancedPoolHooks": "0xF5Ef5a5Af6AbaC34Cb691620aa54Fc05E954e93c",
+        "LombardTokenPool_LBTC": "0xcFEAc622BC6464acC759ACd9741a6D78F8b0d3Cd"
       }
     },
     "stakeAndBake": {
@@ -211,6 +214,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -224,9 +228,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0xc6c22D4Be6Cc50E6D01BD6325b6cD715A52f8154",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0xA33dD02dB71248e383A615C9A11410Cf049aE99B",
+        "AdvancedPoolHooks": "0x19cF8Ad6Ca6F5Cfa313f2688cA7B1bd06c381D66",
+        "LombardTokenPool_LBTC": "0x80a896645b74eCF4B42C448BfB3B267417EC572b"
       }
     },
     "layerZero": {
@@ -247,6 +251,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -263,9 +268,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0x775C438b07d5667aEFa3DE493A7cc2Df3a199E99",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0xbB8c6Ee65abbEb148FAe81537E446ecBe3F65d93",
+        "AdvancedPoolHooks": "0x0bb606e85c7F25D07aeF61928C7B25C3C54470Cc",
+        "LombardTokenPool_LBTC": "0xb635E62Ab22e0869e0D3770c017E781e3fA38263"
       }
     },
     "cubist": {
@@ -281,6 +286,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1"
     },
     "layerZero": {
@@ -296,6 +302,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -308,9 +315,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0x9Ef2919f333Cdf13Fb609C0341bE0c852f691788",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0x6ebe222a56Ee24421ad2BB78b7c88648C9954006",
+        "AdvancedPoolHooks": "0xE4B5166b1D60C2208A934176522461c470A37d56",
+        "LombardTokenPool_LBTC": "0x0AD276a2b14Eb450897aCD100fe530e88D656f02"
       }
     },
     "layerZero": {
@@ -357,6 +364,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -374,10 +382,10 @@
       "LombardTokenPoolV2_nativeLBTC": "0xf1fc1bE000Db6fa2193aB75E461a5603400d031F",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
-        "LombardTokenPool_BTCb": ""
+        "LombardVerifier": "0xaBb9629eAE3fa0992d98B95217d49F7DDC4C4517",
+        "AdvancedPoolHooks": "0xAF771d0Fc6bd49ededaa2e09fd431b0d98FdAeec",
+        "LombardTokenPool_LBTC": "0xBb92c89608cFAbdAb47aAFb0954D98f13576AD68",
+        "LombardTokenPool_BTCb": "0x5E35B194e8895A8B078399f90276c78039c915f1"
       }
     },
     "cubist": {
@@ -393,6 +401,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -405,9 +414,9 @@
       "LombardTokenPoolV2_stakedLBTC": "0xAe5E2940Fc01C0f8076D36749509C75E43da0C70",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": ""
+        "LombardVerifier": "0x67927d7eA19F9A1053f4f5BBdf827Ed9870F1a1B",
+        "AdvancedPoolHooks": "0x4CBD8802465F690e7637454783955fA8E6D0c4bc",
+        "LombardTokenPool_LBTC": "0x1FB92ABC4958FBfFa87f60b1470d47a8D23cb6c8"
       }
     },
     "layerZero": {
@@ -452,6 +461,7 @@
     "lombard": {
       "ProxyFactory_general": "0xA24b1EB85810F68153721007E5A57d495C117918",
       "ProxyFactory_strategies": "0x4cfdca28291f796e4ad511521c90da56206b075d",
+      "RateLimitsV2": "0xb2fB032DaCE7AAE3d5749cCd67DA4dd12034AE5A",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
@@ -482,7 +492,7 @@
         "LombardVerifier": "0x6bc15D7930839Ec18A57F6f7dF72aE1B439D077f",
         "AdvancedPoolHooks": "0xa9FC147f45239b56781D09ec748df194d54A7913",
         "LombardTokenPool_LBTC": "0x07f983EC8B1bDE40bC76501f34703758484fcd10",
-        "LombardTokenPool_BTCb": ""
+        "LombardTokenPool_BTCb": "0xaBb9629eAE3fa0992d98B95217d49F7DDC4C4517"
       }
     },
     "cubist": {
@@ -498,6 +508,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -515,10 +526,10 @@
       "LombardTokenPoolV2_nativeLBTC": "0xAe5E2940Fc01C0f8076D36749509C75E43da0C70",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
-        "LombardTokenPool_BTCb": ""
+        "LombardVerifier": "0x5aDBb45BCCDFe663C8F77742737705Ac67b77a3B",
+        "AdvancedPoolHooks": "0x3Ad56169355AcDA9261751285A48Ca2dFeB513e9",
+        "LombardTokenPool_LBTC": "0xdBa5238aF3644c64D3A2f2bEd4577Dd487bEed44",
+        "LombardTokenPool_BTCb": "0x1d4c47B1968291d07ed90352DEE2618D1D8A0009"
       }
     },
     "cubist": {
@@ -534,6 +545,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -551,10 +563,10 @@
       "LombardTokenPoolV2_nativeLBTC": "0xc6c22D4Be6Cc50E6D01BD6325b6cD715A52f8154",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
-        "LombardTokenPool_BTCb": ""
+        "LombardVerifier": "0xb2fB032DaCE7AAE3d5749cCd67DA4dd12034AE5A",
+        "AdvancedPoolHooks": "0x64c8675FaA1527eaDe17F83C9979Ee843d60f243",
+        "LombardTokenPool_LBTC": "0xbf891A3ABB4E96f686ecAf338B23ca60A37B13D3",
+        "LombardTokenPool_BTCb": "0x19F07cC899f86f78D204cC039cA3412e9a80BB77"
       }
     },
     "cubist": {
@@ -570,6 +582,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -587,10 +600,10 @@
       "LombardTokenPoolV2_nativeLBTC": "0xa9FC147f45239b56781D09ec748df194d54A7913",
       "v2.1": {
         "VersionedVerifierResolver": "0xd314336866369adf98EDC14F95Ed05eD87CC74A8",
-        "LombardVerifier": "",
-        "AdvancedPoolHooks": "",
-        "LombardTokenPool_LBTC": "",
-        "LombardTokenPool_BTCb": ""
+        "LombardVerifier": "0x19cF8Ad6Ca6F5Cfa313f2688cA7B1bd06c381D66",
+        "AdvancedPoolHooks": "0x80a896645b74eCF4B42C448BfB3B267417EC572b",
+        "LombardTokenPool_LBTC": "0xaBb9629eAE3fa0992d98B95217d49F7DDC4C4517",
+        "LombardTokenPool_BTCb": "0xAF771d0Fc6bd49ededaa2e09fd431b0d98FdAeec"
       }
     },
     "cubist": {
@@ -633,6 +646,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "RateLimitsV2": "",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
       "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
