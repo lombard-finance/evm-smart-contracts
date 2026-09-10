@@ -8,6 +8,7 @@ import {
   BSA_LOCK_CONFIRMED_SELECTOR,
   BSA_LOCK_DISCARDED_MSG_SELECTOR,
   BTC_STAKING_MODULE_ADDRESS,
+  calcFee,
   CHAIN_ID,
   deployContract,
   deployContractWithExternalLibs,
@@ -270,6 +271,10 @@ describe('SmartAccountsRegistry', function () {
 
     it('getCooperativeUnlockFee() - initially zero', async function () {
       expect(await sarConfig.getCooperativeUnlockFee(5)).to.be.equal(0n);
+    });
+
+    it('rebalanceThreshold()', async function() {
+      expect(await sar.rebalanceThreshold()).to.be.equal(100n);
     });
   });
 
@@ -5025,6 +5030,100 @@ describe('SmartAccountsRegistry', function () {
         expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
       });
 
+      it('Excess fees are returned to the sender', async function () {
+        const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * 1n;
+        expect(await sarConfig.getCooperativeUnlockFee(1)).to.equal(expectedFee);
+
+        const utxo = utxos[0];
+        const claimableBefore = await sar.claimableFees();
+        const tx = await sar
+          .connect(recipient)
+          ['unlock(uint256[],uint256)']([0], utxo.value, { value: expectedFee + 1n });
+
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
+        // the fee accrues to the pull-claimed pool, not pushed to the treasury
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(expectedFee);
+      });
+
+      it('Unlock 1 UTXO when GMP fees > 0', async function () {
+        // enable fee for SAR
+        await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, false);
+        const weiPerByte = 10n;
+        await mailbox.connect(owner).setFee(weiPerByte);
+
+        // get the message
+        const utxo = utxos[0];
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LockDiscardedAction.UnlockedCooperative],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+
+        // calc gmp fees
+        const { fee } = calcFee(rBody, weiPerByte);
+        expect(fee).to.be.gt(0n);
+        const unlockFees = CONSTANT_FEE + PER_DEPOSIT_FEE;
+
+        // prettier-ignore
+        await expect(
+          sar.connect(recipient)['unlock(uint256[],uint256)']([0], utxo.value, { value: unlockFees + fee - 1n })
+        ).to.be.revertedWithCustomError(sar, 'IncorrectFee');
+
+        const claimableBefore = await sar.claimableFees();
+        const tx = await sar
+          .connect(recipient)
+          ['unlock(uint256[],uint256)']([0], utxo.value, { value: unlockFees + fee + 1n });
+
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -utxo.value);
+        // the fee accrues to the pull-claimed pool, not pushed to the treasury
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(unlockFees);
+        // Mailbox received gmp fees
+        await expect(tx).to.changeEtherBalance(mailbox, fee);
+        // Fee overpayment is refunded to the sender
+        await expect(tx).to.changeEtherBalance(recipient, -(unlockFees + fee));
+      });
+
+      it('Unlock multiple UTXO when GMP fees > 0', async function () {
+        // enable fee for SAR
+        await mailbox.connect(owner).setSenderConfig(sar.address, 4 + 32 * 5 + 32 * 2 + 128 * 5, false);
+        const weiPerByte = 10n;
+        await mailbox.connect(owner).setFee(weiPerByte);
+
+        // get the message
+        const utxo = utxos[0];
+        const rBody = getPayloadForAction(
+          [encode(['bytes32'], [utxo.txId]), utxo.vout, utxo.value, LockDiscardedAction.UnlockedCooperative],
+          BSA_LOCK_DISCARDED_MSG_SELECTOR
+        );
+
+        // calc gmp fees
+        const { fee } = calcFee(rBody, weiPerByte);
+        expect(fee).to.be.gt(0n);
+        const unlockFees = CONSTANT_FEE + PER_DEPOSIT_FEE * 2n;
+        const totalFee = unlockFees + fee * 2n;
+
+        const claimableBefore = await sar.claimableFees();
+        const tx = await sar.connect(recipient)['unlock((bytes32,uint32)[])'](
+          [
+            { txId: utxos[0].txId, vout: utxos[0].vout },
+            { txId: utxos[1].txId, vout: utxos[1].vout }
+          ],
+          { value: totalFee }
+        );
+
+        await expect(tx).to.emit(sar, 'Unlocked').withArgs(recipient, utxo.txId, utxo.vout, utxo.value, true);
+        await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, -(utxos[0].value + utxos[1].value));
+        // the fee accrues to the pull-claimed pool, not pushed to the treasury
+        await expect(tx).to.changeEtherBalance(treasury, 0n);
+        expect((await sar.claimableFees()) - claimableBefore).to.equal(unlockFees);
+        await expect(tx).to.changeEtherBalance(mailbox, fee * 2n);
+        // nothing refunded to the recipient
+        await expect(tx).to.changeEtherBalance(recipient, -totalFee);
+      });
+
       it('multiple UTXOs: fee = constantFee + perDepositFee * count', async function () {
         const unlockCount = 3n;
         const expectedFee = CONSTANT_FEE + PER_DEPOSIT_FEE * unlockCount;
@@ -5049,7 +5148,7 @@ describe('SmartAccountsRegistry', function () {
         }
       });
 
-      it('reverts with IncorrectFee when underpaying (constant + per-deposit)', async function () {
+      it('reverts with IncorrectFee when underpaying', async function () {
         const correctFee = await sarConfig.getCooperativeUnlockFee(1);
         // prettier-ignore
         await expect(
