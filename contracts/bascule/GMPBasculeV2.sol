@@ -8,7 +8,7 @@ import "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {IGMPBascule} from "./interfaces/IGMPBascule.sol";
 
-/// Bascule contract for preventing bridge hacks from hitting the chain.
+/// @dev Bascule contract for preventing bridge hacks from hitting the chain.
 /// This is the on-chain component of an off-chain/on-chain system.
 /// The off-chain component watches all relevant chains and sign mints
 /// by key with wasm policy attached. Then report signed mints to this contract.
@@ -111,17 +111,22 @@ contract GMPBasculeV2 is IGMPBascule, Pausable, AccessControlDefaultAdminRules {
     }
 
     /**
-     * Update the threshold for checking validation mints.
-     * Lowering the threshold means we validate more mints; it only requires
-     * the default admin role. Increasing the threshold means we validate fewer
-     * mints; it requires the validation guardian role (which the admin must
-     * first grant), which is immediately renounced after the threshold is raised.
+     * @notice Updates `validateThreshold`, which sets the minimum mint amount that must be
+     *         reported and validated on-chain before minting.
+     * @dev Mints with `mintMsg.amount >= validateThreshold` must reach `REPORTED` in `mintHistory`
+     *      before {validateMint} succeeds; amounts below the threshold may be finalized via
+     *      {validateMint} without a prior report ({MintNotValidated}).
      *
-     * NOTE: Raising this threshold should be done with extreme caution.  In
-     * particular, you MUST make sure that validateMint is called with a
-     * correct mint amount (i.e., the amount of the actual mint).
+     *      Only accounts with {VALIDATION_GUARDIAN_ROLE} may call this function (the role is not
+     *      granted in the constructor; the default admin grants it). Reverts when {whenNotPaused}
+     *      fails, on missing role, or with {SameValidationThreshold} if `newThreshold` is unchanged.
      *
-     * Emits {UpdateValidateThreshold}.
+     *      Raising the threshold reduces how many amounts require full validation; operationally,
+     *      callers of {validateMint} must pass the true mint amount in `mintMsg`, because `mintID`
+     *      is derived from `mintMsg.amount` and the threshold check uses that same field.
+     *
+     *      Emits {UpdateValidateThreshold}.
+     * @param newThreshold New validation threshold.
      */
     function updateValidateThreshold(
         uint256 newThreshold
