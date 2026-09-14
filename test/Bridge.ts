@@ -18,7 +18,8 @@ import {
   getSignersWithPrivateKeys,
   NEW_VALSET,
   signDepositBridgePayload,
-  Signer
+  Signer,
+  UNLIMITED_MINTER_CONFIG
 } from './helpers';
 import { ethers, network } from 'hardhat';
 import { expect } from 'chai';
@@ -52,16 +53,22 @@ describe('Bridge', function () {
       await getSignersWithPrivateKeys();
 
     // for both chains
-    consortium = await deployContract<Consortium>('Consortium', [deployer.address]);
+    consortium = await deployContract<Consortium>('Consortium', [deployer.address], true, true);
     await consortium.setInitialValidatorSet(getPayloadForAction([1, [signer1.publicKey], [1], 1, 1], NEW_VALSET));
 
     // chain 1
-    stakedLbtcSource = await deployContract<StakedLBTC>('StakedLBTC', [treasurySource.address, deployer.address, 0n]);
-    bridgeSource = await deployContract<Bridge>('Bridge', [
-      await stakedLbtcSource.getAddress(),
-      treasurySource.address,
-      deployer.address
-    ]);
+    stakedLbtcSource = await deployContract<StakedLBTC>(
+      'StakedLBTC',
+      [treasurySource.address, deployer.address, 0n],
+      true,
+      true
+    );
+    bridgeSource = await deployContract<Bridge>(
+      'Bridge',
+      [await stakedLbtcSource.getAddress(), treasurySource.address, deployer.address],
+      true,
+      true
+    );
     bascule = await deployContract<Bascule>(
       'Bascule',
       [admin.address, pauser.address, reporter.address, await stakedLbtcSource.getAddress(), 100],
@@ -69,16 +76,18 @@ describe('Bridge', function () {
     );
 
     // chain 2
-    stakedLbtcDestination = await deployContract<StakedLBTC>('StakedLBTC', [
-      treasuryDestination.address,
-      deployer.address,
-      0n
-    ]);
-    bridgeDestination = await deployContract<Bridge>('Bridge', [
-      await stakedLbtcDestination.getAddress(),
-      treasuryDestination.address,
-      deployer.address
-    ]);
+    stakedLbtcDestination = await deployContract<StakedLBTC>(
+      'StakedLBTC',
+      [treasuryDestination.address, deployer.address, 0n],
+      true,
+      true
+    );
+    bridgeDestination = await deployContract<Bridge>(
+      'Bridge',
+      [await stakedLbtcDestination.getAddress(), treasuryDestination.address, deployer.address],
+      true,
+      true
+    );
 
     await stakedLbtcSource
       .connect(deployer)
@@ -94,6 +103,17 @@ describe('Bridge', function () {
     await stakedLbtcDestination
       .connect(deployer)
       .grantRole(await stakedLbtcDestination.MINTER_ROLE(), deployer.address);
+
+    await stakedLbtcSource.connect(deployer).grantRole(await stakedLbtcSource.MANAGER_ROLE(), deployer.address);
+    await stakedLbtcDestination
+      .connect(deployer)
+      .grantRole(await stakedLbtcDestination.MANAGER_ROLE(), deployer.address);
+    await stakedLbtcSource.connect(deployer).setMinterLimit(await bridgeSource.getAddress(), UNLIMITED_MINTER_CONFIG);
+    await stakedLbtcDestination
+      .connect(deployer)
+      .setMinterLimit(await bridgeDestination.getAddress(), UNLIMITED_MINTER_CONFIG);
+    await stakedLbtcSource.connect(deployer).setMinterLimit(deployer.address, UNLIMITED_MINTER_CONFIG);
+    await stakedLbtcDestination.connect(deployer).setMinterLimit(deployer.address, UNLIMITED_MINTER_CONFIG);
 
     // set rate limits
     const oo = {
@@ -499,7 +519,10 @@ describe('Bridge', function () {
           false
         );
 
-        aTokenPool = await ethers.getContractAt('LombardTokenPool', await aCLAdapter.tokenPool());
+        aTokenPool = await ethers.getContractAt(
+          'contracts/bridge/adapters/TokenPool.sol:LombardTokenPool',
+          await aCLAdapter.tokenPool()
+        );
         await aTokenPool.acceptOwnership();
         await aCLAdapter.setRemoteChainSelector(CHAIN_ID, bChainSelector);
 
@@ -515,7 +538,10 @@ describe('Bridge', function () {
           ],
           false
         );
-        bTokenPool = await ethers.getContractAt('LombardTokenPool', await bCLAdapter.tokenPool());
+        bTokenPool = await ethers.getContractAt(
+          'contracts/bridge/adapters/TokenPool.sol:LombardTokenPool',
+          await bCLAdapter.tokenPool()
+        );
         await bTokenPool.acceptOwnership();
         await bCLAdapter.setRemoteChainSelector(CHAIN_ID, aChainSelector);
 

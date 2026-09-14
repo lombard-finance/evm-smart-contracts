@@ -29,7 +29,8 @@ import {
   REDEEM_REQUEST_SELECTOR,
   signDepositBtcV0Payload,
   Signer,
-  signPayload
+  signPayload,
+  UNLIMITED_MINTER_CONFIG
 } from './helpers';
 import { AssetRouter, Bascule, Consortium, Mailbox, NativeLBTC, RatioFeedMock, StakedLBTC } from '../typechain-types';
 
@@ -87,7 +88,7 @@ describe('StakedLBTC', function () {
       signer3
     ] = await getSignersWithPrivateKeys();
 
-    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address]);
+    consortium = await deployContract<Consortium & Addressable>('Consortium', [owner.address], true, true);
     consortium.address = await consortium.getAddress();
     await consortium
       .connect(owner)
@@ -95,24 +96,38 @@ describe('StakedLBTC', function () {
         getPayloadForAction([1, [notary1.publicKey, notary2.publicKey], [1, 1], 2, 1], NEW_VALSET)
       );
 
-    stakedLbtc = await deployContract<StakedLBTC & Addressable>('StakedLBTC', [treasury.address, owner.address, 0n]);
+    stakedLbtc = await deployContract<StakedLBTC & Addressable>(
+      'StakedLBTC',
+      [treasury.address, owner.address, 0n],
+      true,
+      true
+    );
     stakedLbtc.address = await stakedLbtc.getAddress();
     stakedLbtcBytes = encode(['address'], [stakedLbtc.address]);
 
-    nativeLBTC = await deployContract<NativeLBTC & Addressable>('NativeLBTC', [
-      await consortium.getAddress(),
-      treasury.address,
-      'Native LBTC name',
-      'nativeLbtcSymbol',
-      owner.address,
-      0n //owner delay
-    ]);
+    nativeLBTC = await deployContract<NativeLBTC & Addressable>(
+      'NativeLBTC',
+      [
+        await consortium.getAddress(),
+        treasury.address,
+        'Native LBTC name',
+        'nativeLbtcSymbol',
+        owner.address,
+        0n //owner delay
+      ],
+      true,
+      true
+    );
     nativeLBTC.address = await nativeLBTC.getAddress();
     nativeLbtcBytes = encode(['address'], [nativeLBTC.address]);
 
     // Minter
+    await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MANAGER_ROLE(), owner);
+    await nativeLBTC.connect(owner).grantRole(await nativeLBTC.MANAGER_ROLE(), owner);
     await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), minter);
     await nativeLBTC.connect(owner).grantRole(await nativeLBTC.MINTER_ROLE(), minter);
+    await stakedLbtc.connect(owner).setMinterLimit(minter.address, UNLIMITED_MINTER_CONFIG);
+    await nativeLBTC.connect(owner).setMinterLimit(minter.address, UNLIMITED_MINTER_CONFIG);
     // Claimer
     await stakedLbtc.connect(owner).grantRole(await stakedLbtc.CLAIMER_ROLE(), claimer);
     await nativeLBTC.connect(owner).grantRole(await nativeLBTC.CLAIMER_ROLE(), claimer);
@@ -129,7 +144,12 @@ describe('StakedLBTC', function () {
     );
 
     // Mailbox
-    mailbox = await deployContract<Mailbox & Addressable>('Mailbox', [owner.address, consortium.address, 0n, 0n]);
+    mailbox = await deployContract<Mailbox & Addressable>(
+      'Mailbox',
+      [owner.address, consortium.address, 0n, 0n],
+      true,
+      true
+    );
     mailbox.address = await mailbox.getAddress();
     await mailbox.connect(owner).grantRole(await mailbox.TREASURER_ROLE(), treasury);
     await mailbox.connect(owner).grantRole(await mailbox.PAUSER_ROLE(), pauser);
@@ -140,14 +160,12 @@ describe('StakedLBTC', function () {
     ratioFeed.address = await ratioFeed.getAddress();
 
     // AssetRouter
-    assetRouter = await deployContract<AssetRouter & Addressable>('AssetRouter', [
-      owner.address,
-      0n,
-      LEDGER_CHAIN_ID,
-      BITCOIN_CHAIN_ID,
-      mailbox.address,
-      ethers.ZeroAddress
-    ]);
+    assetRouter = await deployContract<AssetRouter & Addressable>(
+      'AssetRouter',
+      [owner.address, 0n, LEDGER_CHAIN_ID, BITCOIN_CHAIN_ID, mailbox.address, ethers.ZeroAddress],
+      true,
+      true
+    );
     assetRouter.address = await assetRouter.getAddress();
     assetRouterBytes = encode(['address'], [assetRouter.address]);
     await assetRouter.connect(owner).changeOracle(stakedLbtc.address, ratioFeed.address);
@@ -161,6 +179,8 @@ describe('StakedLBTC', function () {
     await nativeLBTC.connect(owner).changeAssetRouter(assetRouter.address);
     await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), assetRouter.address);
     await nativeLBTC.connect(owner).grantRole(await nativeLBTC.MINTER_ROLE(), assetRouter.address);
+    await stakedLbtc.connect(owner).setMinterLimit(assetRouter.address, UNLIMITED_MINTER_CONFIG);
+    await nativeLBTC.connect(owner).setMinterLimit(assetRouter.address, UNLIMITED_MINTER_CONFIG);
 
     await assetRouter
       .connect(owner)
@@ -452,13 +472,13 @@ describe('StakedLBTC', function () {
           );
         });
 
-        it('unpauseMintBurn() reverts when called by not DEFAULT_ADMIN_ROLE', async function () {
+        it('unpauseMintBurn() reverts when called by not MANAGER_ROLE', async function () {
           await expect(stakedLbtc.connect(pauserMintBurn).unpauseMintBurn())
             .to.revertedWithCustomError(stakedLbtc, 'AccessControlUnauthorizedAccount')
-            .withArgs(pauserMintBurn.address, await stakedLbtc.DEFAULT_ADMIN_ROLE());
+            .withArgs(pauserMintBurn.address, await stakedLbtc.MANAGER_ROLE());
         });
 
-        it('unpauseMintBurn() DEFAULT_ADMIN_ROLE can unpause', async function () {
+        it('unpauseMintBurn() MANAGER_ROLE can unpause', async function () {
           await expect(stakedLbtc.connect(owner).unpauseMintBurn())
             .to.emit(stakedLbtc, 'MintBurnPauseChanged')
             .withArgs(false);
@@ -1274,6 +1294,42 @@ describe('StakedLBTC', function () {
       });
     });
 
+    describe('Minter mint limits', function () {
+      const mintLimit = 1_000_000n;
+      const mintWindow = BigInt(DAY);
+      const mintConfig = { limit: mintLimit, window: mintWindow };
+
+      beforeEach(async function () {
+        await snapshot.restore();
+        await stakedLbtc.connect(owner).setMinterLimit(minter.address, mintConfig);
+      });
+
+      it('mint() increments amountInFlight and enforces limit', async function () {
+        const amount = 400_000n;
+        await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1.address, amount);
+        const [limit, , amountInFlight, remaining] = await stakedLbtc.getMinterLimit(minter.address);
+        expect(limit).to.equal(mintLimit);
+        expect(amountInFlight).to.equal(amount);
+        expect(remaining).to.equal(mintLimit - amount);
+      });
+
+      it('batchMint() counts total minted amount against limit', async function () {
+        const first = mintLimit / 2n;
+        const second = mintLimit - first;
+        await stakedLbtc
+          .connect(minter)
+          ['batchMint(address[],uint256[])']([signer1.address, signer2.address], [first, second]);
+        const [, , amountInFlight, remaining] = await stakedLbtc.getMinterLimit(minter.address);
+        expect(amountInFlight).to.equal(mintLimit);
+        expect(remaining).to.equal(0n);
+      });
+
+      it('mint() reverts when minter limit is not configured', async function () {
+        await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), signer2.address);
+        await expect(stakedLbtc.connect(signer2)['mint(address,uint256)'](signer1.address, 1n)).to.be.reverted;
+      });
+    });
+
     describe('Batch mint', function () {
       describe('batchMint(address[],uint256[]) mints to listed addresses', function () {
         const amount1 = randomBigInt(8);
@@ -2081,13 +2137,16 @@ describe('StakedLBTC', function () {
     });
 
     it('redeem() reverts when assetRouter is not set', async function () {
-      const stakedLbtc = await deployContract<StakedLBTC & Addressable>('StakedLBTC', [
-        treasury.address,
-        owner.address,
-        0n
-      ]);
+      const stakedLbtc = await deployContract<StakedLBTC & Addressable>(
+        'StakedLBTC',
+        [treasury.address, owner.address, 0n],
+        true,
+        true
+      );
       stakedLbtc.address = await stakedLbtc.getAddress();
+      await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MANAGER_ROLE(), owner);
       await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), minter.address);
+      await stakedLbtc.connect(owner).setMinterLimit(minter.address, UNLIMITED_MINTER_CONFIG);
       const sender = signer1;
       const amount = randomBigInt(8);
       await stakedLbtc.connect(minter)['mint(address,uint256)'](sender, amount);
@@ -2190,11 +2249,12 @@ describe('StakedLBTC', function () {
     });
 
     it('deposit() reverts when assetRouter is not set', async function () {
-      const stakedLbtc = await deployContract<StakedLBTC & Addressable>('StakedLBTC', [
-        treasury.address,
-        owner.address,
-        0n
-      ]);
+      const stakedLbtc = await deployContract<StakedLBTC & Addressable>(
+        'StakedLBTC',
+        [treasury.address, owner.address, 0n],
+        true,
+        true
+      );
       stakedLbtc.address = await stakedLbtc.getAddress();
       await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), minter.address);
       const sender = signer1;
@@ -2203,11 +2263,12 @@ describe('StakedLBTC', function () {
     });
 
     it('deposit() reverts when deposit route is not set', async function () {
-      const stakedLbtc = await deployContract<StakedLBTC & Addressable>('StakedLBTC', [
-        treasury.address,
-        owner.address,
-        0n
-      ]);
+      const stakedLbtc = await deployContract<StakedLBTC & Addressable>(
+        'StakedLBTC',
+        [treasury.address, owner.address, 0n],
+        true,
+        true
+      );
       const stakedLbtcBytes = encode(['address'], [await stakedLbtc.getAddress()]);
       await stakedLbtc.connect(owner).grantRole(await stakedLbtc.MINTER_ROLE(), minter.address);
       await assetRouter.connect(owner).setRoute(BITCOIN_NATIVE_COIN, BITCOIN_CHAIN_ID, stakedLbtcBytes, CHAIN_ID, 1);
