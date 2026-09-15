@@ -148,6 +148,13 @@ deficit is covered or the limit is reached.
   backed account as imbalanced, and a single-satoshi shortfall then costs a whole
   outpoint. The floor absorbs that rounding.
 
+- **`rebalance` is `nonReentrant`**, like every other balance-mutating entry
+  point. The mint forwards freshly minted collateral into an account's adapter,
+  and `currentBalance` cannot see tokens the registry is still holding, so a
+  re-entrant `rebalance` during that adapter call would read the in-flight
+  deposit as a deficit and spend the outpoint just credited. The shared guard
+  makes that re-entry revert.
+
 ## Fee schedule (SarConfig)
 
 - `feeList` is append-only with strictly increasing timestamps and `nonce + 1`
