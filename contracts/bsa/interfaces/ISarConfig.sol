@@ -104,7 +104,8 @@ interface ISarConfig {
      * in case Child Pays For Parent fee mechanism is required because of network conditions.
      * (can be used ONLY by account with FEE_MANAGER_ROLE role granted)
      *
-     * @param timestamp The timestamp of the memont when fee becomes applicable.
+     * @param timestamp The moment the fee becomes applicable. Must be strictly in the
+     *        future (`> block.timestamp`); otherwise reverts `SarConfig_OldFeeTimestamp`.
      * @param fee The fee amount.
      * @param anchorValue The anchor output value for CPFP fee bumping
      * @param nonce The nonce should be exactly the nonce of the latest fee + 1
