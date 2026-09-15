@@ -68,6 +68,13 @@ Key decisions:
   delivery is accepted. The recipient can no longer mismatch — the account *is*
   the recipient. Recovery is on the Bitcoin side, stranded escrow via
   `releaseStrandedRegistrationFees`.
+- **Two events, two conditions.** `LockRejected` marks the *act* of rejecting a
+  lock — the account's own `reject`, or the registry's on a value mismatch — and
+  fires exactly once per rejection. `MintRejected` marks a *refused mint*: every
+  LockConfirmed that lands on a rejected outpoint emits it as it writes the
+  terminal status. So a mismatch delivery emits both, while a delivery refused for
+  a prior `reject` emits only `MintRejected` — an indexer never sees a rejection
+  act announced twice, and never sees a terminal status written silently.
 - **A prior rejection is reported from the message alone** — no record needs to
   survive to bind. A record may never have existed (nothing was pre-registered);
   where one does, `reject` retains it and clears only its `pendingUtxoStatus`.
@@ -147,6 +154,13 @@ deficit is covered or the limit is reached.
   the setter: zero would let a share-based adapter's ≤1-unit rounding read a fully
   backed account as imbalanced, and a single-satoshi shortfall then costs a whole
   outpoint. The floor absorbs that rounding.
+
+- **`rebalance` is `nonReentrant`**, like every other balance-mutating entry
+  point. The mint forwards freshly minted collateral into an account's adapter,
+  and `currentBalance` cannot see tokens the registry is still holding, so a
+  re-entrant `rebalance` during that adapter call would read the in-flight
+  deposit as a deficit and spend the outpoint just credited. The shared guard
+  makes that re-entry revert.
 
 ## Fee schedule (SarConfig)
 
