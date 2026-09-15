@@ -442,7 +442,7 @@ contract SmartAccountsRegistry is
     function rebalance(
         address account_,
         uint256 utxoLimit_
-    ) external override onlyRole(REBALANCE_ADMIN_ROLE) {
+    ) external override onlyRole(REBALANCE_ADMIN_ROLE) nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
