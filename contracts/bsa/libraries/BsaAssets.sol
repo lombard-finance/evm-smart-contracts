@@ -685,6 +685,12 @@ library BsaAssets {
         if (!rejected && utxo.value != lockMsg.value) {
             $.rejectedUtxos[account][utxoId] = true;
             rejected = true;
+            // A value mismatch rejects the lock; emit the same event {reject} emits.
+            emit ISmartAccountsRegistry.LockRejected(
+                account,
+                lockMsg.txId,
+                lockMsg.vout
+            );
         }
 
         if (rejected) {
@@ -706,7 +712,7 @@ library BsaAssets {
                 account,
                 ISmartAccountsRegistry.UTXOStatus.Rejected
             );
-            emit ISmartAccountsRegistry.LockRejected(
+            emit ISmartAccountsRegistry.MintRejected(
                 account,
                 lockMsg.txId,
                 lockMsg.vout

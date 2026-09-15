@@ -83,7 +83,18 @@ interface ISmartAccountsRegistry {
         bytes reason
     );
 
+    /// @dev A lock was rejected: by the account via {reject}, or by the registry
+    ///      when a LockConfirmed value disagrees with the stored one.
     event LockRejected(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout
+    );
+
+    /// @dev A LockConfirmed mint was refused because the outpoint is rejected,
+    ///      writing the terminal `Rejected` status. Distinct from {LockRejected},
+    ///      which marks the rejection act itself and fires once per rejection.
+    event MintRejected(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout
