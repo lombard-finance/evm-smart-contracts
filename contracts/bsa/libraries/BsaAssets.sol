@@ -171,7 +171,10 @@ library BsaAssets {
         // Refusing a deposit is final, so there is no point escrowing another fee
         // for it: a mint could only ever take the rejected path. The depositor's
         // remedy after rejecting is on the Bitcoin side, not here.
-        if ($.rejectedUtxos[account][utxoId]) {
+        if (
+            $.pendingUtxoStatus[account][utxoId] ==
+            ISmartAccountsRegistry.UTXOStatus.Rejected
+        ) {
             return StoreLockDataBlocker.UtxoRejected;
         }
         if (
@@ -464,15 +467,18 @@ library BsaAssets {
             // having spent nothing on it. A signed one stranded the same way is the
             // operator's instead, via {releaseStrandedRegistrationFees}.
             if (
+                $.pendingUtxoStatus[account][utxoId] ==
+                ISmartAccountsRegistry.UTXOStatus.Rejected
+            ) {
+                revert ISmartAccountsRegistry.UTXORejected();
+            }
+            if (
                 $.pendingUtxoStatus[account][utxoId] !=
                 ISmartAccountsRegistry.UTXOStatus.SignaturesPending &&
                 $.utxoRefs[utxoId].status >
                 ISmartAccountsRegistry.UTXOStatus.CollateralPending
             ) {
                 revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
-            }
-            if ($.rejectedUtxos[account][utxoId]) {
-                revert ISmartAccountsRegistry.UTXORejected();
             }
             refund += _settleRegistrationEscrow(
                 $,
@@ -483,8 +489,9 @@ library BsaAssets {
             );
             // Keep the record (its signatures live nowhere else, read by the
             // arbitration path); clear only the status. See bsa/README.md.
-            delete $.pendingUtxoStatus[account][utxoId];
-            $.rejectedUtxos[account][utxoId] = true;
+            $.pendingUtxoStatus[account][utxoId] = ISmartAccountsRegistry
+                .UTXOStatus
+                .Rejected;
             emit ISmartAccountsRegistry.LockRejected(
                 account,
                 utxos[i].txId,
@@ -674,7 +681,8 @@ library BsaAssets {
             revert ISmartAccountsRegistry.WrongUtxoStatus();
         }
         address account = lockMsg.recipient;
-        bool rejected = $.rejectedUtxos[account][utxoId];
+        bool rejected = $.pendingUtxoStatus[account][utxoId] ==
+            ISmartAccountsRegistry.UTXOStatus.Rejected;
         // A rejected outpoint may have no record left; report from the message
         // alone rather than reverting for want of one.
         if (!rejected) {
@@ -683,7 +691,9 @@ library BsaAssets {
         ISmartAccountsRegistry.UTXO storage utxo = $.utxos[account][utxoId];
         // A stored value disagreeing with the Ledger is refused, terminally.
         if (!rejected && utxo.value != lockMsg.value) {
-            $.rejectedUtxos[account][utxoId] = true;
+            $.pendingUtxoStatus[account][utxoId] = ISmartAccountsRegistry
+                .UTXOStatus
+                .Rejected;
             rejected = true;
             // A value mismatch rejects the lock; emit the same event {reject} emits.
             emit ISmartAccountsRegistry.LockRejected(
@@ -694,8 +704,8 @@ library BsaAssets {
         }
 
         if (rejected) {
-            // `pendingUtxoStatus` is already Unknown here: {reject} cleared it, or
-            // the value-mismatch path above ran {_takePendingUtxo} which clears it.
+            // `pendingUtxoStatus` reads `Rejected` on both paths: {reject} set it, or
+            // the value-mismatch branch above did, after {_takePendingUtxo} cleared it.
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
                 lockMsg.vout,
@@ -817,11 +827,6 @@ library BsaAssets {
         status = $.pendingUtxoStatus[account_][utxoId];
         if (status != ISmartAccountsRegistry.UTXOStatus.Unknown) {
             return (account_, status);
-        }
-        // A rejection keeps the record but clears the status; surface it under the
-        // queried account for the arbitration path. See bsa/README.md.
-        if ($.rejectedUtxos[account_][utxoId]) {
-            return (account_, ISmartAccountsRegistry.UTXOStatus.Rejected);
         }
         return (address(0), ISmartAccountsRegistry.UTXOStatus.Unknown);
     }

@@ -77,9 +77,9 @@ Key decisions:
   act announced twice, and never sees a terminal status written silently.
 - **A prior rejection is reported from the message alone** — no record needs to
   survive to bind. A record may never have existed (nothing was pre-registered);
-  where one does, `reject` retains it and clears only its `pendingUtxoStatus`.
-  Either way the status is already `Unknown` here, so the rejection branch relies
-  on that rather than clearing it again.
+  where one does, `reject` retains it and marks its `pendingUtxoStatus`
+  `Rejected`. The rejection branch reads that same status — set by `reject`, or
+  by the value-mismatch path just above — rather than a separate flag.
 - **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
   in every environment, so it says nothing about origin. Only the inbound path
   resolving to `ledgerChainId` may mint (the mailbox can have several paths
@@ -90,11 +90,12 @@ Key decisions:
 - **Permanent** per (account, outpoint). Nothing clears the flag; neither
   registration path accepts the outpoint for that account again. The remedy is
   reclaiming the deposit on the Bitcoin side.
-- The caller's own record is **retained** (only the pending status is cleared):
-  its challenge-resolution signatures live nowhere else, and the arbitration path
-  reads them per-account — even while the Ledger is down, so no confirmation is
-  needed to make the rejection resolvable (finding 2). A per-account read
-  surfaces the retained record as `Rejected`.
+- The caller's own record is **retained**; only its `pendingUtxoStatus` changes,
+  to `Rejected`. That status *is* the rejection — there is no separate
+  `rejectedUtxos` flag — so the record's challenge-resolution signatures (which
+  live nowhere else) stay readable per-account for the arbitration path, even
+  while the Ledger is down, and no confirmation is needed to make the rejection
+  resolvable. A per-account read surfaces the retained record as `Rejected`.
 - **Escrow settlement**: nothing before `canRejectAfterBlock` (the operator's
   window to act). A signed registration refunds only `utxoRegistrationRefund`,
   the rest paying for the operator's gas; an unsigned one cost them nothing and
@@ -178,6 +179,12 @@ deficit is covered or the limit is reached.
   a matter of record — the Ledger may have built transactions against it). It
   exists to rescue a schedule frozen by a mistyped far-future timestamp, which
   nothing could ever follow; re-adding reuses the removed nonce.
+- **A scheduled fee needs a lead time**: `addNewFee` refuses a timestamp less
+  than `FEE_MIN_TIMESTAMP_OFFSET` (12 minutes) ahead of the block, so a change is
+  visible on-chain for at least that long before it applies — and stays removable
+  via `removeScheduledFee` for the same window — rather than landing on the very
+  transactions being built against the fee in force. `setInitialFee` is exempt:
+  the first fee may be back-dated so historical lookups resolve.
 - `getFee` returns an **empty fee** (all zeros) when no entry predates the queried
   timestamp — a query older than the earliest entry, not just the zero timestamp.
   UTXO views decorate every outpoint with `getFee(registrationTimestamp).fee`, and
@@ -209,6 +216,13 @@ deficit is covered or the limit is reached.
   `updateBalance` is permissionless (the reporter's signature is the
   authorization), so equal timestamps would allow replaying an old proof, and
   every accepted report clears a pending `requestBalanceUpdate` deadline.
+- **Reports must be fresh on arrival**: `updateBalance` refuses a report whose
+  signed timestamp is more than `REPORT_DELIVERY_MAX_DELAY` (30 minutes) old — a
+  fixed protocol constant, not an admin-tunable timeframe. Judging freshness by
+  the validity window instead would let a report land already about to expire (a
+  9h59m-old report, valid for one more minute). `REPORT_DELIVERY_EXPECTED_TIMEFRAME`
+  is built on top of it (`MAX_DELAY + 5h30m`), so a requested report can always be
+  produced and published inside its delivery window.
 - **Perimeter-join proofs are strictly monotonic per sub-account**
   (`lastPerimeterProofTimestamp[sub] >= timestamp` refused), for the same reason.
   The digest carries no nonce, so without this an earlier-signed consent could be

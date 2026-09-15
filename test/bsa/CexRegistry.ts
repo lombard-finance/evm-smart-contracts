@@ -301,6 +301,15 @@ describe('CexRegistry', () => {
       expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(6n * 3600n);
     });
 
+    it('REPORT_DELIVERY_MAX_DELAY', async () => {
+      expect(await cexRegistry.REPORT_DELIVERY_MAX_DELAY()).to.equal(30n * 60n);
+      // the delivery window is built on top of the max report age, so a requested
+      // report can always be produced and published inside it
+      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.be.gt(
+        await cexRegistry.REPORT_DELIVERY_MAX_DELAY()
+      );
+    });
+
     it('OPERATOR_ROLE', async () => {
       expect(await cexRegistry.OPERATOR_ROLE()).to.equal(ethers.id('OPERATOR_ROLE'));
     });
@@ -1101,7 +1110,9 @@ describe('CexRegistry', () => {
       );
     });
 
-    it('accepts a report aged validityTimeframe - 1 (within the window)', async () => {
+    it('refuses a report aged validityTimeframe - 1: freshness is REPORT_DELIVERY_MAX_DELAY, not the window', async () => {
+      // Such a report was once accepted (it is still inside the validity window),
+      // but it would land about to expire; freshness is now judged at publication.
       const balance = randomBigInt(6);
       const execTs = (await time.latest()) + 100;
       const ts = execTs - (Number(validityTimeframe) - 1);
@@ -1110,8 +1121,7 @@ describe('CexRegistry', () => {
       await time.setNextBlockTimestamp(execTs);
       // prettier-ignore
       await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
-        .to.emit(cexRegistry, 'BalanceUpdated')
-        .withArgs(defiAccount.address, balance, ts);
+        .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
     });
 
     it('reverts for a non-DeFi account', async () => {
@@ -1191,6 +1201,32 @@ describe('CexRegistry', () => {
     });
 
     describe('updateBalance() invalid inputs', () => {
+      it('reverts when the report is older than REPORT_DELIVERY_MAX_DELAY, even inside its validity window', async () => {
+        // Freshness is judged at publication: a report may be at most
+        // REPORT_DELIVERY_MAX_DELAY old, not merely still inside the 10h validity.
+        const maxDelay = Number(await cexRegistry.REPORT_DELIVERY_MAX_DELAY());
+        const balance = randomBigInt(6);
+        const at = (await time.latest()) + 10;
+
+        // exactly maxDelay old is accepted
+        await time.setNextBlockTimestamp(at);
+        let ts = at - maxDelay;
+        let proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(ts);
+
+        // one second older is refused, though far inside the validity window —
+        // the old validity-based bound would have let it through
+        const at2 = at + 10;
+        await time.setNextBlockTimestamp(at2);
+        ts = at2 - maxDelay - 1;
+        expect(BigInt(maxDelay + 1)).to.be.lt(validityTimeframe);
+        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+      });
+
       it('reverts when the proof is signed by a non-reporter', async () => {
         const balance = randomBigInt(6);
         const ts = (await time.latest()) - 1;

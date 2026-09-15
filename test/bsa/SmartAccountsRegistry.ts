@@ -643,7 +643,7 @@ describe('SmartAccountsRegistry', function () {
           const past = (await time.latest()) - 5;
           // prettier-ignore
           await expect(feeConfig.connect(operator).addNewFee(past, 5000, 400, 2))
-            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_OldFeeTimestamp');
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeTimestampTooSoon');
         });
 
         it('accepts a fee scheduled in the future', async function () {
@@ -652,12 +652,15 @@ describe('SmartAccountsRegistry', function () {
           expect(await feeConfig.getFee(soon)).to.deep.equal([BigInt(soon), 5000n, 2n, 400n]);
         });
 
-        it('accepts a fee at exactly the current block timestamp', async function () {
-          // the guard is `timestamp < block.timestamp`, so equality is allowed
+        it('refuses a fee at the current block timestamp (below the lead time)', async function () {
+          // Equality with `block.timestamp` was once allowed; a scheduled fee now
+          // needs FEE_MIN_TIMESTAMP_OFFSET of lead time, so "right now" is refused.
           const at = (await time.latest()) + 5;
           await time.setNextBlockTimestamp(at);
-          await feeConfig.connect(operator).addNewFee(at, 5000, 400, 2);
-          expect(await feeConfig.getFee(at)).to.deep.equal([BigInt(at), 5000n, 2n, 400n]);
+          // prettier-ignore
+          await expect(feeConfig.connect(operator).addNewFee(at, 5000, 400, 2))
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeTimestampTooSoon');
+          expect(await feeConfig.getFeeHistory()).to.have.length(1);
         });
 
         it('getFee returns an empty fee for a timestamp before the fee history', async function () {
@@ -691,7 +694,10 @@ describe('SmartAccountsRegistry', function () {
           // into effect either. Without a removal the schedule would be stuck for good.
           const maxTs = 2n ** 64n - 1n;
           await feeConfig.connect(operator).addNewFee(maxTs, 5000, 400, 2);
-          await expect(feeConfig.connect(operator).addNewFee((await time.latest()) + 100, 5000, 400, 3)).to.be.reverted;
+          // far enough ahead to pass the lead-time check, so the revert is the ordering one
+          // prettier-ignore
+          await expect(feeConfig.connect(operator).addNewFee((await time.latest()) + 3600, 5000, 400, 3))
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeNotLatest');
 
           // prettier-ignore
           await expect(feeConfig.connect(operator).removeScheduledFee(2))
@@ -744,7 +750,7 @@ describe('SmartAccountsRegistry', function () {
             .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeAlreadyApplicable');
 
           // and so is a scheduled fee once its timestamp arrives
-          const soon = (await time.latest()) + 100;
+          const soon = (await time.latest()) + 3600;
           await feeConfig.connect(operator).addNewFee(soon, 5000, 400, 2);
           await time.increaseTo(soon);
           // prettier-ignore
@@ -752,18 +758,19 @@ describe('SmartAccountsRegistry', function () {
             .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeAlreadyApplicable');
         });
 
-        it('addNewFee() rejects a timestamp that is not strictly in the future', async function () {
-          // A fee scheduled for the current second would already apply on arrival
-          // and could never be removed; the bound is strict, not merely "not past".
+        it('addNewFee() requires the timestamp at least FEE_MIN_TIMESTAMP_OFFSET ahead', async function () {
+          // A scheduled change must be visible on-chain for a minimum lead time
+          // before it applies; one second short of the offset is refused.
+          const OFFSET = Number(await feeConfig.FEE_MIN_TIMESTAMP_OFFSET());
           const now = (await time.latest()) + 10;
           await time.setNextBlockTimestamp(now);
           // prettier-ignore
-          await expect(feeConfig.connect(operator).addNewFee(now, 5000, 400, 2))
-            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_OldFeeTimestamp');
+          await expect(feeConfig.connect(operator).addNewFee(now + OFFSET - 1, 5000, 400, 2))
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeTimestampTooSoon');
 
-          // one second ahead of the block is accepted
+          // exactly the offset ahead of the block is accepted
           await time.setNextBlockTimestamp(now + 1);
-          await feeConfig.connect(operator).addNewFee(now + 2, 5000, 400, 2);
+          await feeConfig.connect(operator).addNewFee(now + 1 + OFFSET, 5000, 400, 2);
           expect(await feeConfig.getFeeHistory()).to.have.length(2);
         });
 
@@ -2253,14 +2260,27 @@ describe('SmartAccountsRegistry', function () {
       expect((await detailsForAccount(vout)).utxo.value).to.be.equal(amount);
     });
 
+    it('reject() of an already rejected utxo reports UTXORejected', async function () {
+      // Rejection is the record's own status, so a second reject() meets `Rejected`
+      // first and names it, rather than falling through to a generic "already used".
+      const vout = randomBigInt(6);
+      await storeByDepositor([vout]);
+      await mine(registrationTimeLimit);
+      await sar.connect(recipient).reject([{ txId, vout }]);
+      expect(await statusForAccount(vout)).to.be.equal(REJECTED);
+      // prettier-ignore
+      await expect(sar.connect(recipient).reject([{ txId, vout }]))
+        .to.be.revertedWithCustomError(sar, 'UTXORejected');
+    });
+
     it('reject() of an unsigned pre-registration closes both registration routes', async function () {
       const vout = randomBigInt(6);
       const tweakLocal = randomHex(112);
       await storeByDepositor([vout]);
       await mine(registrationTimeLimit);
       await sar.connect(recipient).reject([{ txId, vout }]);
-      // the record is retained (status Rejected), but both registration routes
-      // are closed by the rejection flag...
+      // the record is retained (status Rejected), and that status closes both
+      // registration routes...
       expect(await statusForAccount(vout)).to.be.equal(REJECTED);
       expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
 

@@ -991,7 +991,9 @@ contract SmartAccountsRegistry is
         bytes32 utxoIdentifier_,
         SmartAccountsRegistryStorage storage $
     ) internal view returns (bool) {
-        return $.rejectedUtxos[account_][utxoIdentifier_];
+        return
+            $.pendingUtxoStatus[account_][utxoIdentifier_] ==
+            UTXOStatus.Rejected;
     }
 
     function _utxoIdentifier(

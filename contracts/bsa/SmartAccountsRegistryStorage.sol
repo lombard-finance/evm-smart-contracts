@@ -25,7 +25,6 @@ struct SmartAccountsRegistryStorage {
     mapping(address => ISmartAccountsRegistry.AccountInfo) accountInfo;
     /// @dev Outpoint => bound account + lifecycle status; `Unknown` until bound.
     mapping(bytes32 => ISmartAccountsRegistry.UtxoRef) utxoRefs;
-    mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
     EnumerableSet.AddressSet defiProtocols;
     bytes32 ledgerChainId;
     mapping(bytes32 => ISmartAccountsRegistry.TweakData) tweakData;
