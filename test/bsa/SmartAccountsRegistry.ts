@@ -751,6 +751,42 @@ describe('SmartAccountsRegistry', function () {
             .to.be.revertedWithCustomError(feeConfig, 'SarConfig_FeeAlreadyApplicable');
         });
 
+        it('addNewFee() rejects a timestamp that is not strictly in the future', async function () {
+          // A fee scheduled for the current second would already apply on arrival
+          // and could never be removed; the bound is strict, not merely "not past".
+          const now = (await time.latest()) + 10;
+          await time.setNextBlockTimestamp(now);
+          // prettier-ignore
+          await expect(feeConfig.connect(operator).addNewFee(now, 5000, 400, 2))
+            .to.be.revertedWithCustomError(feeConfig, 'SarConfig_OldFeeTimestamp');
+
+          // one second ahead of the block is accepted
+          await time.setNextBlockTimestamp(now + 1);
+          await feeConfig.connect(operator).addNewFee(now + 2, 5000, 400, 2);
+          expect(await feeConfig.getFeeHistory()).to.have.length(2);
+        });
+
+        it('addNewFee() wraps the nonce at uint16 max instead of dead-ending', async function () {
+          // With the latest nonce at 65535 the next one is 0 (unchecked wrap), and a
+          // wrong nonce reports (0, wrong) rather than panicking on overflow.
+          const wrapConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+            'SarConfig',
+            [owner.address, 0n, operator.address],
+            true,
+            { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+          );
+          await wrapConfig.connect(owner).grantRole(await wrapConfig.FEE_MANAGER_ROLE(), operator.address);
+          await wrapConfig.connect(owner).setInitialFee(initialTs, initialFee, anchorValue, 65535);
+
+          const ts = (await time.latest()) + 3600;
+          // prettier-ignore
+          await expect(wrapConfig.connect(operator).addNewFee(ts, 5000, 400, 1))
+            .to.be.revertedWithCustomError(wrapConfig, 'SarConfig_FeeUpdateNonceOutOfOrder')
+            .withArgs(0, 1);
+          await wrapConfig.connect(operator).addNewFee(ts, 5000, 400, 0);
+          expect((await wrapConfig.getFee(ts)).nonce).to.equal(0n);
+        });
+
         it('rejects a nonce that is not the scheduled one', async function () {
           await feeConfig.connect(operator).addNewFee((await time.latest()) + 3600, 5000, 400, 2);
           // prettier-ignore
