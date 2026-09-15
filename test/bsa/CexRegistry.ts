@@ -932,6 +932,7 @@ describe('CexRegistry', () => {
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
       });
 
+      // L-07 Audit
       it('a premature update deadline does not deny the grace window on invalidation', async () => {
         // Deliver a report; default timing has delivery (6h) < validity (10h).
         const balance = randomBigInt(8);
@@ -940,6 +941,8 @@ describe('CexRegistry', () => {
         await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, proof);
         const validUntil = (await cexRegistry.balanceStatus(defiAccount.address)).validUntil;
         const delivery = (await cexRegistry.getTimingParams()).reportDeliveryTimeframe;
+
+        await time.increase(3600n);
 
         // Operator requests an update while the report is valid: the clamp starts
         // the window at the report's expiry, so the deadline outlives the report.
@@ -950,7 +953,11 @@ describe('CexRegistry', () => {
 
         // Advance past where the unclamped deadline (reportTs + delivery) would
         // have lapsed, but keep the report valid: nothing changes.
-        await time.increaseTo(BigInt(reportTs) + delivery + 60n);
+        await time.increaseTo(BigInt(reportTs) + delivery + 1n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // balance is valid until report expiration
+        await time.increaseTo(validUntil - 100n);
         expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
 
         // A perimeter change now invalidates the report. Pre-clamp the stale
@@ -1487,6 +1494,10 @@ describe('CexRegistry', () => {
         // prettier-ignore
         await expect(sar.currentBalance(defiAccount.address))
           .to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+      });
+
+      it('Account imbalance is max uint256', async function () {
+        expect((await sar.getImbalances([defiAccount.address]))[0]).to.equal(ethers.MaxUint256 / 2n);
       });
 
       it('deadline expires: deposited and currentBalance drop to 0', async () => {
