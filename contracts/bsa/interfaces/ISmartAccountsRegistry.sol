@@ -273,7 +273,7 @@ interface ISmartAccountsRegistry {
         SpentOnRebalance,
         // the utxo has been unlocked from the account
         Unlocked,
-        // rejected: the outpoint's terminal status, or the account's own record after {reject}
+        // the token mint was rejected for this utxo
         Rejected,
         // the utxo data was pre-registered by the depositor and is waiting for the Token Operator to provide the signatures
         SignaturesPending

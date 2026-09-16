@@ -4125,8 +4125,8 @@ describe('SmartAccountsRegistry', function () {
           await storeLockData([vout]);
           await mine(registrationTimeLimit);
           await sar.connect(recipient).reject([{ txId, vout }]);
-          // the record is retained (status Rejected), but both registration routes
-          // are closed by the rejection flag...
+          // the record is retained (status Rejected), and that status closes both
+          // registration routes...
           expect(await utxoStatusByAccount(dstAddress, txId, vout)).to.be.equal(REJECTED);
           expect(await sar.canStoreLockData(dstAddress, txId, vout)).to.be.false;
 

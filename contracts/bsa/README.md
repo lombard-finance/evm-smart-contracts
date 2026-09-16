@@ -79,7 +79,7 @@ Key decisions:
   survive to bind. A record may never have existed (nothing was pre-registered);
   where one does, `reject` retains it and marks its `pendingUtxoStatus`
   `Rejected`. The rejection branch reads that same status — set by `reject`, or
-  by the value-mismatch path just above — rather than a separate flag.
+  by the value-mismatch path just above.
 - **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
   in every environment, so it says nothing about origin. Only the inbound path
   resolving to `ledgerChainId` may mint (the mailbox can have several paths
@@ -87,15 +87,15 @@ Key decisions:
 
 ## Rejection (`reject` / `rejectTo`)
 
-- **Permanent** per (account, outpoint). Nothing clears the flag; neither
+- **Permanent** per (account, outpoint). Nothing clears that status; neither
   registration path accepts the outpoint for that account again. The remedy is
   reclaiming the deposit on the Bitcoin side.
 - The caller's own record is **retained**; only its `pendingUtxoStatus` changes,
-  to `Rejected`. That status *is* the rejection — there is no separate
-  `rejectedUtxos` flag — so the record's challenge-resolution signatures (which
-  live nowhere else) stay readable per-account for the arbitration path, even
-  while the Ledger is down, and no confirmation is needed to make the rejection
-  resolvable. A per-account read surfaces the retained record as `Rejected`.
+  to `Rejected`. That status *is* the rejection, so the record's
+  challenge-resolution signatures stay readable per-account for the arbitration
+  path, even while the Ledger is down, and no confirmation is needed to make the
+  rejection resolvable. A per-account read surfaces the retained record as
+  `Rejected`.
 - **Escrow settlement**: nothing before `canRejectAfterBlock` (the operator's
   window to act). A signed registration refunds only `utxoRegistrationRefund`,
   the rest paying for the operator's gas; an unsigned one cost them nothing and
