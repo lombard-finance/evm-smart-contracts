@@ -197,6 +197,13 @@ deficit is covered or the limit is reached.
   `updateBalance` is permissionless (the reporter's signature is the
   authorization), so equal timestamps would allow replaying an old proof, and
   every accepted report clears a pending `requestBalanceUpdate` deadline.
+- **Perimeter-join proofs are strictly monotonic per sub-account**
+  (`lastPerimeterProofTimestamp[sub] >= timestamp` refused), for the same reason.
+  The digest carries no nonce, so without this an earlier-signed consent could be
+  replayed to pull a member back into a parent it has since left — a move it
+  cannot itself reverse, since removal is the parent's or operator's alone. The
+  freshness floor stays a floor: it guarantees the CEX enough time to submit a
+  fresh consent, and monotonicity is what stops the old one being reused.
 - **Perimeter changes invalidate the losing account's report two ways**:
   `validUntil = 0` (stale immediately) *and* `reportedTimestamp = now`, which is
   what makes it stick — any earlier-signed proof is dead, not replayable. The

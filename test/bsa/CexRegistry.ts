@@ -617,6 +617,35 @@ describe('CexRegistry', () => {
         ]);
       });
 
+      it('cannot replay an earlier proof to pull a moved sub-account back', async () => {
+        // subAccount consents to defiAccount at t1 and joins it.
+        const t1 = (await time.latest()) - 1;
+        const proofA = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, t1);
+        await cexRegistry
+          .connect(defiAccount)
+          .addAccountToPerimeter(defiAccount.address, subAccount.address, t1, proofA);
+
+        // Later it consents to defiAccount2 (t2 > t1) and moves there.
+        await registerReporter(defiAccount2, reporter.address);
+        await time.increase(5);
+        const t2 = (await time.latest()) - 1;
+        const proofB = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount2.address, t2);
+        await cexRegistry
+          .connect(defiAccount2)
+          .addAccountToPerimeter(defiAccount2.address, subAccount.address, t2, proofB);
+        expect(await cexRegistry.subAccountsNumber(defiAccount2.address)).to.equal(1n);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+
+        // The t1 proof is still inside the validity window, but strict per-sub-account
+        // monotonicity refuses it: the holder of the old consent cannot reacquire the
+        // member against its newer consent.
+        // prettier-ignore
+        await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, t1, proofA))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        expect(await cexRegistry.subAccountsNumber(defiAccount2.address)).to.equal(1n);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+      });
+
       it('handles multiple sub-accounts in the perimeter', async () => {
         const SUBACCOUNT_COUNT = 5;
         const subAddresses: string[] = [];
