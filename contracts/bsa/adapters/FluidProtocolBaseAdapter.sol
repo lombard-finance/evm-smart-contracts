@@ -54,15 +54,19 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
-    /// @dev Reads at most {maxPositions} of the depositor's position ids.
+    /// @dev Reads at most {maxPositions} of the depositor's position ids, walking
+    ///      the factory's per-owner ERC-721 enumeration directly. The resolver's
+    ///      `positionsNftIdOfUser` returns the whole list, whose length anyone can
+    ///      inflate by gifting dust NFTs — decoding it would make this read (and so
+    ///      `currentBalance`/`rebalance`) run out of gas. See bsa/README.md, "Fluid".
     function deposited(
         address depositor
     ) external view override returns (uint256 total) {
-        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        uint256 len = _window(ids.length);
+        uint256 len = _window(factory.balanceOf(depositor));
         for (uint256 i; i < len; ++i) {
-            if (resolver.vaultByNftId(ids[i]) == address(vault)) {
-                total += resolver.positionByNftId(ids[i]).supply;
+            uint256 id = factory.tokenOfOwnerByIndex(depositor, i);
+            if (resolver.vaultByNftId(id) == address(vault)) {
+                total += resolver.positionByNftId(id).supply;
             }
         }
     }
@@ -114,18 +118,21 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     function _positionForDeposit(
         address depositor
     ) internal view returns (uint256) {
-        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        uint256 len = _window(ids.length);
+        uint256 count = factory.balanceOf(depositor);
+        uint256 len = _window(count);
         for (uint256 i; i < len; ++i) {
+            uint256 id = factory.tokenOfOwnerByIndex(depositor, i);
             if (
-                resolver.vaultByNftId(ids[i]) == address(vault) &&
-                resolver.positionByNftId(ids[i]).borrow == 0
+                resolver.vaultByNftId(id) == address(vault) &&
+                resolver.positionByNftId(id).borrow == 0
             ) {
-                return ids[i];
+                return id;
             }
         }
-        if (ids.length >= maxPositions) {
-            revert TooManyPositions(ids.length);
+        // A full window with no eligible position refuses: opening one past the
+        // cap would put collateral where {deposited} can no longer see it.
+        if (count >= maxPositions) {
+            revert TooManyPositions(count);
         }
         return 0;
     }

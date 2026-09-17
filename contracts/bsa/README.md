@@ -245,10 +245,29 @@ balance counts for nothing, so mint leftovers are forwarded to the account
   would put fresh collateral behind someone else's debt.
 - **`maxPositions` window** (constructor, per deployment): `deposited()` reads at
   most that many ids — Fluid lists positions across *all* vaults and anyone can
-  transfer more in. Deposits search exactly the same window, so protocol
-  collateral always lands where the registry can see it; a full window with no
-  eligible position refuses (`TooManyPositions`), and the registry falls back to
-  a direct transfer, which still counts.
+  transfer more in. The window must bound the *read*, not just the loop: the
+  resolver's `positionsNftIdOfUser` returns the whole list, so decoding it costs
+  gas proportional to a length anyone can inflate with dust NFTs — enough to make
+  `deposited()`, and so `currentBalance`/`rebalance`, run out of gas and block
+  collateral seizure. The adapter instead walks the factory's per-owner ERC-721
+  enumeration (`balanceOf` + `tokenOfOwnerByIndex`) up to the cap, so cost is
+  O(`maxPositions`) regardless of list length. This relies on standard enumerable
+  ordering — new ids append to the tail, removals swap-and-pop so an index never
+  grows *while the position is left in place*. The deposit path refuses to open a
+  position past the cap (`TooManyPositions`), so **at the moment of deposit** the
+  collateral lands where the registry can see it; a full window with no eligible
+  position refuses and the registry falls back to a direct transfer, which still
+  counts.
+- **A funded position must be left where it is.** The read locates it by
+  list position, not recorded identity (adapters are storage-free), so nothing
+  ties the collateral to the deposit once the NFT moves. A transfer is a removal
+  then an append, so the owner moving the funded NFT out and back re-appends it at
+  the tail — and with `maxPositions` other Fluid positions ahead of it (reachable:
+  Fluid lists across all vaults, dust is cheap), it falls out of the window and
+  `deposited()` stops counting it, so a fully collateralized account can read as
+  short and be seized. Only the owner can trigger this — appends by anyone else
+  land *after* the funded position and never raise its index — so it is a
+  self-inflicted foot-gun, not a third-party lever. Leave the funded NFT in place.
 - **New position NFTs are handed over with `safeTransferFrom`**: the NFT *is*
   control of the collateral, so a recipient that cannot take delivery could
   never withdraw either. The revert rolls the deposit back into the registry's
