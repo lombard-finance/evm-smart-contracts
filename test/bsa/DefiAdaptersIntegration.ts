@@ -132,7 +132,8 @@ describe('BsaDefiAdapters', () => {
         wrappedBtcAddress,
         LEDGER_CHAIN_ID,
         sarConfig.address,
-        deployer.address
+        deployer.address,
+        100n
       ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
@@ -148,7 +149,8 @@ describe('BsaDefiAdapters', () => {
         coinbaseWrappedBtcAddress,
         LEDGER_CHAIN_ID,
         sarConfig.address,
-        deployer.address
+        deployer.address,
+        100n
       ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },

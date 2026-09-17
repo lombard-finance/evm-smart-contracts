@@ -186,7 +186,7 @@ describe('CexRegistry', () => {
 
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address],
+      [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address, 100n],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }

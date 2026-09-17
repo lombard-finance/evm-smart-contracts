@@ -195,7 +195,8 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         addresses.nativeLBTC,
         LEDGER_CHAIN_ID,
         addresses.sarConfig,
-        accounts.treasury.address
+        accounts.treasury.address,
+        100n
       ],
       hre,
       { BsaAssets: bsaAssetLibAddress }

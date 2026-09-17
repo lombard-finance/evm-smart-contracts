@@ -150,7 +150,16 @@ describe('LombardStrategyAdapter', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
+      [
+        owner.address,
+        0n,
+        mailbox.address,
+        nativeLbtc.address,
+        LEDGER_CHAIN_ID,
+        sarConfig.address,
+        treasury.address,
+        100n
+      ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
@@ -401,7 +410,7 @@ describe('LombardStrategyAdapter', function () {
 
     beforeEach(async function () {
       await snapshot.restore();
-      await sar.connect(owner).changeRebalanceThreshold(1n);
+      await sar.connect(owner).changeRebalanceThreshold(100n);
       const base = calculateStorageSlot('lombardfinance.storage.StrategyBaseUpgradeable');
       ppsSlot = ethers.toBeHex(base + 2n, 32); // pricePerShare slot
     });

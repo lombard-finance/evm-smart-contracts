@@ -178,7 +178,16 @@ describe('SmartAccountsRegistry', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
+      [
+        owner.address,
+        0n,
+        mailbox.address,
+        nativeLbtc.address,
+        LEDGER_CHAIN_ID,
+        sarConfig.address,
+        treasury.address,
+        100n
+      ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
@@ -501,6 +510,43 @@ describe('SmartAccountsRegistry', function () {
         await expect(sar.connect(signer1).changeRebalanceThreshold(100n))
           .to.be.revertedWithCustomError(sar, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, await sar.DEFAULT_ADMIN_ROLE());
+      });
+
+      it('changeRebalanceThreshold() rejects a value below the minimum', async function () {
+        const min = await sar.MIN_REBALANCE_THRESHOLD();
+        // prettier-ignore
+        await expect(sar.connect(owner).changeRebalanceThreshold(min - 1n))
+          .to.be.revertedWithCustomError(sar, 'RebalanceThresholdTooLow')
+          .withArgs(min, min - 1n);
+      });
+
+      it('changeRebalanceThreshold() accepts exactly the minimum', async function () {
+        const min = await sar.MIN_REBALANCE_THRESHOLD();
+        await sar.connect(owner).changeRebalanceThreshold(min);
+        expect(await sar.rebalanceThreshold()).to.be.equal(min);
+      });
+
+      it('initialize rejects a rebalance threshold below the minimum', async function () {
+        const lib = await deployContract<BsaAssets>('BsaAssets', [], false);
+        const min = await sar.MIN_REBALANCE_THRESHOLD();
+        await expect(
+          deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
+            'SmartAccountsRegistry',
+            [
+              owner.address,
+              0n,
+              mailbox.address,
+              nativeLbtc.address,
+              LEDGER_CHAIN_ID,
+              sarConfig.address,
+              treasury.address,
+              min - 1n
+            ],
+            true,
+            { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
+            { BsaAssets: await lib.getAddress() }
+          )
+        ).to.be.revertedWithCustomError(sar, 'RebalanceThresholdTooLow');
       });
     });
 
@@ -1202,7 +1248,16 @@ describe('SmartAccountsRegistry', function () {
       const otherLedger = encode(['uint256'], [42n]);
       const otherSar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
         'SmartAccountsRegistry',
-        [owner.address, 0n, mailbox.address, nativeLbtc.address, otherLedger, sarConfig.address, treasury.address],
+        [
+          owner.address,
+          0n,
+          mailbox.address,
+          nativeLbtc.address,
+          otherLedger,
+          sarConfig.address,
+          treasury.address,
+          100n
+        ],
         true,
         { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
         { BsaAssets: await bsaAssets.getAddress() }
@@ -3960,7 +4015,8 @@ describe('SmartAccountsRegistry', function () {
         );
         await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
 
-        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 1n);
+        // burn above the rebalance threshold (100) so the account reads imbalanced
+        await nativeLbtc.connect(minter)['burn(address,uint256)'](recipient, 101n);
         await sar.connect(rebalancer).rebalance(recipient, 100);
         expect(await utxoStatus(txId, vout)).to.be.eq(3n);
 
@@ -4317,7 +4373,7 @@ describe('SmartAccountsRegistry', function () {
 
       it('rebalance() rejects when imbalance is under threshold', async function () {
         await snapshot.restore();
-        await sar.connect(owner).changeRebalanceThreshold(10n);
+        await sar.connect(owner).changeRebalanceThreshold(100n);
 
         const BsaDepositAdapterMock = await ethers.getContractFactory('BsaDepositAdapterMock');
         const mockAdapter = await BsaDepositAdapterMock.deploy(await nativeLbtc.getAddress(), 'BsaDepositAdapterMock');
@@ -4339,9 +4395,9 @@ describe('SmartAccountsRegistry', function () {
         await mailbox.connect(signer1).deliverAndHandle(payloadDCAdapter, proofDCAdapter);
         expect(await sar.isImbalanced(recipient)).to.be.false;
 
-        // Burn exactly the threshold (10 wei) out of the adapter -> 10 wei imbalance
-        await mockAdapter.connect(signer1).withdraw(dstAddress, 10n, treasury.address);
-        expect(await sar.currentBalance(recipient)).to.be.equal(depositAmount - 10n);
+        // Burn exactly the threshold (100 wei) out of the adapter -> 100 wei imbalance
+        await mockAdapter.connect(signer1).withdraw(dstAddress, 100n, treasury.address);
+        expect(await sar.currentBalance(recipient)).to.be.equal(depositAmount - 100n);
         expect(await sar.isImbalanced(recipient)).to.be.false;
 
         // Imbalance does not exceed the threshold, so rebalance is rejected
