@@ -49,6 +49,11 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
         token = smartAccountsRegistry_.token();
         // cache spToken using getReserveData() since pool.getReserveAToken(token) is not available in pre-v3.1
         spToken = pool.getReserveData(token).aTokenAddress;
+        // Reject an unlisted token: a zero aToken would make deposited() read
+        // balanceOf(0) and revert, blinding the whole registry balance loop.
+        if (spToken == address(0)) {
+            revert ZeroAddress();
+        }
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
