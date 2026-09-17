@@ -103,6 +103,47 @@ interface IFluidVaultResolver {
     function positionByNftId(
         uint256 nftId_
     ) external view returns (UserPosition memory userPosition_);
+
+    /// @notice Raw packed position word for `positionId_` in `vault_`, read straight
+    ///         from vault storage (no snapshot, no oracle). Layout: bit 0 = position
+    ///         type (1 = supply-only), bit 1 = tick sign, bits 2-20 = |tick|,
+    ///         bits 21-44 = tick id, bits 45-108 = BigMath-compressed supply.
+    function getPositionDataRaw(
+        address vault_,
+        uint256 positionId_
+    ) external view returns (uint256);
+
+    /// @notice Raw packed tick word for `tick_` in `vault_` (no snapshot, no oracle).
+    ///         Bit 0 = liquidated flag; bits 1-24 = last liquidated tick id.
+    function getTickDataRaw(
+        address vault_,
+        int256 tick_
+    ) external view returns (uint256);
+
+    /// @notice Raw `vaultVariables2` storage word of `vault_`; input to the vault's
+    ///         oracle-free `updateExchangePrices`.
+    function getVaultVariables2Raw(
+        address vault_
+    ) external view returns (uint256);
+}
+
+/// @title  IFluidVault
+/// @notice Read shared by every Fluid vault shape: current exchange prices derived
+///         from interest accrual in vault storage — no oracle involved.
+interface IFluidVault {
+    /// @param vaultVariables2_ The vault's raw `vaultVariables2` word (see
+    ///        {IFluidVaultResolver.getVaultVariables2Raw}).
+    function updateExchangePrices(
+        uint256 vaultVariables2_
+    )
+        external
+        view
+        returns (
+            uint256 liqSupplyExPrice_,
+            uint256 liqBorrowExPrice_,
+            uint256 vaultSupplyExPrice_,
+            uint256 vaultBorrowExPrice_
+        );
 }
 
 /// @title  IFluidVaultT1

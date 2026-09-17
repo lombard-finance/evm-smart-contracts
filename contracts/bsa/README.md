@@ -301,6 +301,19 @@ balance counts for nothing, so mint leftovers are forwarded to the account
 - `constantsView()`/`positionByNftId` use truncated prefix decoding; safe while
   the leading fields stay static (resolver and vaults are non-proxy contracts,
   so the layout cannot change under a deployed adapter).
+- **`deposited()` never reverts on the resolver.** `positionByNftId` assembles a
+  full vault snapshot, and the deployed resolver reads the vault's price oracle
+  on the way (only partly inside a `try`), so an oracle that reverts — sequencer
+  outage, invalid price — would propagate into the adapter and, since the
+  registry's balance loop has no try/catch, blind *every* account's read and the
+  rebalance path. The adapter therefore wraps `positionByNftId` in try/catch and,
+  on revert, recomputes that position's supply oracle-free from raw vault storage
+  (`getPositionDataRaw`, BigMath-decoded, scaled by the vault's interest-only
+  `updateExchangePrices`). The fallback matches the resolver exactly for every
+  non-liquidated position; a liquidated debt position counts as zero rather than
+  its stale pre-liquidation supply, erring toward under- not over-statement. The
+  primary path stays authoritative, so behaviour is unchanged unless the oracle
+  actually fails.
 
 ### Morpho
 
