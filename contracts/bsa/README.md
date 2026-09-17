@@ -148,6 +148,16 @@ deficit is covered or the limit is reached.
   a matter of record — the Ledger may have built transactions against it). It
   exists to rescue a schedule frozen by a mistyped far-future timestamp, which
   nothing could ever follow; re-adding reuses the removed nonce.
+- `getFee` returns an **empty fee** (all zeros) when no entry predates the queried
+  timestamp — a query older than the earliest entry, not just the zero timestamp.
+  UTXO views decorate every outpoint with `getFee(registrationTimestamp).fee`, and
+  the status field the arbitration path reads rides on that same struct, so a
+  reverting lookup would make the outpoint's status unreadable. Installing a
+  replacement config whose earliest entry postdates a live registration therefore
+  degrades that registration's reported fee to zero rather than taking its whole
+  view (and its dispute outcome) down. Only a genuinely empty `feeList` still
+  reverts (`SarConfig_FeeNotSet`) — "not configured", distinct from "before the
+  history".
 
 ## CexRegistry
 

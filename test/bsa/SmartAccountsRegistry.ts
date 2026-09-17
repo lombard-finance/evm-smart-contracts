@@ -658,6 +658,12 @@ describe('SmartAccountsRegistry', function () {
           await feeConfig.connect(operator).addNewFee(at, 5000, 400, 2);
           expect(await feeConfig.getFee(at)).to.deep.equal([BigInt(at), 5000n, 2n, 400n]);
         });
+
+        it('getFee returns an empty fee for a timestamp before the fee history', async function () {
+          // A registration older than the earliest fee entry must not make the
+          // lookup revert (it would take every UTXO view of it down with it).
+          expect(await feeConfig.getFee(initialTs - 100)).to.deep.equal([0n, 0n, 0n, 0n]);
+        });
       });
 
       describe('removeScheduledFee()', function () {
@@ -718,7 +724,9 @@ describe('SmartAccountsRegistry', function () {
           // can be appended, so removing it has to be allowed
           const maxTs = 2n ** 64n - 1n;
           await laterConfig.connect(owner).setInitialFee(maxTs, initialFee, anchorValue, 7);
-          await expect(laterConfig.getCurrentFee()).to.be.revertedWithCustomError(laterConfig, 'SarConfig_FeeNotSet');
+          // nothing predates now, so the lookup degrades to an empty fee (it does
+          // not revert — that would make every UTXO view unavailable)
+          expect(await laterConfig.getCurrentFee()).to.deep.equal([0n, 0n, 0n, 0n]);
 
           await laterConfig.connect(operator).removeScheduledFee(7);
 
@@ -4023,6 +4031,63 @@ describe('SmartAccountsRegistry', function () {
         // prettier-ignore
         await expect(sar.connect(recipient).reject([{ txId, vout }]))
           .to.be.revertedWithCustomError(sar, 'UTXOAlreadyUsed');
+      });
+    });
+
+    describe('Fee config history gap (finding 3)', async function () {
+      let payloadDC: string;
+      let proofDC: string;
+
+      beforeEach(async () => {
+        await snapshot.restore();
+        ({ payloadDC, proofDC } = await depositKit.prepareDepositMsgs(
+          txId,
+          vout,
+          amount,
+          dstAddress,
+          tweak,
+          signatures3,
+          unlockAddressScript
+        ));
+      });
+
+      it('a UTXO view stays readable when a new fee config drops its epoch', async function () {
+        // register + confirm a live UTXO under the current config
+        await sar.connect(operator).verifyAndStoreLockData(
+          toLockPendingSet({
+            txId,
+            vout,
+            value: amount,
+            defiAddress: dstAddress,
+            defiAdapterAddress: ethers.ZeroAddress,
+            tweak,
+            operatorUnlockSig: signatures3[0],
+            unlockingChallengeResolutionSig: signatures3[1],
+            rebalanceChallengeResolutionSig: signatures3[2],
+            unlockAddressScript
+          })
+        );
+        await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
+        const before = await sar.getUTXODetails(dstAddress, txId, vout);
+
+        // install a replacement config whose earliest fee postdates the registration
+        const newConfig = await deployContractWithExternalLibs<SarConfig & Addressable>(
+          'SarConfig',
+          [owner.address, 0n, operator.address],
+          true,
+          { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] }
+        );
+        await newConfig.connect(owner).setInitialFee((await time.latest()) + 1_000_000, initialFee, anchorValue, 1);
+        await sar.connect(owner).changeSarConfig(await newConfig.getAddress());
+
+        // the view must not revert: the missing epoch degrades the fee to zero and
+        // the status field the arbitration path reads is preserved
+        const after = await sar.getUTXODetails(dstAddress, txId, vout);
+        expect(after.fee).to.equal(0n);
+        expect(after.status).to.equal(before.status);
+        // the paged listing decorates the same UTXO without reverting either
+        const list = await sar['getUTXOsForAccount(address)'](dstAddress);
+        expect(list.length).to.be.gte(1);
       });
     });
   });

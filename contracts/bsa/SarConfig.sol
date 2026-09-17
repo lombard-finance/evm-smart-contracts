@@ -221,10 +221,9 @@ contract SarConfig is
                 i--;
             }
         }
-        if (timestamp == 0) {
-            return Fee(0, 0, 0, 0);
-        }
-        revert SarConfig_FeeNotSet();
+        // No entry predates `timestamp`: degrade to an empty fee, not a revert, so
+        // a missing fee epoch never makes a UTXO view unavailable. See bsa/README.md.
+        return Fee(0, 0, 0, 0);
     }
 
     function _addNewFee(
