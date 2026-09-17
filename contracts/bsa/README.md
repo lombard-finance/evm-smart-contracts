@@ -318,8 +318,24 @@ balance counts for nothing, so mint leftovers are forwarded to the account
 ### Morpho
 
 `position()` returns `(supplyShares, borrowShares, collateral)`. The collateral
-side reports `collateral`; the loan side converts `supplyShares` to assets. The
+side reports `collateral` — a raw quantity that does not move with accrual. The
 borrow side is never what this adapter reports.
+
+The loan side converts `supplyShares` to assets against **virtually accrued**
+totals (`MorphoBalancesLib.expectedSupplyAssets`), not the totals Morpho holds in
+storage. Those stored totals are refreshed only by state-changing calls
+(supply, withdraw, borrow, repay, liquidate, `accrueInterest`), so between
+interactions they carry neither the elapsed interest nor the matching fee shares,
+and the same shares convert to fewer assets than the position is worth. That
+understatement cannot make an account look underbacked on its own — the stale
+figure never drops below the deposited principal — but it removes headroom: the
+unaccrued interest is value the account can withdraw on demand (Morpho accrues
+before servicing), so it would absorb a shortfall arising elsewhere in the same
+account. Priced against storage, `rebalance` would measure such a shortfall
+against the principal and could mark UTXOs spent on an account the interest had
+already made whole. The virtual figure matches what Morpho realizes at the next
+interaction to the wei (same math, `borrowRateView`), so it is correct at the
+moment of the read rather than only once the market has been touched.
 
 ### DeFiVaultAdapter
 
