@@ -189,7 +189,17 @@ balance counts for nothing, so mint leftovers are forwarded to the account
   would put fresh collateral behind someone else's debt.
 - **`maxPositions` window** (constructor, per deployment): `deposited()` reads at
   most that many ids — Fluid lists positions across *all* vaults and anyone can
-  transfer more in. Deposits search exactly the same window, so protocol
+  transfer more in. The window must bound the *read*, not just the loop: the
+  resolver's `positionsNftIdOfUser` returns the whole list, so decoding it costs
+  gas proportional to a length anyone can inflate with dust NFTs — enough to make
+  `deposited()`, and so `currentBalance`/`rebalance`, run out of gas and block
+  collateral seizure. The adapter instead walks the factory's per-owner ERC-721
+  enumeration (`balanceOf` + `tokenOfOwnerByIndex`) up to the cap, so cost is
+  O(`maxPositions`) regardless of list length. This relies on standard enumerable
+  ordering — new ids append to the tail, removals swap-and-pop so an index never
+  grows — which keeps the depositor's own position inside the window (the deposit
+  path refuses past the cap via `TooManyPositions`, so one is never opened where
+  it could fall out). Deposits search exactly the same window, so protocol
   collateral always lands where the registry can see it; a full window with no
   eligible position refuses (`TooManyPositions`), and the registry falls back to
   a direct transfer, which still counts.
