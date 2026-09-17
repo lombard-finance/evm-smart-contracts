@@ -27,6 +27,7 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
         address indexed newVal
     );
 
+    /// @custom:storage-location erc7201:lombardfinance.storage.SarConfig
     struct SarConfigStorage {
         /// @custom:oz-renamed-from consortium
         address __reserved;
