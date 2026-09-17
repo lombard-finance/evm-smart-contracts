@@ -81,6 +81,13 @@ git clone https://github.com/lombard-finance/evm-smart-contracts.git
 yarn
 ```
 
+`yarn` runs a `postinstall` step that applies the patches in [`patches/`](patches) via
+[`patch-package`](https://github.com/ds300/patch-package). One patch fixes a false-positive
+in `@openzeppelin/upgrades-core`: when validating an unrelated contract, its bytecode scan
+can insert a library link placeholder that metadata trimming bisects, throwing
+`Bytecode is not a valid hex string`. The patch skips such non-matching candidates instead
+of throwing.
+
 ### 3. Compile smart contracts
 
 ```bash

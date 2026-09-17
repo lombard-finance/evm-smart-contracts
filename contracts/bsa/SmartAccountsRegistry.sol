@@ -2,7 +2,6 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
@@ -40,12 +39,10 @@ contract SmartAccountsRegistry is
     error GmpMessageProcessingError(bytes res);
     error ZeroValue();
     error UnknownMessageType(bytes4 selector);
-    error WrongArrayStartIndex();
     error DefiProtocolAlreadyAdded();
     error DefiProtocolNotFound();
     error UnexpectedDefiProtocolToken();
     error EmptyArray();
-    error WrongDeFiBalance();
     error MalformedMessage();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
@@ -440,7 +437,7 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
         uint256 expectedBalance_ = accountInfo_.expectedBalance;
-        uint256 currentBalance_ = _currentBalance(account_, true);
+        uint256 currentBalance_ = BsaAssets.currentBalance($, account_, true);
 
         if (expectedBalance_ <= currentBalance_ + $.rebalanceThreshold) {
             revert NoImbalance();
@@ -565,7 +562,12 @@ contract SmartAccountsRegistry is
     function currentBalance(
         address account_
     ) external view override returns (uint256 balance) {
-        return _currentBalance(account_, true);
+        return
+            BsaAssets.currentBalance(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                true
+            );
     }
 
     /**
@@ -578,7 +580,7 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         return
             $.accountInfo[account_].expectedBalance >
-            _currentBalance(account_, true) + $.rebalanceThreshold;
+            BsaAssets.currentBalance($, account_, true) + $.rebalanceThreshold;
     }
 
     /**
@@ -587,26 +589,11 @@ contract SmartAccountsRegistry is
     function getImbalances(
         address[] calldata accounts
     ) external view returns (int256[] memory) {
-        int256[] memory result = new int256[](accounts.length);
-        for (uint256 i; i < accounts.length; i++) {
-            uint256 expectedBalance = _getSmartAccountsRegistryStorage()
-                .accountInfo[accounts[i]]
-                .expectedBalance;
-
-            uint256 actualBalance = _currentBalance(accounts[i], false);
-            if (actualBalance == type(uint256).max) {
-                result[i] = type(int256).max;
-            } else if (expectedBalance > actualBalance) {
-                result[i] = int256(expectedBalance - actualBalance);
-            } else if (
-                actualBalance - expectedBalance > type(uint256).max / 2
-            ) {
-                result[i] = type(int256).max;
-            } else {
-                result[i] = int256(actualBalance - expectedBalance) * -1;
-            }
-        }
-        return result;
+        return
+            BsaAssets.getImbalances(
+                _getSmartAccountsRegistryStorage(),
+                accounts
+            );
     }
 
     /**
@@ -633,16 +620,13 @@ contract SmartAccountsRegistry is
         bytes32 txId_,
         uint32 vout_
     ) external view override returns (UTXOExtended memory utxo) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        (address account, UTXOStatus status) = _resolveUtxo(
-            $,
-            account_,
-            utxoIndentifier
-        );
         return
-            _extendUtxo($, account, $.utxos[account][utxoIndentifier], status);
+            BsaAssets.getUTXODetails(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                txId_,
+                vout_
+            );
     }
 
     /**
@@ -681,20 +665,13 @@ contract SmartAccountsRegistry is
             bytes memory unlockAddressScript
         )
     {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIdentifier = _utxoIdentifier(txId_, vout_);
-        (address account, UTXOStatus status) = _resolveUtxo(
-            $,
-            account_,
-            utxoIdentifier
-        );
-        UTXO storage utxo_ = $.utxos[account][utxoIdentifier];
-        return (
-            _extendUtxo($, account, utxo_, status),
-            $.tweakData[utxo_.tweakKey].tweak,
-            $.tweakData[utxo_.tweakKey].unlockAddressScript
-        );
+        return
+            BsaAssets.getUTXODetailsWithTweak(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                txId_,
+                vout_
+            );
     }
 
     /**
@@ -703,7 +680,13 @@ contract SmartAccountsRegistry is
     function getUTXOsForAccount(
         address account_
     ) external view returns (UTXOExtended[] memory utxos) {
-        return _getUTXOsForAccount(account_, 0, type(uint256).max);
+        return
+            BsaAssets.getUTXOsForAccount(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                0,
+                type(uint256).max
+            );
     }
 
     /**
@@ -714,7 +697,13 @@ contract SmartAccountsRegistry is
         uint256 start,
         uint256 end
     ) external view returns (UTXOExtended[] memory utxos) {
-        return _getUTXOsForAccount(account_, start, end);
+        return
+            BsaAssets.getUTXOsForAccount(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                start,
+                end
+            );
     }
 
     /**
@@ -827,46 +816,6 @@ contract SmartAccountsRegistry is
         _changeSarConfig(config_);
         _changeLedgerChainID(ledgerChainId_);
         _changeTreasury(treasury_);
-    }
-
-    /**
-     * Returns the balance of an account according to controlled funds in supported defi protocols.
-     *
-     * @param account_ the account to get the balance of
-     * @param revertOnError_ this function revert in case of error if set
-     * @return balance_ the current balance of the account
-     */
-    function _currentBalance(
-        address account_,
-        bool revertOnError_
-    ) internal view returns (uint256 balance_) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        address constrainedToken_ = $.token;
-        // the controlled amount is the sum of the current balance
-        uint256 controlledAmount_ = IERC20(constrainedToken_).balanceOf(
-            account_
-        );
-
-        // and collateral deposited in supported defi protocols
-        uint256 len = $.defiProtocols.length();
-        for (uint256 i; i < len; ) {
-            uint256 bal = IDeFiProtocolAdapter($.defiProtocols.at(i)).deposited(
-                account_
-            );
-            if (bal == type(uint256).max) {
-                if (revertOnError_) {
-                    revert WrongDeFiBalance();
-                }
-                return type(uint256).max;
-            }
-            controlledAmount_ += bal;
-            unchecked {
-                ++i;
-            }
-        }
-
-        return controlledAmount_;
     }
 
     function _reject(
@@ -1071,76 +1020,6 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         emit RebalanceThresholdChanged($.rebalanceThreshold, newVal);
         $.rebalanceThreshold = newVal;
-    }
-
-    /// @dev Resolves a utxo to the account holding its lock data and its status.
-    /// A named account is answered strictly from its own records; the zero
-    /// address asks outpoint-wide ("whose is this?"). Nothing can be registered
-    /// under the zero address.
-    function _resolveUtxo(
-        SmartAccountsRegistryStorage storage $,
-        address account_,
-        bytes32 utxoIdentifier
-    ) private view returns (address account, UTXOStatus status) {
-        UtxoRef memory ref = $.utxoRefs[utxoIdentifier];
-        if (account_ == address(0) || ref.owner == account_) {
-            return (ref.owner, ref.status);
-        }
-        status = $.pendingUtxoStatus[account_][utxoIdentifier];
-        if (status != UTXOStatus.Unknown) {
-            return (account_, status);
-        }
-        // A rejection keeps the record but clears the status; surface it under
-        // the queried account for the arbitration path. See bsa/README.md.
-        if ($.rejectedUtxos[account_][utxoIdentifier]) {
-            return (account_, UTXOStatus.Rejected);
-        }
-        // Empty query returns no account: non-zero `account` means "record exists".
-        return (address(0), UTXOStatus.Unknown);
-    }
-
-    /// @dev Decorates a stored UTXO with its status and the fee that applied at
-    /// its timestamp. Shared by every UTXO getter: the struct encoding is bulky
-    /// and the registry is close to the 24,576-byte contract size limit.
-    function _extendUtxo(
-        SmartAccountsRegistryStorage storage $,
-        address account,
-        UTXO storage utxo,
-        UTXOStatus status
-    ) private view returns (UTXOExtended memory) {
-        return
-            UTXOExtended(
-                utxo,
-                $.config.getFee(utxo.timestamp).fee,
-                status,
-                account
-            );
-    }
-
-    function _getUTXOsForAccount(
-        address account_,
-        uint256 start,
-        uint256 end
-    ) internal view returns (UTXOExtended[] memory utxos) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        end = Math.min($.accountInfo[account_].utxoIds.length, end);
-        if (start > end) {
-            revert WrongArrayStartIndex();
-        }
-        utxos = new UTXOExtended[](end - start);
-        for (uint256 i = start; i < end; ) {
-            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
-            utxos[i - start] = _extendUtxo(
-                $,
-                account_,
-                $.utxos[account_][utxoId],
-                $.utxoRefs[utxoId].status
-            );
-            unchecked {
-                i++;
-            }
-        }
     }
 
     function _getSmartAccountsRegistryStorage()

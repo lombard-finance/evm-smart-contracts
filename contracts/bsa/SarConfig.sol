@@ -25,6 +25,7 @@ contract SarConfig is
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
     error SarConfig_InvalidSignature();
+    error SarConfig_OldFeeTimestamp();
 
     event SarConfig_ApproverChanged(
         address indexed prevVal,
@@ -136,6 +137,9 @@ contract SarConfig is
         uint32 anchorValue,
         uint16 nonce
     ) external override onlyRole(FEE_MANAGER_ROLE) {
+        if (timestamp <= block.timestamp) {
+            revert SarConfig_OldFeeTimestamp();
+        }
         SarConfigStorage storage $ = _getSarConfigStorage();
         _addNewFee($, timestamp, fee, anchorValue, nonce);
     }
@@ -236,14 +240,15 @@ contract SarConfig is
         ) {
             revert SarConfig_FeeNotLatest();
         }
-        if (
-            $.feeList.length > 0 &&
-            $.feeList[$.feeList.length - 1].nonce + 1 != nonce
-        ) {
-            revert SarConfig_FeeUpdateNonceOutOfOrder(
-                $.feeList[$.feeList.length - 1].nonce + 1,
-                nonce
-            );
+        if ($.feeList.length > 0) {
+            // Wraps 65535 -> 0 so the sequence never dead-ends on overflow.
+            uint16 expectedNonce;
+            unchecked {
+                expectedNonce = $.feeList[$.feeList.length - 1].nonce + 1;
+            }
+            if (expectedNonce != nonce) {
+                revert SarConfig_FeeUpdateNonceOutOfOrder(expectedNonce, nonce);
+            }
         }
         $.feeList.push(Fee(timestamp, fee, nonce, anchorValue));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);

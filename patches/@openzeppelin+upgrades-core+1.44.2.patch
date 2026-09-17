@@ -1,0 +1,23 @@
+diff --git a/node_modules/@openzeppelin/upgrades-core/dist/validate/query.js b/node_modules/@openzeppelin/upgrades-core/dist/validate/query.js
+index fd71450..74c3366 100644
+--- a/node_modules/@openzeppelin/upgrades-core/dist/validate/query.js
++++ b/node_modules/@openzeppelin/upgrades-core/dist/validate/query.js
+@@ -121,7 +121,17 @@ function getUnlinkedBytecode(data, bytecode) {
+         for (const name of linkableContracts) {
+             const { linkReferences } = validation[name];
+             const unlinkedBytecode = (0, link_refs_1.unlinkBytecode)(bytecode, linkReferences);
+-            const version = (0, version_1.getVersion)(unlinkedBytecode);
++            // Skip candidate contracts whose relinked bytecode cannot be hashed
++            // (e.g. a placeholder bisected by metadata trimming). Such a
++            // candidate can never match the target contract, so it is safe to
++            // ignore instead of throwing "Bytecode is not a valid hex string".
++            let version;
++            try {
++                version = (0, version_1.getVersion)(unlinkedBytecode);
++            }
++            catch (e) {
++                continue;
++            }
+             if (validation[name].version?.withMetadata === version.withMetadata) {
+                 return unlinkedBytecode;
+             }

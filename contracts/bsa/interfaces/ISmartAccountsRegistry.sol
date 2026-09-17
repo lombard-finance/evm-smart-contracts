@@ -29,6 +29,8 @@ interface ISmartAccountsRegistry {
     error IncorrectTimeLimit();
     error UnexpectedUtxoList();
     error UtxoNotStranded();
+    error WrongArrayStartIndex();
+    error WrongDeFiBalance();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
