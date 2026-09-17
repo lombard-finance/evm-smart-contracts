@@ -106,7 +106,7 @@ interface ISmartAccountsRegistry {
     );
 
     /// @dev Escrow of a registration killed by the outpoint binding to another
-    ///      account, released to the operator ({claimableUtxoRegistrationFees}).
+    ///      account, released to the operator ({claimableFees}).
     event StrandedRegistrationFeeReleased(
         address indexed account,
         bytes32 indexed txId,
@@ -642,7 +642,7 @@ interface ISmartAccountsRegistry {
     function getUtxoRegistrationRefund() external view returns (uint256);
 
     /**
-     * Releases to {claimableUtxoRegistrationFees} the escrow of `account`
+     * Releases to {claimableFees} the escrow of `account`
      * pre-registrations killed by the Ledger binding the utxo elsewhere.
      * @dev Requires a Ledger confirmation (past `CollateralPending`) and a
      *      *completed* pre-registration. See bsa/README.md, "Fee escrow".
@@ -658,11 +658,12 @@ interface ISmartAccountsRegistry {
     ) external;
 
     /**
-     * Total escrowed registration fees (in wei) whose locks reached
-     * `CollateralActive`, claimable by the Token Operator.
+     * Total accrued protocol fees (in wei) claimable by the Token Operator:
+     * registration escrow of locks that reached `CollateralActive`, plus
+     * cooperative-unlock fees.
      * @return The claimable amount in wei.
      */
-    function claimableUtxoRegistrationFees() external view returns (uint256);
+    function claimableFees() external view returns (uint256);
 
     /**
      * Getter for DeFiChainID

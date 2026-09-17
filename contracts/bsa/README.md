@@ -117,8 +117,11 @@ Key decisions:
   refunded. This keeps the exit — the unilateral one especially, which must work
   with no operator, backend or consortium — self-sufficient rather than dependent
   on the registry being fee-exempt on a Mailbox it does not own.
-- The cooperative fee still goes to the treasury; ETH transfers (treasury, then
-  refund) happen after all state changes. `rebalance` is operator-gated, not a
+- The cooperative fee **accrues to `claimableFees`** (the same pull-claimed pool
+  as registration escrow, withdrawn by `claimFees`, TREASURER_ROLE) rather than
+  being pushed to the treasury — one fewer transfer, and no push that a
+  non-receiving treasury could make revert. Only the caller's overpayment refund
+  is pushed, and after all state changes. `rebalance` is operator-gated, not a
   depositor exit, so it does not fund the Mailbox fee here — that is the
   operator's to handle via a sender exemption.
 

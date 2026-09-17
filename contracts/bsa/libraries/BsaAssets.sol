@@ -426,7 +426,7 @@ library BsaAssets {
         }
         uint256 retained = feeRecord.amount - refund;
         if (retained > 0) {
-            $.claimableUtxoRegistrationFees += retained;
+            $.claimableFees += retained;
         }
         emit ISmartAccountsRegistry.UtxoRegistrationFeeRefunded(
             account,
@@ -521,7 +521,7 @@ library BsaAssets {
             delete $.pendingUtxoStatus[account][utxoId];
 
             if (feeRecord.amount > 0) {
-                $.claimableUtxoRegistrationFees += feeRecord.amount;
+                $.claimableFees += feeRecord.amount;
             }
             emit ISmartAccountsRegistry.StrandedRegistrationFeeReleased(
                 account,
@@ -641,7 +641,7 @@ library BsaAssets {
         if (feeRecord.canRejectAfterBlock != 0) {
             delete $.utxoRegistrationFees[account][utxoId];
             if (feeRecord.amount > 0) {
-                $.claimableUtxoRegistrationFees += feeRecord.amount;
+                $.claimableFees += feeRecord.amount;
             }
         }
     }
