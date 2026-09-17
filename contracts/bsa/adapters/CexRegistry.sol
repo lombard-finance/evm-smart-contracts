@@ -305,7 +305,13 @@ contract CexRegistry is
         if (!$.defiAccounts.contains(defiAddress)) {
             revert UnknownDeFiAddress();
         }
-        uint256 ts = block.timestamp + _reportDeliveryTimeframe($);
+        // Start from the later of now and the report's expiry, so the deadline
+        // never lapses unseen while the report is still valid. See bsa/README.md.
+        uint256 validUntil = $.reports[defiAddress].validUntil;
+        uint256 from = validUntil > block.timestamp
+            ? validUntil
+            : block.timestamp;
+        uint256 ts = from + _reportDeliveryTimeframe($);
         $.reports[defiAddress].expectedUpdateTimestamp = ts;
         emit BalanceUpdateRequested(defiAddress, ts);
     }
