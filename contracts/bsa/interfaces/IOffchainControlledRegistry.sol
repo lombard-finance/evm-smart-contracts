@@ -21,7 +21,7 @@ interface IOffchainControlledRegistry {
     event BalanceUpdated(
         address indexed defiAddress,
         uint256 newBalance,
-        uint256 timetsamp
+        uint256 timestamp
     );
 
     event ReporterConfigUpdated(
