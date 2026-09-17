@@ -2,8 +2,8 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+import {EIP1271SignatureUtils} from "../../libs/EIP1271SignatureUtils.sol";
 import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ICexRegistry} from "../interfaces/ICexRegistry.sol";
 import {ISarConfig} from "../interfaces/ISarConfig.sol";
@@ -451,20 +451,8 @@ contract CexRegistry is
         bytes32 data,
         address authority,
         bytes memory sig
-    ) internal pure returns (bool) {
-        (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
-            data,
-            sig
-        );
-        // ignore if bad signature
-        if (err != ECDSA.RecoverError.NoError) {
-            return false;
-        }
-        // if signer doesn't match consider data invalid
-        if (signer != authority) {
-            return false;
-        }
-        return true;
+    ) internal view returns (bool) {
+        return EIP1271SignatureUtils.checkSignature(authority, data, sig);
     }
 
     function _updateBalance(

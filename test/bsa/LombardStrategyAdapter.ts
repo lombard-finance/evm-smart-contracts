@@ -184,16 +184,19 @@ describe('LombardStrategyAdapter', function () {
     await blocklistOracle.waitForDeployment();
     converter = (await deployContract<DirectConverter>('DirectConverter', [], false)) as DirectConverter & Addressable;
     converter.address = await converter.getAddress();
-    strategy = (await deployContract<MultiAssetWithAsyncRedemptionStrategy>('MultiAssetWithAsyncRedemptionStrategy', [
-      'Lombard Strategy Shares',
-      'lsSTRAT',
-      nativeLbtc.address,
-      8,
-      owner.address,
-      0,
-      treasury.address,
-      await blocklistOracle.getAddress()
-    ])) as MultiAssetWithAsyncRedemptionStrategy & Addressable;
+    strategy = await deployContract<MultiAssetWithAsyncRedemptionStrategy & Addressable>(
+      'MultiAssetWithAsyncRedemptionStrategy',
+      [
+        'Lombard Strategy Shares',
+        'lsSTRAT',
+        nativeLbtc.address,
+        8,
+        owner.address,
+        0,
+        treasury.address,
+        await blocklistOracle.getAddress()
+      ]
+    );
     strategy.address = await strategy.getAddress();
     await strategy.connect(owner).grantRole(await strategy.MANAGER_ROLE(), owner.address);
     await strategy.connect(owner).grantRole(await strategy.PAY_REDEMPTIONS_ROLE(), owner.address);

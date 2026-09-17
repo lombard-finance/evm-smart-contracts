@@ -164,9 +164,12 @@ deficit is covered or the limit is reached.
 
 ## Fee schedule (SarConfig)
 
-- `feeList` is append-only with strictly increasing timestamps and `nonce + 1`
-  ordering; `getFee` walks backward from the newest entry, so its cost is the
-  number of entries *newer* than the queried timestamp. Nothing bounds how many
+- `feeList` keeps strictly increasing timestamps and `nonce + 1` ordering. Every
+  entry that has come into effect is **immutable** — appended once, never edited
+  or removed — so the applied history is a permanent record; only the
+  *not-yet-applicable* tail can be popped (see `removeScheduledFee` below).
+  `getFee` walks backward from the newest entry, so its cost is the number of
+  entries *newer* than the queried timestamp. Nothing bounds how many
   not-yet-applicable (future-dated) entries may be appended, and UTXO views query
   a UTXO's historical `registrationTimestamp`, so the walk grows with the number
   of fee entries added since that outpoint was registered — not O(1). The
@@ -193,6 +196,15 @@ deficit is covered or the limit is reached.
   discriminator, `registerReporter` and `addAccountToPerimeter` signed identical
   four-field digests — naming `R` as your reporter also authorized `R` to pull
   you into its own perimeter.
+- **Signers may be contract accounts.** `_checkProof` defers to the shared
+  `EIP1271SignatureUtils.checkSignature`: an EOA — including an EIP-7702-delegated
+  one, judged by its own key — verifies via ECDSA; any other contract via ERC-1271
+  `isValidSignature`. That call is a `view`, hence a staticcall, so a contract
+  authority cannot reenter the registry from inside the check. The library is
+  shared and deliberately left as-is, so an *unparseable* signature surfaces
+  ECDSA's own error (`ECDSAInvalidSignatureLength`) rather than the registry's,
+  and a contract without ERC-1271 reverts raw; a well-formed signature from the
+  wrong key still yields `Unauthorized` / `InvalidProof`.
 - **Reports are strictly monotonic** (`reportedTimestamp >= timestamp` refused).
   `updateBalance` is permissionless (the reporter's signature is the
   authorization), so equal timestamps would allow replaying an old proof, and
