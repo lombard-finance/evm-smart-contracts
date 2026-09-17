@@ -471,7 +471,7 @@ contract SmartAccountsRegistry is
                 --i;
             }
             bytes32 utxoId = accountInfo_.utxoIds[i];
-            UTXO storage utxo = $.utxos[account_][utxoId];
+            UTXO storage utxo = $.utxoData[account_][utxoId];
             uint256 value_ = utxo.value;
 
             $.utxoRefs[utxoId].status = UTXOStatus.SpentOnRebalance;
@@ -889,7 +889,7 @@ contract SmartAccountsRegistry is
         uint256 withdrawnAmount_ = 0;
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             bytes32 utxoIdentifier_ = utxoIds_[utxoIndexes_[i]];
-            UTXO memory utxo_ = $.utxos[account_][utxoIdentifier_];
+            UTXO memory utxo_ = $.utxoData[account_][utxoIdentifier_];
             if (
                 $.utxoRefs[utxoIdentifier_].status !=
                 UTXOStatus.CollateralActive
@@ -992,7 +992,7 @@ contract SmartAccountsRegistry is
         SmartAccountsRegistryStorage storage $
     ) internal view returns (bool) {
         return
-            $.pendingUtxoStatus[account_][utxoIdentifier_] ==
+            $.utxoStatusByAccount[account_][utxoIdentifier_] ==
             UTXOStatus.Rejected;
     }
 

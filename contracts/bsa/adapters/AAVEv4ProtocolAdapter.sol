@@ -77,7 +77,6 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
     ) external override returns (bytes memory) {
         IERC20 t = IERC20(token);
         t.safeTransferFrom(msg.sender, address(this), amount);
-        // TODO: think if it's save to approve uint256.max in constructor
         t.forceApprove(address(spoke), amount);
         (uint256 suppliedShares, uint256 suppliedAmount) = spoke.supply(
             reserveId,

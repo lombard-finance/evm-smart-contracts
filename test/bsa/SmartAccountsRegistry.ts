@@ -2756,7 +2756,7 @@ describe('SmartAccountsRegistry', function () {
       });
 
       // Guards the cost of confirming a depositor pre-registration. Lock data has a
-      // single home, `utxos[account][utxoId]`, so confirming it only binds the
+      // single home, `utxoData[account][utxoId]`, so confirming it only binds the
       // outpoint by writing `utxoRefs[utxoId]` — it does not move the record. If
       // that ever regresses into copying the 11-slot UTXO struct again, the overhead
       // measured here jumps by ~200k and this test fails.

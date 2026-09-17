@@ -20,19 +20,19 @@ Two flows register lock data for a Bitcoin outpoint:
 
 - **Single-step** (`verifyAndStoreLockData`, OPERATOR_ROLE): stores the data with
   the three operator signatures under the named account (`CollateralPending` in
-  `pendingUtxoStatus`), leaving the outpoint **unbound**. No fee. It does *not*
+  `utxoStatusByAccount`), leaving the outpoint **unbound**. No fee. It does *not*
   write `utxoRefs`: binding from operator calldata would let the operator
   misdirect an outpoint another depositor funded (finding 1) — only the Ledger's
   tweak-derived confirmation binds.
 - **Two-step** (`storeLockData` + `completeLockData`): the depositor stores the
   same data minus signatures (`SignaturesPending`, not mintable) and escrows
   `utxoRegistrationFee` per UTXO; the operator later attaches signatures
-  (`CollateralPending` in `pendingUtxoStatus`). The outpoint stays **unbound**
+  (`CollateralPending` in `utxoStatusByAccount`). The outpoint stays **unbound**
   until the Ledger confirms it.
 
 Key decisions:
 
-- **Lock data is stored per account** (`utxos[account][utxoId]`), never in a
+- **Lock data is stored per account** (`utxoData[account][utxoId]`), never in a
   global list. Registering an outpoint claims nothing: several accounts may
   register the same one, and the recipient named by the Ledger in LockConfirmed
   decides who is minted to. This is what makes front-running a pre-registration
@@ -77,7 +77,7 @@ Key decisions:
   act announced twice, and never sees a terminal status written silently.
 - **A prior rejection is reported from the message alone** — no record needs to
   survive to bind. A record may never have existed (nothing was pre-registered);
-  where one does, `reject` retains it and marks its `pendingUtxoStatus`
+  where one does, `reject` retains it and marks its `utxoStatusByAccount`
   `Rejected`. The rejection branch reads that same status — set by `reject`, or
   by the value-mismatch path just above.
 - **Source-chain check**: `payload.msgSender` is a protocol-wide constant, equal
@@ -90,7 +90,7 @@ Key decisions:
 - **Permanent** per (account, outpoint). Nothing clears that status; neither
   registration path accepts the outpoint for that account again. The remedy is
   reclaiming the deposit on the Bitcoin side.
-- The caller's own record is **retained**; only its `pendingUtxoStatus` changes,
+- The caller's own record is **retained**; only its `utxoStatusByAccount` changes,
   to `Rejected`. That status *is* the rejection, so the record's
   challenge-resolution signatures stay readable per-account for the arbitration
   path, even while the Ledger is down, and no confirmation is needed to make the
