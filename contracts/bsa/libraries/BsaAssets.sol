@@ -362,6 +362,14 @@ library BsaAssets {
             ISmartAccountsRegistry.LockCompletionElement
                 memory element = completionSet.elements[i];
             bytes32 utxoId = _utxoId(completionSet.txId, element.vout);
+            // An outpoint bound elsewhere can never be minted from a stored reg;
+            // completing it only strands the caller's escrow. See bsa/README.md.
+            if (
+                $.utxoRefs[utxoId].status !=
+                ISmartAccountsRegistry.UTXOStatus.Unknown
+            ) {
+                revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
+            }
             if (
                 accountStatus[utxoId] !=
                 ISmartAccountsRegistry.UTXOStatus.SignaturesPending
