@@ -55,7 +55,13 @@ contract CexRegistry is
     uint256 public constant BALANCE_VALIDITY_TIMEFRAME = 600 minutes;
     /// @dev ...and a requested report has at least this long to arrive before
     ///      the account becomes enforceable.
-    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME = 6 hours;
+    uint256 public constant REPORT_DELIVERY_EXPECTED_TIMEFRAME =
+        REPORT_DELIVERY_MAX_DELAY + 5 hours + 30 minutes;
+    /// @dev Max age of a balance report's signed timestamp when it is published:
+    ///      a report must be fresh on arrival, not merely still inside its validity
+    ///      window, so it cannot land already about to expire. Not admin-tunable.
+    ///      The delivery window above is deliberately built on top of it.
+    uint256 public constant REPORT_DELIVERY_MAX_DELAY = 30 minutes;
 
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant REPORTER_SETTER_ROLE =
@@ -469,7 +475,7 @@ contract CexRegistry is
         if (
             report.reportedTimestamp >= timestamp ||
             block.timestamp < timestamp ||
-            (block.timestamp - timestamp) > config.reportValidityTimeframe
+            (block.timestamp - timestamp) > REPORT_DELIVERY_MAX_DELAY
         ) {
             revert DataTooOld();
         }

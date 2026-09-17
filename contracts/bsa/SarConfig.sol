@@ -20,7 +20,7 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
     error SarConfig_InvalidSignature();
-    error SarConfig_OldFeeTimestamp();
+    error SarConfig_FeeTimestampTooSoon();
 
     event SarConfig_ApproverChanged(
         address indexed prevVal,
@@ -48,6 +48,12 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
     bytes32 public constant FEE_MANAGER_ROLE = keccak256("FEE_MANAGER_ROLE");
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
+
+    /// @dev Minimum lead time for a scheduled fee: {addNewFee} refuses a timestamp
+    ///      closer than this, so a change is visible on-chain for at least this long
+    ///      before it applies (and stays removable for as long). {setInitialFee} is
+    ///      exempt — the first fee may be back-dated.
+    uint256 public constant FEE_MIN_TIMESTAMP_OFFSET = 12 minutes;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -129,8 +135,8 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
         uint32 anchorValue,
         uint16 nonce
     ) external override onlyRole(FEE_MANAGER_ROLE) {
-        if (timestamp <= block.timestamp) {
-            revert SarConfig_OldFeeTimestamp();
+        if (timestamp < block.timestamp + FEE_MIN_TIMESTAMP_OFFSET) {
+            revert SarConfig_FeeTimestampTooSoon();
         }
         SarConfigStorage storage $ = _getSarConfigStorage();
         _addNewFee($, timestamp, fee, anchorValue, nonce);
