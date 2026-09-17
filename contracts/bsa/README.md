@@ -184,6 +184,25 @@ deficit is covered or the limit is reached.
   (`type(uint256).max` → `WrongDeFiBalance`, blocking action), unless a
   requested update's deadline has lapsed — then `0`, deliberately allowing
   enforcement against a silent reporter.
+- **A revoked reporter reads `0` immediately** — same as a never-registered
+  account. `unregisterReporter` clears `config.reporter` (the report is left in
+  place but no longer consulted), so `deposited()` returns `0` at once and the
+  account is enforceable. This is deliberate: revocation is the protocol's
+  seizure lever, and it must override any `expectedUpdateTimestamp` an account
+  has armed (see below), so it cannot be treated as a stale report that merely
+  blocks. Honest accounts are not exposed by this because `unregisterReporter` is
+  `REPORTER_ADMIN_ROLE`, held by a **timelock**: a revocation is delayed and
+  visible, so an honest owner can bring LBTC on-chain and `unilateralUnlock`
+  before it takes effect.
+- **Perimeter churn cannot defer seizure indefinitely.** Removing a member
+  invalidates the report and arms one grace window, refreshed only while
+  `expectedUpdateTimestamp == 0`; an accepted report clears that flag, so an
+  account that controls its own perimeter *and* keeps getting reports signed can
+  re-arm the window each cycle. This is not a protocol loss: the reports are
+  signed per account, so the reporter simply **declines to sign for that one
+  account** — the armed deadline then lapses (≤ the delivery timeframe), the
+  balance reads `0`, and seizure proceeds against the true position, with no
+  other account affected. `unregisterReporter` is the stronger, immediate lever.
 
 ## DeFi adapters
 

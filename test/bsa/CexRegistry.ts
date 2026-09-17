@@ -1420,4 +1420,32 @@ describe('CexRegistry', () => {
       });
     });
   });
+
+  describe('Revoked reporter is immediately enforceable', () => {
+    const balance = randomBigInt(6);
+
+    before(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+      const ts = (await time.latest()) - 1;
+      const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+      await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+    });
+
+    it('honors the standing report while the reporter is set', async () => {
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(balance);
+    });
+
+    it('revoking the reporter reads zero at once, overriding a pending update deadline', async () => {
+      // A misbehaving owner can hold the balance "unknown" by arming an update
+      // deadline (via perimeter churn); revocation is the seizure lever that
+      // overrides it, so the account becomes enforceable immediately.
+      await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+      expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.be.gt(0n);
+
+      await cexRegistry.connect(reporterAdmin).unregisterReporter(defiAccount.address);
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+      expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
+    });
+  });
 });

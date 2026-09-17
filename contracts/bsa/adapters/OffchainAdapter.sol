@@ -42,6 +42,8 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
     ) external view override returns (uint256) {
         IOffchainControlledRegistry.AuthorizationConfig memory config = registry
             .reporterConfig(depositor);
+        // No reporter: enforceable at once (revocation is the seizure lever).
+        // Deliberate — rationale in bsa/README.md, "CexRegistry".
         if (config.reporter == address(0)) {
             return 0;
         }
