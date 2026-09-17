@@ -99,10 +99,14 @@ Key decisions:
 
 ## Registration fee escrow
 
-- `UtxoRegistrationFee` snapshots `(amount, canRejectAfterBlock)` at payment;
-  later parameter changes leave outstanding escrows alone.
-  `canRejectAfterBlock` doubles as the existence marker (a future block, never
-  zero).
+- `UtxoRegistrationFee` snapshots `(amount, refund, canRejectAfterBlock)` at
+  payment — the fee, the refund a completed registration is owed, and the
+  reject-from block — so later parameter changes cannot reprice an escrow that is
+  already outstanding (and barred from settling until its deadline). All three
+  pack one slot (`uint96`/`uint96`/`uint64`); `canRejectAfterBlock` doubles as the
+  existence marker (a future block, never zero), and the time limit is capped
+  (`MAX_UTXO_REGISTRATION_TIME_LIMIT`) so `block.number + timeLimit` cannot
+  approach the `uint64` cast's range.
 - The fee becomes operator-claimable when the lock reaches `CollateralActive`,
   or via `releaseStrandedRegistrationFees` once the Ledger has confirmed the
   outpoint to a *different* account — only a Ledger confirmation proves the

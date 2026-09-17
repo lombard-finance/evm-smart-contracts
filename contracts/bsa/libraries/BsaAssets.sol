@@ -11,6 +11,7 @@ import {IBaseLBTC} from "../../LBTC/interfaces/IBaseLBTC.sol";
 import {IBSABascule} from "../../bascule/interfaces/IBSABascule.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {BytesArrays} from "./Arrays.sol";
 import {Assets} from "../../LBTC/libraries/Assets.sol";
@@ -297,9 +298,12 @@ library BsaAssets {
         mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
             storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
         bytes32[2] memory emptySig;
-        uint192 feePerUtxo = uint192($.utxoRegistrationFee);
-        // Bounded to uint64 by `changeUtxoRegistrationParams`, so the cast is safe.
-        uint64 canRejectAfterBlock = uint64(
+        // Fee and refund are bounded to uint96 by `changeUtxoRegistrationParams`.
+        uint96 feePerUtxo = uint96($.utxoRegistrationFee);
+        uint96 refundPerUtxo = uint96($.utxoRegistrationRefund);
+        // Checked cast: the setter bounds the time limit short, but a truncated
+        // deadline would strand or unlock the escrow, so never rely on it silently.
+        uint64 canRejectAfterBlock = SafeCast.toUint64(
             block.number + $.utxoRegistrationTimeLimit
         );
         for (uint256 i; i < lockSet.elements.length; i++) {
@@ -325,12 +329,13 @@ library BsaAssets {
             accountStatus[utxoId] = ISmartAccountsRegistry
                 .UTXOStatus
                 .SignaturesPending;
-            // Snapshot fee and reject-from block, so later param changes leave
-            // outstanding escrows alone.
+            // Snapshot fee, refund and reject-from block, so later param changes
+            // leave outstanding escrows alone.
             $.utxoRegistrationFees[lockSet.defiAddress][
                 utxoId
             ] = ISmartAccountsRegistry.UtxoRegistrationFee(
                 feePerUtxo,
+                refundPerUtxo,
                 canRejectAfterBlock
             );
 
@@ -425,11 +430,11 @@ library BsaAssets {
             $.pendingUtxoStatus[account][utxoId] ==
             ISmartAccountsRegistry.UTXOStatus.CollateralPending
         ) {
-            // Capped by the escrow, which was taken at the fee in force back then
-            // and may be smaller than the refund configured now.
-            uint256 configured = $.utxoRegistrationRefund;
-            if (configured < refund) {
-                refund = configured;
+            // A completed registration refunds only the snapshotted refund; the
+            // rest pays the operator's signing gas. Snapshotted at payment, so a
+            // later param change cannot reprice an outstanding escrow.
+            if (feeRecord.refund < refund) {
+                refund = feeRecord.refund;
             }
         }
         uint256 retained = feeRecord.amount - refund;

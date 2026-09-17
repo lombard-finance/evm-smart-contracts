@@ -74,6 +74,11 @@ contract SmartAccountsRegistry is
     /// read a fully backed account as imbalanced and seizable.
     uint256 public constant MIN_REBALANCE_THRESHOLD = 100;
 
+    /// @dev Upper bound on the registration lockout (~7 days at 12s blocks). Keeps
+    /// the operator's window short and the `block.number + timeLimit` deadline far
+    /// below `uint64` so its snapshot cannot truncate.
+    uint256 public constant MAX_UTXO_REGISTRATION_TIME_LIMIT = 50_400;
+
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
@@ -283,11 +288,11 @@ contract SmartAccountsRegistry is
         uint256 timeLimit_,
         uint256 refund_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        // The per-UTXO escrow record holds the fee as uint192.
-        if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
-        // ...and the `canRejectAfterBlock` it snapshots as uint64, which the escrow
-        // computes as `block.number + timeLimit_`.
-        if (timeLimit_ > type(uint64).max - block.number) {
+        // The escrow record packs fee and refund as uint96 each.
+        if (fee_ > type(uint96).max || refund_ > fee_) revert IncorrectFee();
+        // Bounded to a short horizon so `block.number + timeLimit_` (snapshotted as
+        // uint64 at payment) stays far below the cast's range and cannot truncate.
+        if (timeLimit_ > MAX_UTXO_REGISTRATION_TIME_LIMIT) {
             revert IncorrectTimeLimit();
         }
         SmartAccountsRegistryStorage
