@@ -14,7 +14,6 @@ import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
 import {SmartAccountsRegistryStorage} from "./SmartAccountsRegistryStorage.sol";
 import "./libraries/BsaAssets.sol";
-import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
@@ -36,7 +35,6 @@ contract SmartAccountsRegistry is
     error MailboxExpected();
     error WrongSender();
     error WrongSourceChain(bytes32 chainId);
-    error GmpMessageProcessingError(bytes res);
     error ZeroValue();
     error UnknownMessageType(bytes4 selector);
     error DefiProtocolAlreadyAdded();
@@ -491,7 +489,8 @@ contract SmartAccountsRegistry is
             );
 
             accountInfo_.utxoIds.pop();
-            // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
+            // Record deliberately kept (only the enumeration entry drops): the
+            // surrendered outpoint's evidence stays readable via getUTXODetails.
 
             spentAmount_ += value_;
         }
@@ -903,8 +902,9 @@ contract SmartAccountsRegistry is
             withdrawnAmount_ += utxo_.value;
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
-            utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
-            // delete $.utxos[account_][utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
+            utxoIds_.pop();
+            // Record deliberately kept (only the enumeration entry drops): the
+            // unlocked outpoint's evidence stays readable via getUTXODetails.
 
             _sendLockDiscarded(
                 $,

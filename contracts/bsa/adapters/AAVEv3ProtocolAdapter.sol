@@ -9,8 +9,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 
 /// @title AAVE v3 ProtocolAdapter
 /// @author Lombard.Finance
-/// @dev `aaveLendingPool` is Aave’s `IPoolDataProvider` (same address used for `getUserReserveData`).
-///      The actual `IPool` used for `supply` is read once from `POOL()`.
+/// @dev The constructor takes Aave’s `IPoolDataProvider` address; the `IPool`
+///      used for `supply` is derived once via its `ADDRESSES_PROVIDER().getPool()`.
 ///      This adapter is compatible with both AAVEv3.1+ and pre-v3.1 AAVEv3 forks like SparkLend
 /// @custom:security-contact security@lombard.finance
 contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
@@ -18,9 +18,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
 
     error ZeroAddress();
 
-    /// @dev Protocol data provider (`getUserReserveData`, etc.).
-    address public immutable aaveLendingPool;
-    /// @dev Lending pool used for `supply` (from `IPoolDataProvider(aaveLendingPool).POOL()`).
+    /// @dev Lending pool used for `supply`, derived from the data provider at construction.
     IAAVEPool public immutable pool;
     string public name;
     address public immutable token;
@@ -35,7 +33,6 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
             revert ZeroAddress();
         }
         name = name_;
-        aaveLendingPool = aaveLendingPool_;
         // Use getPool() instead of IPoolDataProvider(aaveLendingPool_).POOL()
         // to make this code compatible with pre v3.1 versions of AAVE protocol
         IAAVEPool pool_ = IAAVEPool(
@@ -63,7 +60,7 @@ contract AAVEv3ProtocolAdapter is IDeFiProtocolAdapter {
 
     /// @inheritdoc IDeFiProtocolAdapter
     /// @dev Pulls underlying from `msg.sender` (SAR), then `pool.supply` credits `owner_` with aTokens.
-    /// @return ABI-encoded `amount` supplied (decode with `abi.decode(ret, (uint256))`), for indexing.
+    /// @return Empty bytes; this adapter reports nothing worth forwarding.
     function deposit(
         address owner_,
         uint256 amount,

@@ -2,7 +2,6 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
@@ -11,11 +10,7 @@ import {ISarConfig} from "./interfaces/ISarConfig.sol";
 /// @author Lombard.Finance
 /// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
-contract SarConfig is
-    ISarConfig,
-    AccessControlDefaultAdminRulesUpgradeable,
-    ReentrancyGuardUpgradeable
-{
+contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
     error SarConfig_ZeroAddress();
     error SarConfig_NotInitialFee();
     error SarConfig_FeeNotSet();
@@ -49,9 +44,6 @@ contract SarConfig is
     bytes32 private constant SAR_CONFIG_STORAGE_LOCATION =
         0xf30bb10079f5617e6366c996e2f4209d29037d02e36eeac0e204be30dd23e100;
 
-    bytes32 public constant DATA_VERIFIER_ROLE =
-        keccak256("DATA_VERIFIER_ROLE");
-
     bytes32 public constant FEE_MANAGER_ROLE = keccak256("FEE_MANAGER_ROLE");
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
@@ -71,7 +63,6 @@ contract SarConfig is
             initialOwnerDelay_,
             initialOwner_
         );
-        __ReentrancyGuard_init();
         __SarConfig_init(approver_);
     }
 

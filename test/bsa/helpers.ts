@@ -19,7 +19,6 @@ import { ContractTransactionResponse } from 'ethers';
 // Custom-error selectors (first 4 bytes of keccak256 of the signature), used to
 // assert on `MessageHandleError`/revert reasons surfaced through the mailbox.
 export const WRONG_UTXO_STATUS_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoStatus()')).substring(0, 10);
-export const WRONG_UTXO_AMOUNT_ERROR = ethers.keccak256(ethers.toUtf8Bytes('WrongUtxoValue()')).substring(0, 10);
 export const UTXO_ALREADY_USED_ERROR = ethers.keccak256(ethers.toUtf8Bytes('UTXOAlreadyUsed()')).substring(0, 10);
 export const BSA_UNEXPECTED_SIG_ARRAY_LENGTH_ERROR = ethers
   .keccak256(ethers.toUtf8Bytes('BsaAssets_UnexpectedSigArrayLength()'))

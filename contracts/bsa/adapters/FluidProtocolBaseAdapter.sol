@@ -28,7 +28,6 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     IFluidVaultResolver public immutable resolver; // FluidVaultResolver
     string public name;
     address public immutable token;
-    address public immutable spToken;
     /// @dev Cap on position ids {deposited} scans (the list is unbounded and
     ///      partly attacker-controlled). See bsa/README.md, "Fluid".
     uint256 public immutable maxPositions;

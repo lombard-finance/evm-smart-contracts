@@ -41,9 +41,8 @@ interface IOffchainControlledRegistry {
         uint256 timestamp
     );
 
-    event ValidatorUpdated(address indexed newValue, address indexed oldValue);
-
     /// @dev Returns address whitelisted to update balance for certain defiAddress.
+    ///      Reverts `UnknownDeFiAddress` if the account has no reporter registered.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The whitelisted address.
     function authorizedReporter(
@@ -51,20 +50,24 @@ interface IOffchainControlledRegistry {
     ) external view returns (address);
 
     /// @dev Returns balance report validity timeframe for certain defiAddress.
+    ///      Reverts `UnknownDeFiAddress` if the account has no reporter registered.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The validity timeframe.
     function reportValidityTimeframe(
         address defiAddress
     ) external view returns (uint256);
 
-    /// @dev Returns balance report validity timeframe for certain defiAddress.
+    /// @dev Returns the full authorization config (reporter address and report
+    ///      validity timeframe) for certain defiAddress. Unknown accounts return a
+    ///      zero-valued struct rather than reverting.
     /// @param defiAddress The DeFi account that is perimeter owner
-    /// @return The validity timeframe.
+    /// @return The authorization config.
     function reporterConfig(
         address defiAddress
     ) external view returns (AuthorizationConfig memory);
 
-    /// @dev Returns current balance data for some DeFi account
+    /// @dev Returns current balance data for some DeFi account. Unknown accounts
+    ///      return a zero-valued struct rather than reverting.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @return The balance data.
     function balanceStatus(
@@ -91,7 +94,10 @@ interface IOffchainControlledRegistry {
     /// @param defiAddress The DeFi account that is perimeter owner
     function requestBalanceUpdate(address defiAddress) external;
 
-    /// @dev Register reporter for balance update.
+    /// @dev Registers (or replaces) the reporter for `defiAddress`, also adding the
+    ///      account to the registry and recording the current report validity
+    ///      timeframe. Only the reporter address is covered by the signed proof;
+    ///      the recorded timeframe is the registry's own, not attested by the account.
     ///      Can be used only by caller with REPORTER_SETTER_ROLE.
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @param reporter The reporter address
