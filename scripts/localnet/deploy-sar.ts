@@ -361,7 +361,8 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         addresses.nativeLBTC,
         LEDGER_CHAIN_ID,
         addresses.sarConfig,
-        accounts.treasury.address
+        accounts.treasury.address,
+        REBALANCE_THRESHOLD
       ],
       proxyFactory,
       accounts.owner,
@@ -373,10 +374,6 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     // SmartAccountsRegistry setup
     console.log('Setting up SmartAccountsRegistry...');
-    // The initializer no longer takes it, so the deployment keeps setting the
-    // same threshold rather than leaving the registry at zero.
-    tx = await smartAccountsRegistry.connect(accounts.owner).changeRebalanceThreshold(REBALANCE_THRESHOLD);
-    await tx.wait();
     tx = await mailbox.connect(accounts.owner).setSenderConfig(sarAddress, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await tx.wait();
     tx = await nativeLBTC.connect(accounts.owner).grantRole(await nativeLBTC.MINTER_ROLE(), sarAddress);
