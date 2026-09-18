@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity 0.8.24;
 
-import {IMorphoStaticTyping, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
+import {IMorpho, IMorphoStaticTyping, MarketParams} from "@morpho-org/morpho-blue/src/interfaces/IMorpho.sol";
 import {IMorphoSupplyCallback, IMorphoSupplyCollateralCallback} from "@morpho-org/morpho-blue/src/interfaces/IMorphoCallbacks.sol";
 import {MarketParamsLib} from "@morpho-org/morpho-blue/src/libraries/MarketParamsLib.sol";
-import {SharesMathLib} from "@morpho-org/morpho-blue/src/libraries/SharesMathLib.sol";
+import {MorphoBalancesLib} from "@morpho-org/morpho-blue/src/libraries/periphery/MorphoBalancesLib.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
@@ -22,7 +22,6 @@ contract MorphoProtocolAdapter is
 {
     using MarketParamsLib for MarketParams;
     using SafeERC20 for IERC20;
-    using SharesMathLib for uint256;
 
     error ZeroAddress();
     error ZeroCollateralToken();
@@ -65,18 +64,20 @@ contract MorphoProtocolAdapter is
     function deposited(
         address depositor
     ) external view override returns (uint256) {
-        // `position` returns (supplyShares, borrowShares, collateral); the
-        // borrow side is irrelevant to what this adapter reports.
-        (uint256 supplyShares, , uint128 collateral) = morpho.position(
-            market.id(),
-            depositor
-        );
         if (isCollateralSide) {
+            // `position` returns (supplyShares, borrowShares, collateral); a raw
+            // collateral quantity does not move with accrual.
+            (, , uint128 collateral) = morpho.position(market.id(), depositor);
             return collateral;
         }
-        (uint128 totalSupplyAssets, uint128 totalSupplyShares, , , , ) = morpho
-            .market(market.id());
-        return supplyShares.toAssetsDown(totalSupplyAssets, totalSupplyShares);
+        // Price shares against virtually accrued totals: Morpho's stored totals
+        // refresh only on state-changing calls, so they understate between them.
+        return
+            MorphoBalancesLib.expectedSupplyAssets(
+                IMorpho(address(morpho)),
+                market,
+                depositor
+            );
     }
 
     /// @inheritdoc IDeFiProtocolAdapter

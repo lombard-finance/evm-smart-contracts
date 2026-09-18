@@ -2,7 +2,6 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
@@ -11,11 +10,7 @@ import {ISarConfig} from "./interfaces/ISarConfig.sol";
 /// @author Lombard.Finance
 /// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
-contract SarConfig is
-    ISarConfig,
-    AccessControlDefaultAdminRulesUpgradeable,
-    ReentrancyGuardUpgradeable
-{
+contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
     error SarConfig_ZeroAddress();
     error SarConfig_NotInitialFee();
     error SarConfig_FeeNotSet();
@@ -25,12 +20,14 @@ contract SarConfig is
     error SarConfig_ArbiterPcr0Malformed();
     error SarConfig_FeeUpdateNonceOutOfOrder(uint16 expected, uint16 actual);
     error SarConfig_InvalidSignature();
+    error SarConfig_FeeTimestampTooSoon();
 
     event SarConfig_ApproverChanged(
         address indexed prevVal,
         address indexed newVal
     );
 
+    /// @custom:storage-location erc7201:lombardfinance.storage.SarConfig
     struct SarConfigStorage {
         /// @custom:oz-renamed-from consortium
         address __reserved;
@@ -48,12 +45,15 @@ contract SarConfig is
     bytes32 private constant SAR_CONFIG_STORAGE_LOCATION =
         0xf30bb10079f5617e6366c996e2f4209d29037d02e36eeac0e204be30dd23e100;
 
-    bytes32 public constant DATA_VERIFIER_ROLE =
-        keccak256("DATA_VERIFIER_ROLE");
-
     bytes32 public constant FEE_MANAGER_ROLE = keccak256("FEE_MANAGER_ROLE");
 
     uint32 private constant MAX_TIME_TILL_EXPIRATION = 31536000; // 1 year
+
+    /// @dev Minimum lead time for a scheduled fee: {addNewFee} refuses a timestamp
+    ///      closer than this, so a change is visible on-chain for at least this long
+    ///      before it applies (and stays removable for as long). {setInitialFee} is
+    ///      exempt — the first fee may be back-dated.
+    uint256 public constant FEE_MIN_TIMESTAMP_OFFSET = 12 minutes;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -70,7 +70,6 @@ contract SarConfig is
             initialOwnerDelay_,
             initialOwner_
         );
-        __ReentrancyGuard_init();
         __SarConfig_init(approver_);
     }
 
@@ -136,6 +135,9 @@ contract SarConfig is
         uint32 anchorValue,
         uint16 nonce
     ) external override onlyRole(FEE_MANAGER_ROLE) {
+        if (timestamp < block.timestamp + FEE_MIN_TIMESTAMP_OFFSET) {
+            revert SarConfig_FeeTimestampTooSoon();
+        }
         SarConfigStorage storage $ = _getSarConfigStorage();
         _addNewFee($, timestamp, fee, anchorValue, nonce);
     }
@@ -217,10 +219,9 @@ contract SarConfig is
                 i--;
             }
         }
-        if (timestamp == 0) {
-            return Fee(0, 0, 0, 0);
-        }
-        revert SarConfig_FeeNotSet();
+        // No entry predates `timestamp`: degrade to an empty fee, not a revert, so
+        // a missing fee epoch never makes a UTXO view unavailable. See bsa/README.md.
+        return Fee(0, 0, 0, 0);
     }
 
     function _addNewFee(
@@ -236,14 +237,15 @@ contract SarConfig is
         ) {
             revert SarConfig_FeeNotLatest();
         }
-        if (
-            $.feeList.length > 0 &&
-            $.feeList[$.feeList.length - 1].nonce + 1 != nonce
-        ) {
-            revert SarConfig_FeeUpdateNonceOutOfOrder(
-                $.feeList[$.feeList.length - 1].nonce + 1,
-                nonce
-            );
+        if ($.feeList.length > 0) {
+            // Wraps 65535 -> 0 so the sequence never dead-ends on overflow.
+            uint16 expectedNonce;
+            unchecked {
+                expectedNonce = $.feeList[$.feeList.length - 1].nonce + 1;
+            }
+            if (expectedNonce != nonce) {
+                revert SarConfig_FeeUpdateNonceOutOfOrder(expectedNonce, nonce);
+            }
         }
         $.feeList.push(Fee(timestamp, fee, nonce, anchorValue));
         emit SarConfig_NewFeeAdded(timestamp, fee, nonce);

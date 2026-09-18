@@ -17,7 +17,6 @@ interface ISmartAccountsRegistry {
     error InvalidIndex();
     error UTXOAlreadyUsed(bytes32 id);
     error WrongUtxoStatus();
-    error WrongUtxoValue();
     error WrongUnlockScriptAddress();
     error UTXONotCollateral();
     error UTXORejected();
@@ -25,10 +24,13 @@ interface ISmartAccountsRegistry {
     error WrongTotalUnlockAmount();
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
+    error RebalanceThresholdTooLow(uint256 min, uint256 provided);
     error TimeLimitNotExpired();
     error IncorrectTimeLimit();
     error UnexpectedUtxoList();
     error UtxoNotStranded();
+    error WrongArrayStartIndex();
+    error WrongDeFiBalance();
 
     event AddedDefiProtocol(address protocol);
     event RemovedDefiProtocol(address protocol);
@@ -39,11 +41,16 @@ interface ISmartAccountsRegistry {
         uint32 indexed vout,
         uint256 value
     );
+    /// @dev `cooperative` is true for the operator-assisted exit (`unlock`), false
+    ///      for the operator-independent `unilateralUnlock`. The stored status is
+    ///      `Unlocked` for both; otherwise the distinction rides only on the
+    ///      outbound GMP payload, so this field surfaces it on the registry's log.
     event Unlocked(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 value
+        uint256 value,
+        bool cooperative
     );
     event LockPending(
         address indexed account,
@@ -76,10 +83,29 @@ interface ISmartAccountsRegistry {
         bytes reason
     );
 
+    /// @dev A lock was rejected: by the account via {reject}, or by the registry
+    ///      when a LockConfirmed value disagrees with the stored one.
     event LockRejected(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout
+    );
+
+    /// @dev A LockConfirmed mint was refused because the outpoint is rejected,
+    ///      writing the terminal `Rejected` status. Distinct from {LockRejected},
+    ///      which marks the rejection act itself and fires once per rejection.
+    event MintRejected(
+        address indexed account,
+        bytes32 indexed txId,
+        uint32 indexed vout
+    );
+
+    /// @dev Cooperative exit fee accrued to `claimableFees`. Emitted only when the
+    ///      configured fee is non-zero; `utxoCount` is the number of unlocked outpoints.
+    event CooperativeUnlockFeePaid(
+        address indexed account,
+        uint256 utxoCount,
+        uint256 amount
     );
 
     /// @dev Depositor pre-registered lock data (`SignaturesPending`). The same
@@ -103,7 +129,7 @@ interface ISmartAccountsRegistry {
     );
 
     /// @dev Escrow of a registration killed by the outpoint binding to another
-    ///      account, released to the operator ({claimableUtxoRegistrationFees}).
+    ///      account, released to the operator ({claimableFees}).
     event StrandedRegistrationFeeReleased(
         address indexed account,
         bytes32 indexed txId,
@@ -153,11 +179,14 @@ interface ISmartAccountsRegistry {
         bytes unlockAddressScript;
     }
 
-    /// @dev Escrowed registration fee, one slot. Snapshots taken at payment, so
-    /// later param changes leave outstanding escrows alone; `canRejectAfterBlock`
-    /// (never zero) doubles as the existence marker.
+    /// @dev Escrowed registration fee, one slot. The fee `amount`, the `refund`
+    /// payable on rejecting a completed registration, and the block after which
+    /// rejection is allowed are all snapshotted at payment, so later param changes
+    /// leave outstanding escrows alone. `canRejectAfterBlock` (never zero) doubles
+    /// as the existence marker.
     struct UtxoRegistrationFee {
-        uint192 amount;
+        uint96 amount;
+        uint96 refund;
         uint64 canRejectAfterBlock;
     }
 
@@ -269,6 +298,7 @@ interface ISmartAccountsRegistry {
      * Adds a new defi protocol to the registry in order to
      * count the deposited collateral as funds under user control.
      *
+     * @dev Restricted to `DEFI_ADMIN_ROLE`.
      * @param protocol the defi protocol to add
      */
     function addDefiProtocol(address protocol) external;
@@ -298,7 +328,7 @@ interface ISmartAccountsRegistry {
 
     /**
      * Rebalances the expected balance of an account according to the controlled funds choosing UTXOs
-     * based on the rebalance strategy. Can be called by anyone.
+     * based on the rebalance strategy. Restricted to `REBALANCE_ADMIN_ROLE`.
      * This function allows current balance to be less that expected balance by amount of rebalance
      * threshold configured by contract admin.
      *
@@ -308,11 +338,14 @@ interface ISmartAccountsRegistry {
     function rebalance(address account, uint256 utxoLimit) external;
 
     /**
-     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
+     * @dev Unlocks the specified UTXOs from the account so the Token Operator executes the unlock on
+     * the Bitcoin side cooperatively. Requires `msg.value >= cooperativeFee + N * msgFee`: the
+     * per-message `msgFee` funds the Ledger notification, the `cooperativeFee` accrues to the
+     * registry's `claimableFees` (withdrawn by `TREASURER_ROLE` via `claimFees`); overpayment is refunded.
      *
      * @param utxoIndexes the indexes of the UTXOs to withdraw
-     * @param amount the total amount of BTC caller is willing to unlock
+     * @param amount expected total value of the referenced UTXOs; must equal it exactly, or 0 to skip
+     * the check (a non-zero mismatch reverts `WrongTotalUnlockAmount`)
      */
     function unlock(
         uint256[] calldata utxoIndexes,
@@ -320,8 +353,9 @@ interface ISmartAccountsRegistry {
     ) external payable;
 
     /**
-     * @dev Unlocks the specified UTXOs from the account, paying a fee in ETH (if any) to the Token
-     * Operator to execute the unlock on the Bitcoin side in a cooperative manner.
+     * @dev Unlocks the specified UTXOs from the account so the Token Operator executes the unlock on
+     * the Bitcoin side cooperatively. Fees as in the index-based `unlock`; the `cooperativeFee`
+     * accrues to `claimableFees`, not paid to the Token Operator.
      *
      * @param utxos the UTXOs to withdraw
      */
@@ -333,12 +367,13 @@ interface ISmartAccountsRegistry {
      * and claiming funds from their UTA address, after timelock, on Bitcoin L1.
      *
      * @param utxoIndexes the indexes of the UTXOs to withdraw
-     * @param amount the total amount of BTC caller is willing to unlock
+     * @param amount expected total value of the referenced UTXOs; must equal it exactly, or 0 to skip
+     * the check (a non-zero mismatch reverts `WrongTotalUnlockAmount`)
      */
     function unilateralUnlock(
         uint256[] calldata utxoIndexes,
         uint256 amount
-    ) external;
+    ) external payable;
 
     /**
      * @dev unlocks the specified UTXOs from the account, without any involvement from the
@@ -347,7 +382,7 @@ interface ISmartAccountsRegistry {
      *
      * @param utxos the UTXOs to withdraw
      */
-    function unilateralUnlock(UTXOshort[] calldata utxos) external;
+    function unilateralUnlock(UTXOshort[] calldata utxos) external payable;
 
     /**
      * Permanently rejects the UTXOs for the caller: a later LockConfirmed refuses
@@ -632,14 +667,17 @@ interface ISmartAccountsRegistry {
     function getUtxoRegistrationTimeLimit() external view returns (uint256);
 
     /**
-     * Wei refunded per UTXO on rejecting a *completed* registration (the rest
-     * pays the operator; unsigned ones refund in full).
+     * Wei refunded per UTXO on rejecting a *completed* registration whose outpoint
+     * is still unbound (the rest pays the operator's signing gas). Unsigned ones
+     * refund in full. A completed registration whose outpoint the Ledger confirmed
+     * to a *different* account is instead the operator's entirely, via
+     * {releaseStrandedRegistrationFees}. See bsa/README.md, "Registration fee escrow".
      * @return The refund in wei.
      */
     function getUtxoRegistrationRefund() external view returns (uint256);
 
     /**
-     * Releases to {claimableUtxoRegistrationFees} the escrow of `account`
+     * Releases to {claimableFees} the escrow of `account`
      * pre-registrations killed by the Ledger binding the utxo elsewhere.
      * @dev Requires a Ledger confirmation (past `CollateralPending`) and a
      *      *completed* pre-registration. See bsa/README.md, "Fee escrow".
@@ -655,11 +693,12 @@ interface ISmartAccountsRegistry {
     ) external;
 
     /**
-     * Total escrowed registration fees (in wei) whose locks reached
-     * `CollateralActive`, claimable by the Token Operator.
+     * Total accrued protocol fees (in wei) claimable by the Token Operator:
+     * registration escrow of locks that reached `CollateralActive`, plus
+     * cooperative-unlock fees.
      * @return The claimable amount in wei.
      */
-    function claimableUtxoRegistrationFees() external view returns (uint256);
+    function claimableFees() external view returns (uint256);
 
     /**
      * Getter for DeFiChainID

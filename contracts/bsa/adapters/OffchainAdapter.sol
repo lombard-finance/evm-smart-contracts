@@ -4,7 +4,6 @@ pragma solidity 0.8.24;
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
-import {IDeFiVault} from "../../interfaces/IDeFiVault.sol";
 
 /// @title Offchain adapter
 /// @author Lombard.Finance
@@ -42,6 +41,8 @@ contract OffchainAdapter is IDeFiProtocolAdapter {
     ) external view override returns (uint256) {
         IOffchainControlledRegistry.AuthorizationConfig memory config = registry
             .reporterConfig(depositor);
+        // No reporter: enforceable at once (revocation is the seizure lever).
+        // Deliberate — rationale in bsa/README.md, "CexRegistry".
         if (config.reporter == address(0)) {
             return 0;
         }

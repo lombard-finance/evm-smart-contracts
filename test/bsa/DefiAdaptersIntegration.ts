@@ -15,7 +15,9 @@ import {
   AAVEv4ProtocolAdapter,
   AccessManagerStub,
   BsaAssets,
+  BsaDepositAdapterMock,
   FluidProtocolT1Adapter,
+  FluidResolverRevertingMock,
   FluidProtocolT3Adapter,
   IFluidVaultResolver,
   IMorpho,
@@ -26,7 +28,8 @@ import {
   MintableERC20,
   MorphoProtocolAdapter,
   SarConfig,
-  SmartAccountsRegistry
+  SmartAccountsRegistry,
+  TokenMock
 } from '../../typechain-types';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
 
@@ -132,7 +135,8 @@ describe('BsaDefiAdapters', () => {
         wrappedBtcAddress,
         LEDGER_CHAIN_ID,
         sarConfig.address,
-        deployer.address
+        deployer.address,
+        100n
       ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
@@ -148,7 +152,8 @@ describe('BsaDefiAdapters', () => {
         coinbaseWrappedBtcAddress,
         LEDGER_CHAIN_ID,
         sarConfig.address,
-        deployer.address
+        deployer.address,
+        100n
       ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
@@ -173,6 +178,26 @@ describe('BsaDefiAdapters', () => {
         false
       );
       aave3Adapter.address = await aave3Adapter.getAddress();
+    });
+
+    it('deploy rejects a token Aave has not listed (zero aToken)', async () => {
+      // A token deployed on this fork cannot be listed on real Aave, so its
+      // reserve data reads back all-zero. The constructor must refuse it rather
+      // than cache a zero aToken and blind every balance read via balanceOf(0).
+      const unlisted = await deployContract<TokenMock>('TokenMock', ['Unlisted', 'UNL', 8], false);
+      // Any contract exposing `token()` stands in for the registry the adapter reads.
+      const standIn = await deployContract<BsaDepositAdapterMock>(
+        'BsaDepositAdapterMock',
+        [await unlisted.getAddress(), 'stand-in'],
+        false
+      );
+      const factory = await ethers.getContractFactory('AAVEv3ProtocolAdapter');
+      await expect(factory.deploy(await standIn.getAddress(), aaveV3Address, 'aave3')).to.be.revertedWithCustomError(
+        factory,
+        'ZeroAddress'
+      );
+      // ...whereas the listed asset above cached a live aToken
+      expect(await aave3Adapter.spToken()).to.not.equal(ethers.ZeroAddress);
     });
 
     it('account with 0 balance', async () => {
@@ -475,6 +500,34 @@ describe('BsaDefiAdapters', () => {
         expect(await loanAdapter.deposited(cbbtcHolder.address)).to.be.eq(0n);
       });
 
+      it('deposited() prices shares against virtually accrued totals, exactly as Morpho will realize them', async () => {
+        // Morpho's stored totals refresh only on state-changing calls, so between
+        // them the same shares convert to fewer assets than the position is worth.
+        // Compare, at one timestamp, the read with NO interaction against the read
+        // right after Morpho realizes the accrual: they must agree to the wei.
+        const at = (await time.latest()) + 30 * 24 * 60 * 60;
+
+        const snap = await takeSnapshot();
+        await time.setNextBlockTimestamp(at);
+        await morpho.connect(deployer).accrueInterest(loanMarket);
+        const realized = await loanAdapter.deposited(wbtcHolder.address);
+        // guard against a vacuous 0 == 0: the holder must actually hold a position
+        expect(realized).to.be.gt(0n);
+        await snap.restore();
+
+        // same timestamp, storage totals still stale — no accrueInterest, no supply/withdraw
+        await time.increaseTo(at);
+        const live = await loanAdapter.deposited(wbtcHolder.address);
+        expect(live).to.be.eq(realized);
+
+        // ...and converting against the stale stored totals would have understated it
+        const [supplyShares] = await morpho.position(loanMarketId, wbtcHolder.address);
+        const stale = await morpho.market(loanMarketId);
+        // Morpho's toAssetsDown: shares * (totalAssets + 1) / (totalShares + 1e6)
+        const staleAssets = (supplyShares * (stale.totalSupplyAssets + 1n)) / (stale.totalSupplyShares + 1_000_000n);
+        expect(staleAssets).to.be.lt(live);
+      });
+
       it('deposited grows as the market accrues interest', async () => {
         const before = await loanAdapter.deposited(wbtcHolder.address);
         await time.increase(30 * 24 * 60 * 60);
@@ -572,6 +625,30 @@ describe('BsaDefiAdapters', () => {
 
       const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
+    });
+
+    it('deposited() survives a reverting positionByNftId via the oracle-free raw fallback', async () => {
+      // positionByNftId assembles a full vault snapshot, including an oracle read
+      // that can revert. A resolver double that reverts there but forwards the raw
+      // storage views drives the adapter's fallback against real vault storage.
+      const revertingResolver = await deployContract<FluidResolverRevertingMock>(
+        'FluidResolverRevertingMock',
+        [fluidResolverAddress],
+        false
+      );
+      const fallbackAdapter = (await deployContract<FluidProtocolT1Adapter>(
+        'FluidProtocolT1Adapter',
+        [sar, await revertingResolver.getAddress(), fluidVaultT1Address, 'fluid adapter', MAX_FLUID_POSITIONS],
+        false
+      )) as FluidProtocolT1Adapter & Addressable;
+
+      // The primary path is unavailable on this resolver...
+      await expect(revertingResolver.positionByNftId(1n)).to.be.revertedWith('oracle unavailable');
+      // ...yet the read does not blind: the raw BigMath decode scaled by the vault's
+      // exchange price reproduces the real resolver's figure exactly.
+      const expected = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(expected).to.be.gt(0n);
+      expect(await fallbackAdapter.deposited(wbtcHolder.address)).to.be.eq(expected);
     });
 
     it('deposit refuses a recipient that cannot receive the position NFT', async () => {
@@ -795,6 +872,26 @@ describe('BsaDefiAdapters', () => {
 
       const deposited = await fluidAdapter.deposited(wbtcHolder.address);
       expect(deposited).to.closeTo(amount, 1n);
+    });
+
+    it('deposited() survives a reverting positionByNftId via the oracle-free raw fallback', async () => {
+      // Same guarantee as T1: the base adapter's fallback is shared, and the T3
+      // vault's position word uses the same layout, so the raw decode must match.
+      const revertingResolver = await deployContract<FluidResolverRevertingMock>(
+        'FluidResolverRevertingMock',
+        [fluidResolverAddress],
+        false
+      );
+      const fallbackAdapter = (await deployContract<FluidProtocolT3Adapter>(
+        'FluidProtocolT3Adapter',
+        [sar, await revertingResolver.getAddress(), fluidVaultT3Address, 'fluid adapter', MAX_FLUID_POSITIONS],
+        false
+      )) as FluidProtocolT3Adapter & Addressable;
+
+      await expect(revertingResolver.positionByNftId(1n)).to.be.revertedWith('oracle unavailable');
+      const expected = await fluidAdapter.deposited(wbtcHolder.address);
+      expect(expected).to.be.gt(0n);
+      expect(await fallbackAdapter.deposited(wbtcHolder.address)).to.be.eq(expected);
     });
 
     it('deposit refuses a recipient that cannot receive the position NFT', async () => {

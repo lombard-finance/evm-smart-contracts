@@ -28,7 +28,8 @@ interface ICexRegistry {
     /// @param defiAddress The DeFi account that is perimeter owner
     /// @param subAccount the sub-account to be added to the perimeter
     /// @param timestamp the timestamp used to generate the proof
-    /// @param proof The proof that caller has ownership over the sub-account
+    /// @param proof The proof that caller has ownership over the sub-account: its EOA
+    ///        signature, or an ERC-1271 signature when the sub-account is a contract
     function addAccountToPerimeter(
         address defiAddress,
         address subAccount,

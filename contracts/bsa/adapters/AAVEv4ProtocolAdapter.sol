@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity 0.8.24;
 
-import {IHub, ISpoke} from "../interfaces/IAAVE.sol";
+import {ISpoke} from "../interfaces/IAAVE.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -77,7 +77,6 @@ contract AAVEv4ProtocolAdapter is IDeFiProtocolAdapter {
     ) external override returns (bytes memory) {
         IERC20 t = IERC20(token);
         t.safeTransferFrom(msg.sender, address(this), amount);
-        // TODO: think if it's save to approve uint256.max in constructor
         t.forceApprove(address(spoke), amount);
         (uint256 suppliedShares, uint256 suppliedAmount) = spoke.supply(
             reserveId,

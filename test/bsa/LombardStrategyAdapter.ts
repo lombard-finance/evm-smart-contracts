@@ -150,7 +150,16 @@ describe('LombardStrategyAdapter', function () {
     sarConfig.address = await sarConfig.getAddress();
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, nativeLbtc.address, LEDGER_CHAIN_ID, sarConfig.address, treasury.address],
+      [
+        owner.address,
+        0n,
+        mailbox.address,
+        nativeLbtc.address,
+        LEDGER_CHAIN_ID,
+        sarConfig.address,
+        treasury.address,
+        100n
+      ],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
@@ -175,16 +184,19 @@ describe('LombardStrategyAdapter', function () {
     await blocklistOracle.waitForDeployment();
     converter = (await deployContract<DirectConverter>('DirectConverter', [], false)) as DirectConverter & Addressable;
     converter.address = await converter.getAddress();
-    strategy = (await deployContract<MultiAssetWithAsyncRedemptionStrategy>('MultiAssetWithAsyncRedemptionStrategy', [
-      'Lombard Strategy Shares',
-      'lsSTRAT',
-      nativeLbtc.address,
-      8,
-      owner.address,
-      0,
-      treasury.address,
-      await blocklistOracle.getAddress()
-    ])) as MultiAssetWithAsyncRedemptionStrategy & Addressable;
+    strategy = await deployContract<MultiAssetWithAsyncRedemptionStrategy & Addressable>(
+      'MultiAssetWithAsyncRedemptionStrategy',
+      [
+        'Lombard Strategy Shares',
+        'lsSTRAT',
+        nativeLbtc.address,
+        8,
+        owner.address,
+        0,
+        treasury.address,
+        await blocklistOracle.getAddress()
+      ]
+    );
     strategy.address = await strategy.getAddress();
     await strategy.connect(owner).grantRole(await strategy.MANAGER_ROLE(), owner.address);
     await strategy.connect(owner).grantRole(await strategy.PAY_REDEMPTIONS_ROLE(), owner.address);
@@ -401,7 +413,7 @@ describe('LombardStrategyAdapter', function () {
 
     beforeEach(async function () {
       await snapshot.restore();
-      await sar.connect(owner).changeRebalanceThreshold(1n);
+      await sar.connect(owner).changeRebalanceThreshold(100n);
       const base = calculateStorageSlot('lombardfinance.storage.StrategyBaseUpgradeable');
       ppsSlot = ethers.toBeHex(base + 2n, 32); // pricePerShare slot
     });

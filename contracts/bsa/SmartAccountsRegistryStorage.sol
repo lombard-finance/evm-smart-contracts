@@ -13,6 +13,9 @@ import {ISmartAccountsRegistry} from "./interfaces/ISmartAccountsRegistry.sol";
 /// free struct so linked libraries (`BsaAssets`) can take it as a parameter.
 /// @dev Free file-level type: the OZ upgrades plugin synthesizes a state variable,
 /// which interfaces disallow. Field order is on-chain layout — do not reorder.
+/// The `@custom:storage-location` below is deliberately file-level: per ERC-7201 it
+/// is therefore not attributed to a contract namespace, and the layout is instead
+/// pinned by `SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION` in `SmartAccountsRegistry`.
 /// @custom:storage-location erc7201:lombardfinance.storage.SmartAccountsRegistry
 /// @custom:security-contact security@lombard.finance
 /// @custom:oz-upgrades-unsafe-allow external-library-linking
@@ -22,26 +25,26 @@ struct SmartAccountsRegistryStorage {
     mapping(address => ISmartAccountsRegistry.AccountInfo) accountInfo;
     /// @dev Outpoint => bound account + lifecycle status; `Unknown` until bound.
     mapping(bytes32 => ISmartAccountsRegistry.UtxoRef) utxoRefs;
-    mapping(address => mapping(bytes32 => bool)) rejectedUtxos;
     EnumerableSet.AddressSet defiProtocols;
     bytes32 ledgerChainId;
     mapping(bytes32 => ISmartAccountsRegistry.TweakData) tweakData;
     /// @dev Lock data, per account — its only home; confirmation binds via
     /// `utxoRefs`, never moves the record. See bsa/README.md, "UTXO registration".
-    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXO)) utxos;
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXO)) utxoData;
     ISarConfig config;
     IBSABascule bascule;
     address payable treasury;
     uint256 rebalanceThreshold;
-    /// @dev Pre-registration status (`SignaturesPending` → `CollateralPending`);
-    /// from confirmation on, `utxoRefs` tracks the lifecycle.
-    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)) pendingUtxoStatus;
-    /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxos`;
+    /// @dev The account's own status for an outpoint: `SignaturesPending` →
+    /// `CollateralPending` before confirmation, or the terminal `Rejected`.
+    /// From confirmation on, `utxoRefs` tracks the lifecycle.
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)) utxoStatusByAccount;
+    /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxoData`;
     /// the record is deleted when the fee is credited to the operator or refunded.
     mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
-    /// @dev Escrowed fees whose locks reached `CollateralActive`, claimable by
-    /// the Token Operator.
-    uint256 claimableUtxoRegistrationFees;
+    /// @dev Accrued protocol fees claimable by the Token Operator: registration
+    /// escrow of locks that reached `CollateralActive`, plus cooperative-unlock fees.
+    uint256 claimableFees;
     /// @dev Wei per UTXO escrowed by `storeLockData`. The three params below get
     /// a slot each: global singletons, packing buys nothing and costs code.
     uint256 utxoRegistrationFee;

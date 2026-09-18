@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0
 pragma solidity 0.8.24;
 
-import {IFluidVaultFactory, IFluidVaultResolver} from "../interfaces/IFluid.sol";
+import {IFluidVault, IFluidVaultFactory, IFluidVaultResolver} from "../interfaces/IFluid.sol";
 import {IDeFiProtocolAdapter} from "../interfaces/IDeFiProtocolAdapter.sol";
 import {ISmartAccountsRegistry} from "../interfaces/ISmartAccountsRegistry.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -20,6 +20,13 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     error ZeroMaxPositions();
     error TooManyPositions(uint256 count);
 
+    /// @dev Bit masks and precision matching Fluid's resolver, for {_rawSupply}.
+    uint256 private constant X8 = 0xff;
+    uint256 private constant X19 = 0x7ffff;
+    uint256 private constant X24 = 0xffffff;
+    uint256 private constant X64 = 0xffffffffffffffff;
+    uint256 private constant EXCHANGE_PRICES_PRECISION = 1e12;
+
     /// @dev Vault address, can be T1 or T3 vault
     address public immutable vault; // the BTC.b/<debt> vault
     /// @dev Vault factory
@@ -28,7 +35,6 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     IFluidVaultResolver public immutable resolver; // FluidVaultResolver
     string public name;
     address public immutable token;
-    address public immutable spToken;
     /// @dev Cap on position ids {deposited} scans (the list is unbounded and
     ///      partly attacker-controlled). See bsa/README.md, "Fluid".
     uint256 public immutable maxPositions;
@@ -55,16 +61,35 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     }
 
     /// @inheritdoc IDeFiProtocolAdapter
-    /// @dev Reads at most {maxPositions} of the depositor's position ids.
+    /// @dev Reads at most {maxPositions} of the depositor's position ids, walking
+    ///      the factory's per-owner ERC-721 enumeration directly. The resolver's
+    ///      `positionsNftIdOfUser` returns the whole list, whose length anyone can
+    ///      inflate by gifting dust NFTs — decoding it would make this read (and so
+    ///      `currentBalance`/`rebalance`) run out of gas. See bsa/README.md, "Fluid".
+    ///      `positionByNftId` assembles a full vault snapshot whose oracle read can
+    ///      revert; such positions fall back to {_rawSupply} so this read never does.
     function deposited(
         address depositor
     ) external view override returns (uint256 total) {
-        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        uint256 len = _window(ids.length);
+        uint256 len = _window(factory.balanceOf(depositor));
+        // Supply of positions the resolver could not report, in raw units.
+        uint256 rawTotal;
         for (uint256 i; i < len; ++i) {
-            if (resolver.vaultByNftId(ids[i]) == address(vault)) {
-                total += resolver.positionByNftId(ids[i]).supply;
+            uint256 id = factory.tokenOfOwnerByIndex(depositor, i);
+            if (resolver.vaultByNftId(id) != address(vault)) continue;
+            try resolver.positionByNftId(id) returns (
+                IFluidVaultResolver.UserPosition memory pos
+            ) {
+                total += pos.supply;
+            } catch {
+                rawTotal += _rawSupply(id);
             }
+        }
+        if (rawTotal != 0) {
+            // Oracle-free: exchange prices are interest accrual from vault storage.
+            (, , uint256 supplyExPrice, ) = IFluidVault(vault)
+                .updateExchangePrices(resolver.getVaultVariables2Raw(vault));
+            total += (rawTotal * supplyExPrice) / EXCHANGE_PRICES_PRECISION;
         }
     }
 
@@ -115,20 +140,47 @@ abstract contract FluidProtocolBaseAdapter is IDeFiProtocolAdapter {
     function _positionForDeposit(
         address depositor
     ) internal view returns (uint256) {
-        uint256[] memory ids = resolver.positionsNftIdOfUser(depositor);
-        uint256 len = _window(ids.length);
+        uint256 count = factory.balanceOf(depositor);
+        uint256 len = _window(count);
         for (uint256 i; i < len; ++i) {
+            uint256 id = factory.tokenOfOwnerByIndex(depositor, i);
             if (
-                resolver.vaultByNftId(ids[i]) == address(vault) &&
-                resolver.positionByNftId(ids[i]).borrow == 0
+                resolver.vaultByNftId(id) == address(vault) &&
+                resolver.positionByNftId(id).borrow == 0
             ) {
-                return ids[i];
+                return id;
             }
         }
-        if (ids.length >= maxPositions) {
-            revert TooManyPositions(ids.length);
+        // A full window with no eligible position refuses: opening one past the
+        // cap would put collateral where {deposited} can no longer see it.
+        if (count >= maxPositions) {
+            revert TooManyPositions(count);
         }
         return 0;
+    }
+
+    /// @dev Oracle-free supply of position `id` in raw units, decoded from the
+    ///      vault's storage word exactly as the resolver does. A liquidated debt
+    ///      position counts as zero: its stored supply predates the liquidation and
+    ///      would overstate collateral, while the true residual needs the oracle path.
+    function _rawSupply(uint256 id) private view returns (uint256 supply) {
+        uint256 raw = resolver.getPositionDataRaw(vault, id);
+        supply = (raw >> 45) & X64;
+        // BigMath: 8-bit exponent, 56-bit coefficient.
+        supply = (supply >> 8) << (supply & X8);
+        if ((raw & 1) == 0) {
+            // Borrow position: zero it if its tick has been liquidated.
+            int256 tick = (raw & 2) == 2
+                ? int256((raw >> 2) & X19)
+                : -int256((raw >> 2) & X19);
+            uint256 tickData = resolver.getTickDataRaw(vault, tick);
+            if (
+                (tickData & 1) == 1 ||
+                ((tickData >> 1) & X24) > ((raw >> 21) & X24)
+            ) {
+                supply = 0;
+            }
+        }
     }
 
     function _window(uint256 length) private view returns (uint256) {

@@ -2,7 +2,6 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
@@ -15,7 +14,6 @@ import "./interfaces/IDeFiProtocolAdapter.sol";
 import "./interfaces/ISmartAccountsRegistry.sol";
 import {SmartAccountsRegistryStorage} from "./SmartAccountsRegistryStorage.sol";
 import "./libraries/BsaAssets.sol";
-import {BytesArrays} from "./libraries/Arrays.sol";
 import {IBSABascule} from "../bascule/interfaces/IBSABascule.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Assets} from "../LBTC/libraries/Assets.sol";
@@ -37,15 +35,12 @@ contract SmartAccountsRegistry is
     error MailboxExpected();
     error WrongSender();
     error WrongSourceChain(bytes32 chainId);
-    error GmpMessageProcessingError(bytes res);
     error ZeroValue();
     error UnknownMessageType(bytes4 selector);
-    error WrongArrayStartIndex();
     error DefiProtocolAlreadyAdded();
     error DefiProtocolNotFound();
     error UnexpectedDefiProtocolToken();
     error EmptyArray();
-    error WrongDeFiBalance();
     error MalformedMessage();
 
     event MailboxChanged(address indexed prevVal, address indexed newVal);
@@ -60,7 +55,7 @@ contract SmartAccountsRegistry is
         uint256 prevRefund,
         uint256 newRefund
     );
-    event UtxoRegistrationFeesClaimed(address indexed to, uint256 amount);
+    event FeesClaimed(address indexed to, uint256 amount);
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.SmartAccountsRegistry")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant SMART_ACCOUNTS_REGISTRY_STORAGE_LOCATION =
@@ -71,6 +66,16 @@ contract SmartAccountsRegistry is
         keccak256("REBALANCE_ADMIN_ROLE");
     bytes32 public constant DEFI_ADMIN_ROLE = keccak256("DEFI_ADMIN_ROLE");
     bytes32 public constant TREASURER_ROLE = keccak256("TREASURER_ROLE");
+
+    /// @dev Lower bound on the rebalance tolerance (100 sats; LBTC has 8 decimals,
+    /// so 1 unit = 1 sat). Zero would let a share-based adapter's ≤1-unit rounding
+    /// read a fully backed account as imbalanced and seizable.
+    uint256 public constant MIN_REBALANCE_THRESHOLD = 100;
+
+    /// @dev Upper bound on the registration lockout (~7 days at 12s blocks). Keeps
+    /// the operator's window short and the `block.number + timeLimit` deadline far
+    /// below `uint64` so its snapshot cannot truncate.
+    uint256 public constant MAX_UTXO_REGISTRATION_TIME_LIMIT = 50_400;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -86,7 +91,8 @@ contract SmartAccountsRegistry is
         address token_,
         bytes32 ledgerChainId_,
         address config_,
-        address treasury_
+        address treasury_,
+        uint256 rebalanceThreshold_
     ) external initializer {
         __AccessControlDefaultAdminRules_init(
             initialOwnerDelay_,
@@ -99,7 +105,8 @@ contract SmartAccountsRegistry is
             mailbox_,
             token_,
             config_,
-            treasury_
+            treasury_,
+            rebalanceThreshold_
         );
     }
 
@@ -279,11 +286,11 @@ contract SmartAccountsRegistry is
         uint256 timeLimit_,
         uint256 refund_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        // The per-UTXO escrow record holds the fee as uint192.
-        if (fee_ > type(uint192).max || refund_ > fee_) revert IncorrectFee();
-        // ...and the `canRejectAfterBlock` it snapshots as uint64, which the escrow
-        // computes as `block.number + timeLimit_`.
-        if (timeLimit_ > type(uint64).max - block.number) {
+        // The escrow record packs fee and refund as uint96 each.
+        if (fee_ > type(uint96).max || refund_ > fee_) revert IncorrectFee();
+        // Bounded to a short horizon so `block.number + timeLimit_` (snapshotted as
+        // uint64 at payment) stays far below the cast's range and cannot truncate.
+        if (timeLimit_ > MAX_UTXO_REGISTRATION_TIME_LIMIT) {
             revert IncorrectTimeLimit();
         }
         SmartAccountsRegistryStorage
@@ -325,29 +332,29 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountsRegistry
      */
-    function claimableUtxoRegistrationFees() external view returns (uint256) {
-        return _getSmartAccountsRegistryStorage().claimableUtxoRegistrationFees;
+    function claimableFees() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().claimableFees;
     }
 
     /**
-     * Restricted method to withdraw the escrowed registration fees of UTXOs
-     * whose locks reached `CollateralActive` with the mint. Fees of UTXOs
-     * still awaiting completion or mint are not claimable.
+     * Restricted method to withdraw accrued protocol fees: registration escrow of
+     * UTXOs whose locks reached `CollateralActive`, plus cooperative-unlock fees.
+     * Registration escrow still awaiting completion or mint is not included.
      * @param to_ the recipient of the fees
      *
-     * Emits a {UtxoRegistrationFeesClaimed} event.
+     * Emits a {FeesClaimed} event.
      */
-    function claimUtxoRegistrationFees(
+    function claimFees(
         address to_
     ) external onlyRole(TREASURER_ROLE) nonReentrant {
         if (to_ == address(0)) revert ZeroAddress();
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        uint256 amount = $.claimableUtxoRegistrationFees;
+        uint256 amount = $.claimableFees;
         if (amount == 0) revert ZeroValue();
-        $.claimableUtxoRegistrationFees = 0;
+        $.claimableFees = 0;
         SafeTransferLib.safeTransferETH(to_, amount);
-        emit UtxoRegistrationFeesClaimed(to_, amount);
+        emit FeesClaimed(to_, amount);
     }
 
     /**
@@ -377,7 +384,7 @@ contract SmartAccountsRegistry is
     ) external override nonReentrant returns (bytes memory) {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (_msgSender() != address($.mailbox)) {
+        if (msg.sender != address($.mailbox)) {
             revert MailboxExpected();
         }
         if (payload.msgSender != Assets.ASSETS_MODULE_ADDRESS) {
@@ -435,12 +442,12 @@ contract SmartAccountsRegistry is
     function rebalance(
         address account_,
         uint256 utxoLimit_
-    ) external override onlyRole(REBALANCE_ADMIN_ROLE) {
+    ) external override onlyRole(REBALANCE_ADMIN_ROLE) nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         AccountInfo storage accountInfo_ = $.accountInfo[account_];
         uint256 expectedBalance_ = accountInfo_.expectedBalance;
-        uint256 currentBalance_ = _currentBalance(account_, true);
+        uint256 currentBalance_ = BsaAssets.currentBalance($, account_, true);
 
         if (expectedBalance_ <= currentBalance_ + $.rebalanceThreshold) {
             revert NoImbalance();
@@ -464,22 +471,26 @@ contract SmartAccountsRegistry is
                 --i;
             }
             bytes32 utxoId = accountInfo_.utxoIds[i];
-            UTXO storage utxo = $.utxos[account_][utxoId];
+            UTXO storage utxo = $.utxoData[account_][utxoId];
             uint256 value_ = utxo.value;
 
             $.utxoRefs[utxoId].status = UTXOStatus.SpentOnRebalance;
             emit SpentOnRebalance(account_, utxo.txId, utxo.vout, value_);
 
+            // Operator-gated path: the Mailbox fee (if any) is the operator's to
+            // handle via fee exemption, not funded here.
             _sendLockDiscarded(
                 $,
                 utxo.txId,
                 utxo.vout,
                 value_,
-                LockDiscardedAction.SpentOnRebalance
+                LockDiscardedAction.SpentOnRebalance,
+                0
             );
 
             accountInfo_.utxoIds.pop();
-            // delete $.utxos[account_][utxoId]; // ToDO: Change logic to delete this UTXO later
+            // Record deliberately kept (only the enumeration entry drops): the
+            // surrendered outpoint's evidence stays readable via getUTXODetails.
 
             spentAmount_ += value_;
         }
@@ -499,11 +510,13 @@ contract SmartAccountsRegistry is
     ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _cooperativeUnlockPreHook(
+        _unlock(
             $,
-            utxoIndexes_.length
+            msg.sender,
+            utxoIndexes_,
+            amount_,
+            LockDiscardedAction.UnlockedCooperative
         );
-        _unlock($, msg.sender, utxoIndexes_, amount_, action);
     }
 
     /**
@@ -512,13 +525,7 @@ contract SmartAccountsRegistry is
     function unlock(
         UTXOshort[] calldata utxos_
     ) external payable override nonReentrant {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        LockDiscardedAction action = _cooperativeUnlockPreHook(
-            $,
-            utxos_.length
-        );
-        _unlock(msg.sender, utxos_, action);
+        _unlock(msg.sender, utxos_, LockDiscardedAction.UnlockedCooperative);
     }
 
     /**
@@ -527,7 +534,7 @@ contract SmartAccountsRegistry is
     function unilateralUnlock(
         uint256[] calldata utxoIndexes_,
         uint256 amount_
-    ) external override nonReentrant {
+    ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         _unlock(
@@ -544,7 +551,7 @@ contract SmartAccountsRegistry is
      */
     function unilateralUnlock(
         UTXOshort[] calldata utxos_
-    ) external override nonReentrant {
+    ) external payable override nonReentrant {
         _unlock(msg.sender, utxos_, LockDiscardedAction.UnlockedUnilateral);
     }
 
@@ -565,7 +572,12 @@ contract SmartAccountsRegistry is
     function currentBalance(
         address account_
     ) external view override returns (uint256 balance) {
-        return _currentBalance(account_, true);
+        return
+            BsaAssets.currentBalance(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                true
+            );
     }
 
     /**
@@ -578,7 +590,7 @@ contract SmartAccountsRegistry is
             storage $ = _getSmartAccountsRegistryStorage();
         return
             $.accountInfo[account_].expectedBalance >
-            _currentBalance(account_, true) + $.rebalanceThreshold;
+            BsaAssets.currentBalance($, account_, true) + $.rebalanceThreshold;
     }
 
     /**
@@ -587,26 +599,11 @@ contract SmartAccountsRegistry is
     function getImbalances(
         address[] calldata accounts
     ) external view returns (int256[] memory) {
-        int256[] memory result = new int256[](accounts.length);
-        for (uint256 i; i < accounts.length; i++) {
-            uint256 expectedBalance = _getSmartAccountsRegistryStorage()
-                .accountInfo[accounts[i]]
-                .expectedBalance;
-
-            uint256 actualBalance = _currentBalance(accounts[i], false);
-            if (actualBalance == type(uint256).max) {
-                result[i] = type(int256).max;
-            } else if (expectedBalance > actualBalance) {
-                result[i] = int256(expectedBalance - actualBalance);
-            } else if (
-                actualBalance - expectedBalance > type(uint256).max / 2
-            ) {
-                result[i] = type(int256).max;
-            } else {
-                result[i] = int256(actualBalance - expectedBalance) * -1;
-            }
-        }
-        return result;
+        return
+            BsaAssets.getImbalances(
+                _getSmartAccountsRegistryStorage(),
+                accounts
+            );
     }
 
     /**
@@ -633,16 +630,13 @@ contract SmartAccountsRegistry is
         bytes32 txId_,
         uint32 vout_
     ) external view override returns (UTXOExtended memory utxo) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIndentifier = _utxoIdentifier(txId_, vout_);
-        (address account, UTXOStatus status) = _resolveUtxo(
-            $,
-            account_,
-            utxoIndentifier
-        );
         return
-            _extendUtxo($, account, $.utxos[account][utxoIndentifier], status);
+            BsaAssets.getUTXODetails(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                txId_,
+                vout_
+            );
     }
 
     /**
@@ -681,20 +675,13 @@ contract SmartAccountsRegistry is
             bytes memory unlockAddressScript
         )
     {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        bytes32 utxoIdentifier = _utxoIdentifier(txId_, vout_);
-        (address account, UTXOStatus status) = _resolveUtxo(
-            $,
-            account_,
-            utxoIdentifier
-        );
-        UTXO storage utxo_ = $.utxos[account][utxoIdentifier];
-        return (
-            _extendUtxo($, account, utxo_, status),
-            $.tweakData[utxo_.tweakKey].tweak,
-            $.tweakData[utxo_.tweakKey].unlockAddressScript
-        );
+        return
+            BsaAssets.getUTXODetailsWithTweak(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                txId_,
+                vout_
+            );
     }
 
     /**
@@ -703,7 +690,13 @@ contract SmartAccountsRegistry is
     function getUTXOsForAccount(
         address account_
     ) external view returns (UTXOExtended[] memory utxos) {
-        return _getUTXOsForAccount(account_, 0, type(uint256).max);
+        return
+            BsaAssets.getUTXOsForAccount(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                0,
+                type(uint256).max
+            );
     }
 
     /**
@@ -714,7 +707,13 @@ contract SmartAccountsRegistry is
         uint256 start,
         uint256 end
     ) external view returns (UTXOExtended[] memory utxos) {
-        return _getUTXOsForAccount(account_, start, end);
+        return
+            BsaAssets.getUTXOsForAccount(
+                _getSmartAccountsRegistryStorage(),
+                account_,
+                start,
+                end
+            );
     }
 
     /**
@@ -773,7 +772,7 @@ contract SmartAccountsRegistry is
     ) external payable override nonReentrant {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
-        if (lockPendingSet.defiAddress != _msgSender()) revert Unauthorized();
+        if (lockPendingSet.defiAddress != msg.sender) revert Unauthorized();
         if (lockPendingSet.elements.length == 0) revert EmptyArray();
         if (
             msg.value != $.utxoRegistrationFee * lockPendingSet.elements.length
@@ -816,7 +815,8 @@ contract SmartAccountsRegistry is
         address mailbox_,
         address token_,
         address config_,
-        address treasury_
+        address treasury_,
+        uint256 rebalanceThreshold_
     ) internal onlyInitializing {
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -827,46 +827,7 @@ contract SmartAccountsRegistry is
         _changeSarConfig(config_);
         _changeLedgerChainID(ledgerChainId_);
         _changeTreasury(treasury_);
-    }
-
-    /**
-     * Returns the balance of an account according to controlled funds in supported defi protocols.
-     *
-     * @param account_ the account to get the balance of
-     * @param revertOnError_ this function revert in case of error if set
-     * @return balance_ the current balance of the account
-     */
-    function _currentBalance(
-        address account_,
-        bool revertOnError_
-    ) internal view returns (uint256 balance_) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        address constrainedToken_ = $.token;
-        // the controlled amount is the sum of the current balance
-        uint256 controlledAmount_ = IERC20(constrainedToken_).balanceOf(
-            account_
-        );
-
-        // and collateral deposited in supported defi protocols
-        uint256 len = $.defiProtocols.length();
-        for (uint256 i; i < len; ) {
-            uint256 bal = IDeFiProtocolAdapter($.defiProtocols.at(i)).deposited(
-                account_
-            );
-            if (bal == type(uint256).max) {
-                if (revertOnError_) {
-                    revert WrongDeFiBalance();
-                }
-                return type(uint256).max;
-            }
-            controlledAmount_ += bal;
-            unchecked {
-                ++i;
-            }
-        }
-
-        return controlledAmount_;
+        _changeRebalanceThreshold(rebalanceThreshold_);
     }
 
     function _reject(
@@ -914,10 +875,21 @@ contract SmartAccountsRegistry is
             revert InvalidIndex();
         }
 
+        // Depositor funds the exit: one Mailbox fee per discarded UTXO, plus the
+        // cooperative fee if cooperative. See bsa/README.md, "Unlock".
+        uint256 msgFee = _lockDiscardedMsgFee($);
+        uint256 count = utxoIndexes_.length;
+        uint256 coopFee = action_ == LockDiscardedAction.UnlockedCooperative
+            ? $.config.getCooperativeUnlockFee(count)
+            : 0;
+        if (msg.value < msgFee * count + coopFee) {
+            revert IncorrectFee();
+        }
+
         uint256 withdrawnAmount_ = 0;
         for (uint256 i = utxoIndexes_.length - 1; i < type(uint256).max; ) {
             bytes32 utxoIdentifier_ = utxoIds_[utxoIndexes_[i]];
-            UTXO memory utxo_ = $.utxos[account_][utxoIdentifier_];
+            UTXO memory utxo_ = $.utxoData[account_][utxoIdentifier_];
             if (
                 $.utxoRefs[utxoIdentifier_].status !=
                 UTXOStatus.CollateralActive
@@ -929,12 +901,26 @@ contract SmartAccountsRegistry is
             withdrawnAmount_ += utxo_.value;
 
             utxoIds_[utxoIndexes_[i]] = utxoIds_[utxoIds_.length - 1];
-            utxoIds_.pop(); // ToDO: Change logic to delete this UTXO later
-            // delete $.utxos[account_][utxoIdentifier_]; // ToDO: Change logic to delete this UTXO later
+            utxoIds_.pop();
+            // Record deliberately kept (only the enumeration entry drops): the
+            // unlocked outpoint's evidence stays readable via getUTXODetails.
 
-            _sendLockDiscarded($, utxo_.txId, utxo_.vout, utxo_.value, action_);
+            _sendLockDiscarded(
+                $,
+                utxo_.txId,
+                utxo_.vout,
+                utxo_.value,
+                action_,
+                msgFee
+            );
 
-            emit Unlocked(account_, utxo_.txId, utxo_.vout, utxo_.value);
+            emit Unlocked(
+                account_,
+                utxo_.txId,
+                utxo_.vout,
+                utxo_.value,
+                action_ == LockDiscardedAction.UnlockedCooperative
+            );
             unchecked {
                 i--;
             }
@@ -949,6 +935,17 @@ contract SmartAccountsRegistry is
         IBaseLBTC($.token).burn(account_, withdrawnAmount_);
 
         emit AccountBalanceUpdated(account_, accountInfo_.expectedBalance);
+
+        // Cooperative fee accrues to the pull-claimed pool (no push to fail on),
+        // then the caller's overpayment is refunded.
+        if (coopFee > 0) {
+            $.claimableFees += coopFee;
+            emit CooperativeUnlockFeePaid(account_, count, coopFee);
+        }
+        uint256 refund = msg.value - (msgFee * count + coopFee);
+        if (refund > 0) {
+            SafeTransferLib.safeTransferETH(msg.sender, refund);
+        }
     }
 
     function _unlock(
@@ -966,19 +963,18 @@ contract SmartAccountsRegistry is
         _unlock($, account_, utxoIndexes, uint256(0), action_);
     }
 
-    function _cooperativeUnlockPreHook(
-        SmartAccountsRegistryStorage storage $,
-        uint256 utxoCount_
-    ) internal returns (LockDiscardedAction) {
-        uint256 requiredFee = $.config.getCooperativeUnlockFee(utxoCount_);
-        if (msg.value != requiredFee) revert IncorrectFee();
-        if (requiredFee > 0) {
-            if ($.treasury == address(0)) revert ZeroAddress();
-            // safeTransferETH reverts on failure; the unilateral unlock path is always available as a fallback,
-            // and it is the admin's responsibility to ensure the treasury can receive ETH
-            SafeTransferLib.safeTransferETH($.treasury, requiredFee);
-        }
-        return LockDiscardedAction.UnlockedCooperative;
+    /// @dev Per-message Mailbox fee for a LockDiscarded send. The fee depends only
+    /// on payload length, constant here, so a representative encoding sizes it.
+    function _lockDiscardedMsgFee(
+        SmartAccountsRegistryStorage storage $
+    ) internal view returns (uint256) {
+        bytes memory sample = BsaAssets.encodeLockDiscarded(
+            bytes32(uint256(1)), // non-zero: encodeLockDiscarded rejects a zero txId
+            0,
+            0,
+            uint8(LockDiscardedAction.UnlockedUnilateral)
+        );
+        return $.mailbox.getFee(address(this), sample);
     }
 
     function _setPreferredRebalanceOrder(
@@ -995,7 +991,9 @@ contract SmartAccountsRegistry is
         bytes32 utxoIdentifier_,
         SmartAccountsRegistryStorage storage $
     ) internal view returns (bool) {
-        return $.rejectedUtxos[account_][utxoIdentifier_];
+        return
+            $.utxoStatusByAccount[account_][utxoIdentifier_] ==
+            UTXOStatus.Rejected;
     }
 
     function _utxoIdentifier(
@@ -1026,7 +1024,8 @@ contract SmartAccountsRegistry is
         bytes32 txId_,
         uint32 vout_,
         uint256 amount_,
-        LockDiscardedAction action_
+        LockDiscardedAction action_,
+        uint256 fee_
     ) internal {
         bytes memory rawPayload = BsaAssets.encodeLockDiscarded(
             txId_,
@@ -1034,7 +1033,7 @@ contract SmartAccountsRegistry is
             amount_,
             uint8(action_)
         );
-        $.mailbox.send(
+        $.mailbox.send{value: fee_}(
             $.ledgerChainId,
             Assets.ASSETS_MODULE_ADDRESS,
             BsaAssets.LEDGER_CALLER,
@@ -1067,80 +1066,13 @@ contract SmartAccountsRegistry is
     }
 
     function _changeRebalanceThreshold(uint256 newVal) internal {
+        if (newVal < MIN_REBALANCE_THRESHOLD) {
+            revert RebalanceThresholdTooLow(MIN_REBALANCE_THRESHOLD, newVal);
+        }
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
         emit RebalanceThresholdChanged($.rebalanceThreshold, newVal);
         $.rebalanceThreshold = newVal;
-    }
-
-    /// @dev Resolves a utxo to the account holding its lock data and its status.
-    /// A named account is answered strictly from its own records; the zero
-    /// address asks outpoint-wide ("whose is this?"). Nothing can be registered
-    /// under the zero address.
-    function _resolveUtxo(
-        SmartAccountsRegistryStorage storage $,
-        address account_,
-        bytes32 utxoIdentifier
-    ) private view returns (address account, UTXOStatus status) {
-        UtxoRef memory ref = $.utxoRefs[utxoIdentifier];
-        if (account_ == address(0) || ref.owner == account_) {
-            return (ref.owner, ref.status);
-        }
-        status = $.pendingUtxoStatus[account_][utxoIdentifier];
-        if (status != UTXOStatus.Unknown) {
-            return (account_, status);
-        }
-        // A rejection keeps the record but clears the status; surface it under
-        // the queried account for the arbitration path. See bsa/README.md.
-        if ($.rejectedUtxos[account_][utxoIdentifier]) {
-            return (account_, UTXOStatus.Rejected);
-        }
-        // Empty query returns no account: non-zero `account` means "record exists".
-        return (address(0), UTXOStatus.Unknown);
-    }
-
-    /// @dev Decorates a stored UTXO with its status and the fee that applied at
-    /// its timestamp. Shared by every UTXO getter: the struct encoding is bulky
-    /// and the registry is close to the 24,576-byte contract size limit.
-    function _extendUtxo(
-        SmartAccountsRegistryStorage storage $,
-        address account,
-        UTXO storage utxo,
-        UTXOStatus status
-    ) private view returns (UTXOExtended memory) {
-        return
-            UTXOExtended(
-                utxo,
-                $.config.getFee(utxo.timestamp).fee,
-                status,
-                account
-            );
-    }
-
-    function _getUTXOsForAccount(
-        address account_,
-        uint256 start,
-        uint256 end
-    ) internal view returns (UTXOExtended[] memory utxos) {
-        SmartAccountsRegistryStorage
-            storage $ = _getSmartAccountsRegistryStorage();
-        end = Math.min($.accountInfo[account_].utxoIds.length, end);
-        if (start > end) {
-            revert WrongArrayStartIndex();
-        }
-        utxos = new UTXOExtended[](end - start);
-        for (uint256 i = start; i < end; ) {
-            bytes32 utxoId = $.accountInfo[account_].utxoIds[i];
-            utxos[i - start] = _extendUtxo(
-                $,
-                account_,
-                $.utxos[account_][utxoId],
-                $.utxoRefs[utxoId].status
-            );
-            unchecked {
-                i++;
-            }
-        }
     }
 
     function _getSmartAccountsRegistryStorage()

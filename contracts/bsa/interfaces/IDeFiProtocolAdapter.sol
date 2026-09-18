@@ -11,12 +11,11 @@ interface IDeFiProtocolAdapter {
     function name() external view returns (string memory);
 
     /// @dev Collateral token is fixed per adapter (set from SmartAccountsRegistry at deployment).
-    ///      This function returns the total amount of token if collected (redeemed) from destinatio
-    ///      right now. In some cases this amount will be less that amount deposited due to the
-    ///      rounding in math calculations. Ex. user deposits token to the vault and gets shares.
-    ///      If immedeately after deposit user triggers redeem the token amount returned mmight be
-    ///      a bit less because of rounding to floor in converting token amount to shares amount and
-    ///      then back to token amount.
+    ///      Returns the amount of token attributed to `depositor` at this venue, which the registry
+    ///      sums as controlled collateral. The exact meaning is adapter-specific: an ERC-4626-style
+    ///      adapter reports the redeemable amount (a share round-trip may lose a wei to rounding),
+    ///      while others report an off-chain attested balance, a lending claim, gross collateral
+    ///      before borrowings, or a request-time ceiling — it is not always immediately recoverable.
     /// @param depositor The account whose protocol balance is reported.
     /// @return The controlled token amount; `type(uint256).max` means "unknown".
     function deposited(address depositor) external view returns (uint256);

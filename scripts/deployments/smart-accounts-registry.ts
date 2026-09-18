@@ -21,6 +21,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
   .addParam('bsaAssetLib', 'The address of BsaAsset library if no need to deploy new one', ethers.ZeroAddress)
   .addParam('sarConfig', 'The address of SAR config contract')
   .addParam('treasury', 'The address of treasury')
+  .addParam('rebalanceThreshold', 'The rebalance tolerance, in sats (min 100)', '100')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
@@ -36,6 +37,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
       bsaAssetLib,
       sarConfig,
       treasury,
+      rebalanceThreshold,
       proxyFactoryAddr
     } = taskArgs;
 
@@ -57,7 +59,7 @@ task('deploy-smart-accounts-registry', 'Deploys the SmartAccountsRegistry contra
 
     await create3(
       'SmartAccountsRegistry',
-      [ownerAddr, ownerDelay, mailbox, token, ledgerChainId, sarConfig, treasury],
+      [ownerAddr, ownerDelay, mailbox, token, ledgerChainId, sarConfig, treasury, rebalanceThreshold],
       proxyFactoryAddr,
       ledgerNetwork,
       upgradeOwner,

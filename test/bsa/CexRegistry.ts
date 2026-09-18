@@ -186,7 +186,7 @@ describe('CexRegistry', () => {
 
     sar = await deployContractWithExternalLibs<SmartAccountsRegistry & Addressable>(
       'SmartAccountsRegistry',
-      [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address],
+      [owner.address, 0n, mailbox.address, btcb.address, LEDGER_CHAIN_ID, sarConfig.address, owner.address, 100n],
       true,
       { initializer: 'initialize', unsafeAllow: ['missing-initializer-call', 'incorrect-initializer-order'] },
       { BsaAssets: bsaAssetLibAddress }
@@ -301,6 +301,15 @@ describe('CexRegistry', () => {
       expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.equal(6n * 3600n);
     });
 
+    it('REPORT_DELIVERY_MAX_DELAY', async () => {
+      expect(await cexRegistry.REPORT_DELIVERY_MAX_DELAY()).to.equal(30n * 60n);
+      // the delivery window is built on top of the max report age, so a requested
+      // report can always be produced and published inside it
+      expect(await cexRegistry.REPORT_DELIVERY_EXPECTED_TIMEFRAME()).to.be.gt(
+        await cexRegistry.REPORT_DELIVERY_MAX_DELAY()
+      );
+    });
+
     it('OPERATOR_ROLE', async () => {
       expect(await cexRegistry.OPERATOR_ROLE()).to.equal(ethers.id('OPERATOR_ROLE'));
     });
@@ -358,6 +367,36 @@ describe('CexRegistry', () => {
         await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, proof))
           .to.emit(cexRegistry, 'ReporterConfigUpdated')
           .withArgs(defiAccount.address, reporter.address, validityTimeframe);
+      });
+
+      it('registerReporter() accepts an ERC-1271 contract account as the DeFi account', async () => {
+        // A smart-contract wallet cannot sign with ECDSA itself; the proof is its
+        // owner's signature, which the wallet validates through isValidSignature.
+        const wallet = await ethers.deployContract('ERC1271WalletMock', [signer1.address]);
+        const walletAddr = await wallet.getAddress();
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexReporterProof(cexRegistry, signer1, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(walletAddr, reporter.address, ts, proof))
+          .to.emit(cexRegistry, 'ReporterConfigUpdated')
+          .withArgs(walletAddr, reporter.address, validityTimeframe);
+        expect(await cexRegistry.authorizedReporter(walletAddr)).to.equal(reporter.address);
+
+        // the wallet honours no key but its owner's
+        const wrong = await signRegisterCexReporterProof(cexRegistry, defiAccount, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(walletAddr, reporter.address, ts, wrong))
+          .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+      });
+
+      it('registerReporter() rejects a contract account without ERC-1271', async () => {
+        // Nothing to call: a contract with no isValidSignature can never prove ownership.
+        const plain = await ethers.deployContract('TokenMock', ['Plain', 'PLN', 8]);
+        const ts = (await time.latest()) - 1;
+        const proof = await signRegisterCexReporterProof(cexRegistry, signer1, reporter.address, ts);
+        // prettier-ignore
+        await expect(cexRegistry.connect(reporterSetter).registerReporter(await plain.getAddress(), reporter.address, ts, proof))
+          .to.be.reverted;
       });
 
       it('authorizedReporter() returns the registered reporter', async () => {
@@ -443,11 +482,13 @@ describe('CexRegistry', () => {
             .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
         });
 
-        it('reverts when the proof is invalid', async () => {
+        it('reverts when the proof is malformed', async () => {
+          // A signature ECDSA cannot even parse surfaces the library's error; a
+          // well-formed signature from the wrong key is the `Unauthorized` case above.
           const ts = (await time.latest()) - 1;
           // prettier-ignore
           await expect(cexRegistry.connect(reporterSetter).registerReporter(defiAccount.address, reporter.address, ts, '0x01'))
-            .to.be.revertedWithCustomError(cexRegistry, 'Unauthorized');
+            .to.be.revertedWithCustomError(cexRegistry, 'ECDSAInvalidSignatureLength');
         });
 
         it('reverts when called without REPORTER_SETTER_ROLE', async () => {
@@ -615,6 +656,35 @@ describe('CexRegistry', () => {
         expect([...(await cexRegistry.subAccounts(defiAccount.address, 0, 10))]).to.contain.members([
           subAccount.address
         ]);
+      });
+
+      it('cannot replay an earlier proof to pull a moved sub-account back', async () => {
+        // subAccount consents to defiAccount at t1 and joins it.
+        const t1 = (await time.latest()) - 1;
+        const proofA = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount.address, t1);
+        await cexRegistry
+          .connect(defiAccount)
+          .addAccountToPerimeter(defiAccount.address, subAccount.address, t1, proofA);
+
+        // Later it consents to defiAccount2 (t2 > t1) and moves there.
+        await registerReporter(defiAccount2, reporter.address);
+        await time.increase(5);
+        const t2 = (await time.latest()) - 1;
+        const proofB = await signRegisterCexAccountProof(cexRegistry, subAccount, defiAccount2.address, t2);
+        await cexRegistry
+          .connect(defiAccount2)
+          .addAccountToPerimeter(defiAccount2.address, subAccount.address, t2, proofB);
+        expect(await cexRegistry.subAccountsNumber(defiAccount2.address)).to.equal(1n);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
+
+        // The t1 proof is still inside the validity window, but strict per-sub-account
+        // monotonicity refuses it: the holder of the old consent cannot reacquire the
+        // member against its newer consent.
+        // prettier-ignore
+        await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, t1, proofA))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+        expect(await cexRegistry.subAccountsNumber(defiAccount2.address)).to.equal(1n);
+        expect(await cexRegistry.subAccountsNumber(defiAccount.address)).to.equal(0n);
       });
 
       it('handles multiple sub-accounts in the perimeter', async () => {
@@ -798,10 +868,12 @@ describe('CexRegistry', () => {
         });
 
         it('reverts when the proof is empty', async () => {
+          // An unparseable signature surfaces the ECDSA library's error; a
+          // well-formed one from the wrong key is the `InvalidProof` case above.
           const ts = (await time.latest()) - 1;
           // prettier-ignore
           await expect(cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, subAccount.address, ts, '0x'))
-            .to.be.revertedWithCustomError(cexRegistry, 'InvalidProof');
+            .to.be.revertedWithCustomError(cexRegistry, 'ECDSAInvalidSignatureLength');
         });
 
         it('reverts when re-adding the same sub-account to the same parent', async () => {
@@ -867,6 +939,42 @@ describe('CexRegistry', () => {
         proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, freshTs, reduced);
         await cexRegistry.connect(signer1).updateBalance(defiAccount.address, reduced, freshTs, proof);
         expect(await sar.currentBalance(defiAccount.address)).to.equal(reduced);
+      });
+
+      // L-07 Audit
+      it('a premature update deadline does not deny the grace window on invalidation', async () => {
+        // Deliver a report; default timing has delivery (6h) < validity (10h).
+        const balance = randomBigInt(8);
+        const reportTs = (await time.latest()) - 1;
+        const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, reportTs, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, reportTs, proof);
+        const validUntil = (await cexRegistry.balanceStatus(defiAccount.address)).validUntil;
+        const delivery = (await cexRegistry.getTimingParams()).reportDeliveryTimeframe;
+
+        await time.increase(3600n);
+
+        // Operator requests an update while the report is valid: the clamp starts
+        // the window at the report's expiry, so the deadline outlives the report.
+        await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(
+          validUntil + delivery
+        );
+
+        // Advance past where the unclamped deadline (reportTs + delivery) would
+        // have lapsed, but keep the report valid: nothing changes.
+        await time.increaseTo(BigInt(reportTs) + delivery + 1n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // balance is valid until report expiration
+        await time.increaseTo(validUntil - 100n);
+        expect(await sar.currentBalance(defiAccount.address)).to.equal(balance);
+
+        // A perimeter change now invalidates the report. Pre-clamp the stale
+        // deadline would deny the grace window and drop the balance to zero; the
+        // clamped deadline is still pending, so the balance reads unknown (grace).
+        await cexRegistry.connect(defiAccount).removeAccountFromPerimeter(defiAccount.address, subAccount.address);
+        expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(ethers.MaxUint256);
+        await expect(sar.currentBalance(defiAccount.address)).to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
       });
 
       it('invalidation cannot block enforcement past one grace window', async () => {
@@ -1009,7 +1117,9 @@ describe('CexRegistry', () => {
       );
     });
 
-    it('accepts a report aged validityTimeframe - 1 (within the window)', async () => {
+    it('refuses a report aged validityTimeframe - 1: freshness is REPORT_DELIVERY_MAX_DELAY, not the window', async () => {
+      // Such a report was once accepted (it is still inside the validity window),
+      // but it would land about to expire; freshness is now judged at publication.
       const balance = randomBigInt(6);
       const execTs = (await time.latest()) + 100;
       const ts = execTs - (Number(validityTimeframe) - 1);
@@ -1018,8 +1128,7 @@ describe('CexRegistry', () => {
       await time.setNextBlockTimestamp(execTs);
       // prettier-ignore
       await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
-        .to.emit(cexRegistry, 'BalanceUpdated')
-        .withArgs(defiAccount.address, balance, ts);
+        .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
     });
 
     it('reverts for a non-DeFi account', async () => {
@@ -1099,6 +1208,32 @@ describe('CexRegistry', () => {
     });
 
     describe('updateBalance() invalid inputs', () => {
+      it('reverts when the report is older than REPORT_DELIVERY_MAX_DELAY, even inside its validity window', async () => {
+        // Freshness is judged at publication: a report may be at most
+        // REPORT_DELIVERY_MAX_DELAY old, not merely still inside the 10h validity.
+        const maxDelay = Number(await cexRegistry.REPORT_DELIVERY_MAX_DELAY());
+        const balance = randomBigInt(6);
+        const at = (await time.latest()) + 10;
+
+        // exactly maxDelay old is accepted
+        await time.setNextBlockTimestamp(at);
+        let ts = at - maxDelay;
+        let proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+        expect((await cexRegistry.balanceStatus(defiAccount.address)).reportedTimestamp).to.equal(ts);
+
+        // one second older is refused, though far inside the validity window —
+        // the old validity-based bound would have let it through
+        const at2 = at + 10;
+        await time.setNextBlockTimestamp(at2);
+        ts = at2 - maxDelay - 1;
+        expect(BigInt(maxDelay + 1)).to.be.lt(validityTimeframe);
+        proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+        // prettier-ignore
+        await expect(cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof))
+          .to.be.revertedWithCustomError(cexRegistry, 'DataTooOld');
+      });
+
       it('reverts when the proof is signed by a non-reporter', async () => {
         const balance = randomBigInt(6);
         const ts = (await time.latest()) - 1;
@@ -1381,7 +1516,9 @@ describe('CexRegistry', () => {
       it('operator requests another update', async () => {
         const execTs = (await time.latest()) + 1;
         await time.setNextBlockTimestamp(execTs);
-        deadline = execTs + deadlineTimeframe;
+        // Clamped: the window starts from the standing report's expiry, not now,
+        // so the deadline cannot lapse while the report is still valid (L-07).
+        deadline = reportedTs + validity + deadlineTimeframe;
 
         await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
         expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.equal(deadline);
@@ -1393,6 +1530,10 @@ describe('CexRegistry', () => {
         // prettier-ignore
         await expect(sar.currentBalance(defiAccount.address))
           .to.be.revertedWithCustomError(sar, 'WrongDeFiBalance');
+      });
+
+      it('Account imbalance is max uint256', async function () {
+        expect((await sar.getImbalances([defiAccount.address]))[0]).to.equal(ethers.MaxUint256 / 2n);
       });
 
       it('deadline expires: deposited and currentBalance drop to 0', async () => {
@@ -1418,6 +1559,34 @@ describe('CexRegistry', () => {
         await expect(cexRegistry.connect(operator).requestBalanceUpdate(signer1.address))
           .to.be.revertedWithCustomError(cexRegistry, 'UnknownDeFiAddress');
       });
+    });
+  });
+
+  describe('Revoked reporter is immediately enforceable', () => {
+    const balance = randomBigInt(6);
+
+    before(async () => {
+      await snapshot.restore();
+      await registerReporter(defiAccount, reporter.address);
+      const ts = (await time.latest()) - 1;
+      const proof = await signRegisterCexBalanceProof(cexRegistry, reporter, defiAccount.address, ts, balance);
+      await cexRegistry.connect(signer1).updateBalance(defiAccount.address, balance, ts, proof);
+    });
+
+    it('honors the standing report while the reporter is set', async () => {
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(balance);
+    });
+
+    it('revoking the reporter reads zero at once, overriding a pending update deadline', async () => {
+      // A misbehaving owner can hold the balance "unknown" by arming an update
+      // deadline (via perimeter churn); revocation is the seizure lever that
+      // overrides it, so the account becomes enforceable immediately.
+      await cexRegistry.connect(operator).requestBalanceUpdate(defiAccount.address);
+      expect((await cexRegistry.balanceStatus(defiAccount.address)).expectedUpdateTimestamp).to.be.gt(0n);
+
+      await cexRegistry.connect(reporterAdmin).unregisterReporter(defiAccount.address);
+      expect(await offchainAdapter.deposited(defiAccount.address)).to.equal(0n);
+      expect(await sar.currentBalance(defiAccount.address)).to.equal(0n);
     });
   });
 });
