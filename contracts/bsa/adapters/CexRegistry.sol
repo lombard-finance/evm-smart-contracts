@@ -6,7 +6,6 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
 import {EIP1271SignatureUtils} from "../../libs/EIP1271SignatureUtils.sol";
 import {IOffchainControlledRegistry} from "../interfaces/IOffchainControlledRegistry.sol";
 import {ICexRegistry} from "../interfaces/ICexRegistry.sol";
-import {ISarConfig} from "../interfaces/ISarConfig.sol";
 
 /// @title CEX Registry
 /// @author Lombard.Finance

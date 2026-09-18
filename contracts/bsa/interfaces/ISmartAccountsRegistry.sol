@@ -25,7 +25,6 @@ interface ISmartAccountsRegistry {
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
     error RebalanceThresholdTooLow(uint256 min, uint256 provided);
-    error TimeLimitNotExpired();
     error IncorrectTimeLimit();
     error UnexpectedUtxoList();
     error UtxoNotStranded();
@@ -180,14 +179,14 @@ interface ISmartAccountsRegistry {
     }
 
     /// @dev Escrowed registration fee, one slot. The fee `amount`, the `refund`
-    /// payable on rejecting a completed registration, and the block after which
-    /// rejection is allowed are all snapshotted at payment, so later param changes
-    /// leave outstanding escrows alone. `canRejectAfterBlock` (never zero) doubles
-    /// as the existence marker.
+    /// payable on rejecting a completed registration, and the block from which a
+    /// rejection is refunded at all are snapshotted at payment, so later param
+    /// changes leave outstanding escrows alone. `refundableAfterBlock` (never zero)
+    /// doubles as the existence marker.
     struct UtxoRegistrationFee {
         uint96 amount;
         uint96 refund;
-        uint64 canRejectAfterBlock;
+        uint64 refundableAfterBlock;
     }
 
     /// @dev Per-account state. Stored as `mapping(address => AccountInfo)` in the registry's
@@ -386,8 +385,9 @@ interface ISmartAccountsRegistry {
 
     /**
      * Permanently rejects the UTXOs for the caller: a later LockConfirmed refuses
-     * the mint and reports it to the Ledger. Settles the escrow (after the
-     * registration time limit) and sends the refund to the caller.
+     * the mint and reports it to the Ledger. Settles the escrow and sends the
+     * refund to the caller; before the registration time limit the whole escrow
+     * is forfeited to the operator instead.
      * @dev Final — nothing clears a rejection. See bsa/README.md, "Rejection".
      *
      * @param utxos the UTXOs to reject
@@ -660,8 +660,8 @@ interface ISmartAccountsRegistry {
     function getUtxoRegistrationFee() external view returns (uint256);
 
     /**
-     * Blocks after `storeLockData` before the depositor may reject and settle
-     * the escrow. Snapshotted per registration.
+     * Blocks after `storeLockData` before a depositor's rejection refunds any of
+     * the escrow; rejecting earlier forfeits it all. Snapshotted per registration.
      * @return The time limit in blocks.
      */
     function getUtxoRegistrationTimeLimit() external view returns (uint256);

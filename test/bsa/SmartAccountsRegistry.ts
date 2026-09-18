@@ -24,6 +24,7 @@ import {
   NEW_VALSET,
   randomBigInt,
   randomHex,
+  rawSign,
   Signer,
   signPayload,
   UNLIMITED_MINTER_CONFIG
@@ -635,6 +636,102 @@ describe('SmartAccountsRegistry', function () {
         expect(await sarConfig.getCooperativeUnlockFee(0)).to.be.equal(100n);
         expect(await sarConfig.getCooperativeUnlockFee(1)).to.be.equal(110n);
         expect(await sarConfig.getCooperativeUnlockFee(10)).to.be.equal(200n);
+      });
+    });
+
+    describe('Arbiter versions', function () {
+      // A version is authorised by the approver's signature over
+      // (semver, expiration, pcr0); anyone may submit it. The approver can be an
+      // EOA or an ERC-1271 contract. The fixture's approver is `operator`, and the
+      // enclosing beforeEach restores the snapshot, so approver changes stay local.
+      const semver = ethers.zeroPadBytes('0x000100020003', 32);
+      const digest = (expiration: number, pcr0: string) =>
+        ethers.keccak256(ethers.solidityPacked(['bytes32', 'uint256', 'bytes'], [semver, expiration, pcr0]));
+      const versionSignedBy = (signer: Signer, expiration: number, pcr0: string = randomHex(48)) => ({
+        semver,
+        pcr0,
+        expiration,
+        signature: rawSign(signer, digest(expiration, pcr0))
+      });
+      let expiration: number;
+
+      beforeEach(async () => {
+        expiration = (await time.latest()) + 3600;
+      });
+
+      it('setArbiterVersion() accepts a version signed by the EOA approver', async function () {
+        const version = versionSignedBy(operator, expiration);
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(version))
+          .to.emit(sarConfig, 'SarConfig_ArbiterVersionSet')
+          .withArgs(semver, ethers.keccak256(version.pcr0), version.pcr0, expiration);
+        const stored = await sarConfig.getArbiterVersion(version.pcr0);
+        expect(stored.semver).to.be.equal(semver);
+        expect(stored.pcr0).to.be.equal(version.pcr0);
+        expect(stored.expiration).to.be.equal(BigInt(expiration));
+        expect(stored.signature).to.be.equal(version.signature);
+      });
+
+      it('setArbiterVersion() rejects a version signed by somebody else', async function () {
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(signer1, expiration)))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
+      });
+
+      it('setArbiterVersion() rejects a signature over different version data', async function () {
+        // signed for one expiration, submitted with another
+        const version = versionSignedBy(operator, expiration);
+        version.expiration += 1;
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(version))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
+      });
+
+      it('setArbiterVersion() surfaces the ECDSA error for a malformed signature', async function () {
+        // The shared signature check parses before comparing, so an unparseable
+        // signature reports ECDSA's own error rather than the config's.
+        const version = { ...versionSignedBy(operator, expiration), signature: '0x01' };
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(version))
+          .to.be.revertedWithCustomError(sarConfig, 'ECDSAInvalidSignatureLength');
+      });
+
+      it('setArbiterVersion() rejects a malformed pcr0 and an expiration too far out', async function () {
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, expiration, randomHex(47))))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_ArbiterPcr0Malformed');
+        const tooFar = (await time.latest()) + 366 * 24 * 3600;
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, tooFar)))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_ArbiterVersionExpirationWrong');
+      });
+
+      it('setArbiterVersion() accepts an ERC-1271 contract as the approver', async function () {
+        // the wallet validates its owner's signature through isValidSignature
+        const wallet = await ethers.deployContract('ERC1271WalletMock', [signer1.address]);
+        const walletAddress = await wallet.getAddress();
+        // prettier-ignore
+        await expect(sarConfig.connect(owner).changeApprover(walletAddress))
+          .to.emit(sarConfig, 'SarConfig_ApproverChanged')
+          .withArgs(operator.address, walletAddress);
+
+        const version = versionSignedBy(signer1, expiration);
+        // prettier-ignore
+        await expect(sarConfig.connect(operator).setArbiterVersion(version))
+          .to.emit(sarConfig, 'SarConfig_ArbiterVersionSet')
+          .withArgs(semver, ethers.keccak256(version.pcr0), version.pcr0, expiration);
+
+        // the former EOA approver's signature no longer counts
+        // prettier-ignore
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, expiration)))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
+      });
+
+      it('setArbiterVersion() reverts when the contract approver has no isValidSignature', async function () {
+        // a contract that cannot answer the ERC-1271 query can never authorise a version
+        await sarConfig.connect(owner).changeApprover(sar.address);
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, expiration))).to.be
+          .reverted;
       });
     });
 
@@ -3820,15 +3917,59 @@ describe('SmartAccountsRegistry', function () {
       });
 
       describe('Escrowed registration fee is settled on reject', function () {
-        it('reject() waits for the time limit', async function () {
+        it('reject() before the time limit is allowed but forfeits the whole escrow', async function () {
           const vout = randomBigInt(6);
           await storeLockData([vout]);
-          // the operator's window to sign it has not passed yet
+          const claimableBefore = await sar.claimableFees();
+
+          // the operator's window has not passed: the depositor may still exit, but
+          // the escrow goes to the operator — waiting would have refunded it in full
+          const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .withArgs(dstAddress, txId, vout, 0n, registrationFee);
+          await expect(tx).to.changeEtherBalance(recipient, 0n);
+          await expect(tx).to.changeEtherBalance(sar, 0n);
+          expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
+          expect(await utxoStatusByAccount(dstAddress, txId, vout)).to.be.equal(REJECTED);
+
+          // the escrow is gone for good: nothing is paid out once the window passes
+          await mine(registrationTimeLimit);
           await expect(sar.connect(recipient).reject([{ txId, vout }])).to.be.revertedWithCustomError(
             sar,
-            'TimeLimitNotExpired'
+            'UTXORejected'
           );
-          expect(await utxoStatusByAccount(dstAddress, txId, vout)).to.be.equal(SIGNATURES_PENDING);
+        });
+
+        it('reject() of a completed registration before the time limit forfeits the escrow too', async function () {
+          const vout = randomBigInt(6);
+          await storeLockData([vout]);
+          await sar
+            .connect(operator)
+            .completeLockData({ txId, defiAddress: dstAddress, elements: [completionElement(vout)] });
+          const claimableBefore = await sar.claimableFees();
+
+          // not even the snapshotted refund: that is owed only once the window has passed
+          const tx = await sar.connect(recipient).reject([{ txId, vout }]);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .withArgs(dstAddress, txId, vout, 0n, registrationFee);
+          await expect(tx).to.changeEtherBalance(recipient, 0n);
+          expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
+          expect(await utxoStatusByAccount(dstAddress, txId, vout)).to.be.equal(REJECTED);
+        });
+
+        it('reject() refunds from the deadline block itself', async function () {
+          const vout = randomBigInt(6);
+          await storeLockData([vout]); // deadline = this block + time limit
+          // the next transaction lands exactly on the deadline block
+          await mine(registrationTimeLimit - 1n);
+          await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(
+            recipient,
+            registrationFee
+          );
         });
 
         it('reject() honours the time limit in force when the fee was escrowed', async function () {
@@ -3836,7 +3977,7 @@ describe('SmartAccountsRegistry', function () {
           await storeLockData([vout]);
 
           // Raising the limit afterwards does not push this registration's deadline out:
-          // the escrow snapshotted the block it becomes settleable at.
+          // the escrow snapshotted the block it becomes refundable at.
           await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
           await mine(registrationTimeLimit);
           await expect(sar.connect(recipient).reject([{ txId, vout }])).to.changeEtherBalance(
@@ -3844,16 +3985,17 @@ describe('SmartAccountsRegistry', function () {
             registrationFee
           );
 
-          // and lowering it does not bring a fresh registration's deadline forward
+          // and lowering it does not bring a fresh registration's deadline forward:
+          // rejecting now is still an early exit, forfeiting the escrow
           const later = randomBigInt(6);
           await setRegistrationParams(registrationFee, registrationTimeLimit * 100n, registrationRefund);
           await storeLockData([later]);
           await setRegistrationParams();
           await mine(registrationTimeLimit);
-          await expect(sar.connect(recipient).reject([{ txId, vout: later }])).to.be.revertedWithCustomError(
-            sar,
-            'TimeLimitNotExpired'
-          );
+          // prettier-ignore
+          await expect(sar.connect(recipient).reject([{ txId, vout: later }]))
+            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .withArgs(dstAddress, txId, later, 0n, registrationFee);
           await setRegistrationParams();
         });
 

@@ -304,7 +304,7 @@ library BsaAssets {
         uint96 refundPerUtxo = uint96($.utxoRegistrationRefund);
         // Checked cast: the setter bounds the time limit short, but a truncated
         // deadline would strand or unlock the escrow, so never rely on it silently.
-        uint64 canRejectAfterBlock = SafeCast.toUint64(
+        uint64 refundableAfterBlock = SafeCast.toUint64(
             block.number + $.utxoRegistrationTimeLimit
         );
         for (uint256 i; i < lockSet.elements.length; i++) {
@@ -337,7 +337,7 @@ library BsaAssets {
             ] = ISmartAccountsRegistry.UtxoRegistrationFee(
                 feePerUtxo,
                 refundPerUtxo,
-                canRejectAfterBlock
+                refundableAfterBlock
             );
 
             emit ISmartAccountsRegistry.LockDataStored(
@@ -404,8 +404,9 @@ library BsaAssets {
     }
 
     /// @dev Settles the escrow for {reject}; returns what is owed to `account`.
-    /// Signed registrations refund only `utxoRegistrationRefund`, unsigned in
-    /// full, nothing before `canRejectAfterBlock`. See bsa/README.md, "Rejection".
+    /// Before `refundableAfterBlock` the whole escrow is forfeited to the operator;
+    /// from then on, signed registrations refund only `utxoRegistrationRefund`,
+    /// unsigned in full. See bsa/README.md, "Rejection".
     function _settleRegistrationEscrow(
         SmartAccountsRegistryStorage storage $,
         address account,
@@ -415,11 +416,8 @@ library BsaAssets {
     ) private returns (uint256 refund) {
         ISmartAccountsRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.canRejectAfterBlock == 0) {
+        if (feeRecord.refundableAfterBlock == 0) {
             return 0;
-        }
-        if (block.number < feeRecord.canRejectAfterBlock) {
-            revert ISmartAccountsRegistry.TimeLimitNotExpired();
         }
         delete $.utxoRegistrationFees[account][utxoId];
         if (feeRecord.amount == 0) {
@@ -427,15 +425,19 @@ library BsaAssets {
         }
 
         refund = feeRecord.amount;
-        if (
-            $.utxoStatusByAccount[account][utxoId] ==
-            ISmartAccountsRegistry.UTXOStatus.CollateralPending
-        ) {
-            // A completed registration refunds only the snapshotted refund; the
-            // rest pays the operator's signing gas. Snapshotted at payment, so a
-            // later param change cannot reprice an outstanding escrow.
-            if (feeRecord.refund < refund) {
-                refund = feeRecord.refund;
+        if (block.number < feeRecord.refundableAfterBlock) {
+            refund = 0;
+        } else {
+            if (
+                $.utxoStatusByAccount[account][utxoId] ==
+                ISmartAccountsRegistry.UTXOStatus.CollateralPending
+            ) {
+                // A completed registration refunds only the snapshotted refund; the
+                // rest pays the operator's signing gas. Snapshotted at payment, so a
+                // later param change cannot reprice an outstanding escrow.
+                if (feeRecord.refund < refund) {
+                    refund = feeRecord.refund;
+                }
             }
         }
         uint256 retained = feeRecord.amount - refund;
@@ -656,7 +658,7 @@ library BsaAssets {
 
         ISmartAccountsRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
-        if (feeRecord.canRejectAfterBlock != 0) {
+        if (feeRecord.refundableAfterBlock != 0) {
             delete $.utxoRegistrationFees[account][utxoId];
             if (feeRecord.amount > 0) {
                 $.claimableFees += feeRecord.amount;

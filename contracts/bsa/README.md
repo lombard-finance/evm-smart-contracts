@@ -96,10 +96,13 @@ Key decisions:
   path, even while the Ledger is down, and no confirmation is needed to make the
   rejection resolvable. A per-account read surfaces the retained record as
   `Rejected`.
-- **Escrow settlement**: nothing before `canRejectAfterBlock` (the operator's
-  window to act). A signed registration refunds only `utxoRegistrationRefund`,
-  the rest paying for the operator's gas; an unsigned one cost them nothing and
-  refunds in full.
+- **Escrow settlement**: rejecting is allowed at any time, but before
+  `refundableAfterBlock` (the operator's window to act) the whole escrow is
+  forfeited to the operator, signed or not: they may already be at work
+  off-chain, and waiting out the window would have refunded it. From that block
+  on, a signed registration refunds only `utxoRegistrationRefund`, the rest
+  paying for the operator's gas; an unsigned one cost them nothing and refunds
+  in full.
 - **`rejectTo`** exists because the refund is a push: a contract depositor with
   no payable receive could otherwise never reject at all. It is a separate name,
   not an overload — clients cannot tell a two-argument `reject` from
@@ -107,14 +110,13 @@ Key decisions:
 
 ## Registration fee escrow
 
-- `UtxoRegistrationFee` snapshots `(amount, refund, canRejectAfterBlock)` at
-  payment — the fee, the refund a completed registration is owed, and the
-  reject-from block — so later parameter changes cannot reprice an escrow that is
-  already outstanding (and barred from settling until its deadline). All three
-  pack one slot (`uint96`/`uint96`/`uint64`); `canRejectAfterBlock` doubles as the
-  existence marker (a future block, never zero), and the time limit is capped
-  (`MAX_UTXO_REGISTRATION_TIME_LIMIT`) so `block.number + timeLimit` cannot
-  approach the `uint64` cast's range.
+- `UtxoRegistrationFee` snapshots `(amount, refund, refundableAfterBlock)` at
+  payment — the fee, the refund a completed registration is owed, and the block
+  refunds start from — so later parameter changes cannot reprice an escrow that
+  is already outstanding. All three pack one slot (`uint96`/`uint96`/`uint64`);
+  `refundableAfterBlock` doubles as the existence marker (a future block, never
+  zero), and the time limit is capped (`MAX_UTXO_REGISTRATION_TIME_LIMIT`) so
+  `block.number + timeLimit` cannot approach the `uint64` cast's range.
 - The fee becomes operator-claimable when the lock reaches `CollateralActive`,
   or via `releaseStrandedRegistrationFees` once the Ledger has confirmed the
   outpoint to a *different* account — only a Ledger confirmation proves the

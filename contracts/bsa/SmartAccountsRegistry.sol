@@ -265,11 +265,11 @@ contract SmartAccountsRegistry is
      * - the fee (in wei per UTXO) a depositor pays on {storeLockData};
      *   it is escrowed in the registry and compensates the future costs of
      *   the Token Operator completing the registration and executing the mint;
-     * - the time limit (in blocks) after `storeLockData` during which a
-     *   pre-registered UTXO cannot be rejected by the depositor, giving the Token
-     *   Operator time to complete the registration before the depositor can pull
-     *   the escrowed fee back. Each registration records its own deadline, so
-     *   changing this leaves outstanding ones alone.
+     * - the time limit (in blocks) after `storeLockData` during which rejecting a
+     *   pre-registered UTXO forfeits the whole escrow to the Token Operator, giving
+     *   them time to complete the registration before the depositor can pull the
+     *   fee back. Each registration records its own deadline, so changing this
+     *   leaves outstanding ones alone.
      * - the amount (in wei per UTXO) refunded when a depositor rejects a
      *   pre-registration the Token Operator has already completed: posting the
      *   signatures cost the operator gas, so the rest of the escrow is kept and
