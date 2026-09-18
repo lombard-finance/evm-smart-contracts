@@ -123,13 +123,20 @@ export async function deliverUtxoData(
   sarBytes: string,
   notaries: Signer[],
   sigFlags: boolean[],
-  signer: Signer
+  signer: Signer,
+  /**
+   * Chain identifiers to build the GMP message with. They default to the
+   * constants the test suite runs on, so existing callers are unaffected; a
+   * localnet on another chain id, or with a different ledger path enabled,
+   * passes its own.
+   */
+  chain: { dstChainId?: string; ledgerChainId?: string; ledgerMailbox?: string } = {}
 ): Promise<ContractTransactionResponse> {
   const nonce = Number(randomBigInt(8));
   const payloadDC = getGMPPayload(
-    LEDGER_MAILBOX,
-    LEDGER_CHAIN_ID,
-    CHAIN_ID,
+    chain.ledgerMailbox ?? LEDGER_MAILBOX,
+    chain.ledgerChainId ?? LEDGER_CHAIN_ID,
+    chain.dstChainId ?? CHAIN_ID,
     nonce,
     ASSETS_MODULE_ADDRESS,
     sarBytes,
