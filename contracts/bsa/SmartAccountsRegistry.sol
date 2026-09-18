@@ -72,9 +72,9 @@ contract SmartAccountsRegistry is
     /// read a fully backed account as imbalanced and seizable.
     uint256 public constant MIN_REBALANCE_THRESHOLD = 100;
 
-    /// @dev Upper bound on the registration lockout (~7 days at 12s blocks). Keeps
-    /// the operator's window short and the `block.number + refundDelay` deadline far
-    /// below `uint64` so its snapshot cannot truncate.
+    /// @dev Upper bound on the registration Refund delay (~7 days at 12s blocks).
+    /// Keeps the operator's window short and the `block.number + refundDelay`
+    /// deadline far below `uint64` so its snapshot cannot truncate.
     uint256 public constant MAX_UTXO_REGISTRATION_REFUND_DELAY = 50_400;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
