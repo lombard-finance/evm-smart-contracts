@@ -687,13 +687,12 @@ describe('SmartAccountsRegistry', function () {
           .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
       });
 
-      it('setArbiterVersion() surfaces the ECDSA error for a malformed signature', async function () {
-        // The shared signature check parses before comparing, so an unparseable
-        // signature reports ECDSA's own error rather than the config's.
+      it('setArbiterVersion() rejects a malformed signature', async function () {
+        // tryRecover reports the parse failure; the config turns it into its own error
         const version = { ...versionSignedBy(operator, expiration), signature: '0x01' };
         // prettier-ignore
         await expect(sarConfig.connect(signer1).setArbiterVersion(version))
-          .to.be.revertedWithCustomError(sarConfig, 'ECDSAInvalidSignatureLength');
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
       });
 
       it('setArbiterVersion() rejects a malformed pcr0 and an expiration too far out', async function () {
@@ -706,8 +705,9 @@ describe('SmartAccountsRegistry', function () {
           .to.be.revertedWithCustomError(sarConfig, 'SarConfig_ArbiterVersionExpirationWrong');
       });
 
-      it('setArbiterVersion() accepts an ERC-1271 contract as the approver', async function () {
-        // the wallet validates its owner's signature through isValidSignature
+      it('setArbiterVersion() does not consult ERC-1271: a contract approver can authorise nothing', async function () {
+        // The approver must be a key, not a contract: a compromised relay could
+        // otherwise install a contract that validates any signature it is shown.
         const wallet = await ethers.deployContract('ERC1271WalletMock', [signer1.address]);
         const walletAddress = await wallet.getAddress();
         // prettier-ignore
@@ -715,23 +715,14 @@ describe('SmartAccountsRegistry', function () {
           .to.emit(sarConfig, 'SarConfig_ApproverChanged')
           .withArgs(operator.address, walletAddress);
 
-        const version = versionSignedBy(signer1, expiration);
+        // the wallet would accept its owner's signature, but it is never asked
         // prettier-ignore
-        await expect(sarConfig.connect(operator).setArbiterVersion(version))
-          .to.emit(sarConfig, 'SarConfig_ArbiterVersionSet')
-          .withArgs(semver, ethers.keccak256(version.pcr0), version.pcr0, expiration);
-
-        // the former EOA approver's signature no longer counts
+        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(signer1, expiration)))
+          .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
+        // and the former EOA approver's signature no longer counts either
         // prettier-ignore
         await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, expiration)))
           .to.be.revertedWithCustomError(sarConfig, 'SarConfig_InvalidSignature');
-      });
-
-      it('setArbiterVersion() reverts when the contract approver has no isValidSignature', async function () {
-        // a contract that cannot answer the ERC-1271 query can never authorise a version
-        await sarConfig.connect(owner).changeApprover(sar.address);
-        await expect(sarConfig.connect(signer1).setArbiterVersion(versionSignedBy(operator, expiration))).to.be
-          .reverted;
       });
     });
 

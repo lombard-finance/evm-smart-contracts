@@ -74,8 +74,9 @@ interface ISarConfig {
     /**
      * Sets information about a particular Arbiter version
      * (can be called by anyone, relies on verification of signature found in ArbiterVersion).
-     * The approver may be an EOA or an ERC-1271 contract; the signature is over
-     * `keccak256(abi.encodePacked(semver, expiration, pcr0))`.
+     * The signature must be a plain ECDSA signature by the approver key over
+     * `keccak256(abi.encodePacked(semver, expiration, pcr0))`; ERC-1271 is
+     * deliberately not consulted, so a contract can never stand in for the key.
      *
      * @param version_ the struct containing information about Arbiter version
      */

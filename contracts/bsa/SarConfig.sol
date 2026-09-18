@@ -2,7 +2,7 @@
 pragma solidity 0.8.24;
 
 import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts-upgradeable/access/extensions/AccessControlDefaultAdminRulesUpgradeable.sol";
-import {EIP1271SignatureUtils} from "../libs/EIP1271SignatureUtils.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 import {ISarConfig} from "./interfaces/ISarConfig.sol";
 
@@ -314,13 +314,13 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
                 version_.pcr0
             )
         );
-        if (
-            !EIP1271SignatureUtils.checkSignature(
-                $.approver,
-                data,
-                version_.signature
-            )
-        ) {
+        // ECDSA only, deliberately: the approver is a key held by the Arbiter
+        // Operator, never a contract that a compromised relay could make validate.
+        (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
+            data,
+            version_.signature
+        );
+        if (err != ECDSA.RecoverError.NoError || signer != $.approver) {
             revert SarConfig_InvalidSignature();
         }
     }
