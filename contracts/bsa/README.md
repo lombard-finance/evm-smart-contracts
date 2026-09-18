@@ -116,7 +116,7 @@ Key decisions:
   is already outstanding. All three pack one slot (`uint96`/`uint96`/`uint64`);
   `refundableAfterBlock` doubles as the existence marker (a future block, never
   zero), and the time limit is capped (`MAX_UTXO_REGISTRATION_REFUND_DELAY`) so
-  `block.number + timeLimit` cannot approach the `uint64` cast's range.
+  `block.number + refundDelay` cannot approach the `uint64` cast's range.
 - The fee becomes operator-claimable when the lock reaches `CollateralActive`,
   or via `releaseStrandedRegistrationFees` once the Ledger has confirmed the
   outpoint to a *different* account — only a Ledger confirmation proves the

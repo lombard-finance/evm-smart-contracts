@@ -1912,7 +1912,7 @@ describe('SmartAccountsRegistry', function () {
         const max = await sar.MAX_UTXO_REGISTRATION_REFUND_DELAY();
         await expect(
           setRegistrationParams(registrationFee, max + 1n, registrationRefund)
-        ).to.be.revertedWithCustomError(sar, 'IncorrectTimeLimit');
+        ).to.be.revertedWithCustomError(sar, 'IncorrectRefundDelay');
         // exactly the maximum is accepted
         await setRegistrationParams(registrationFee, max, registrationRefund);
         expect(await sar.getUtxoRegistrationRefundDelay()).to.equal(max);

@@ -25,7 +25,7 @@ interface ISmartAccountsRegistry {
     error UTXOUnknown(bytes32 txId, uint32 vout);
     error IncorrectFee();
     error RebalanceThresholdTooLow(uint256 min, uint256 provided);
-    error IncorrectTimeLimit();
+    error IncorrectRefundDelay();
     error UnexpectedUtxoList();
     error UtxoNotStranded();
     error WrongArrayStartIndex();
@@ -117,13 +117,14 @@ interface ISmartAccountsRegistry {
         address defiAdapter
     );
 
-    /// @dev Escrow settled on rejection. `retained` goes to the operator,
-    ///      non-zero only for completed registrations.
+    /// @dev Escrow settled on rejection. `retained` goes to the operator: the
+    ///      whole escrow when rejected before `refundableAfterBlock`, otherwise
+    ///      the portion withheld from a completed registration.
     event UtxoRegistrationFeeSettled(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
-        uint256 amount,
+        uint256 refund,
         uint256 retained
     );
 

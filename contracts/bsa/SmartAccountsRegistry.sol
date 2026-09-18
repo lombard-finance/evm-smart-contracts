@@ -50,8 +50,8 @@ contract SmartAccountsRegistry is
     event UtxoRegistrationParamsChanged(
         uint256 prevFee,
         uint256 newFee,
-        uint256 prevTimeLimit,
-        uint256 newTimeLimit,
+        uint256 prevRefundDelay,
+        uint256 newRefundDelay,
         uint256 prevRefund,
         uint256 newRefund
     );
@@ -73,7 +73,7 @@ contract SmartAccountsRegistry is
     uint256 public constant MIN_REBALANCE_THRESHOLD = 100;
 
     /// @dev Upper bound on the registration lockout (~7 days at 12s blocks). Keeps
-    /// the operator's window short and the `block.number + timeLimit` deadline far
+    /// the operator's window short and the `block.number + refundDelay` deadline far
     /// below `uint64` so its snapshot cannot truncate.
     uint256 public constant MAX_UTXO_REGISTRATION_REFUND_DELAY = 50_400;
 
@@ -265,7 +265,7 @@ contract SmartAccountsRegistry is
      * - the fee (in wei per UTXO) a depositor pays on {storeLockData};
      *   it is escrowed in the registry and compensates the future costs of
      *   the Token Operator completing the registration and executing the mint;
-     * - the time limit (in blocks) after `storeLockData` during which rejecting a
+     * - the refund delay (in blocks) after `storeLockData` during which rejecting a
      *   pre-registered UTXO forfeits the whole escrow to the Token Operator, giving
      *   them time to complete the registration before the depositor can pull the
      *   fee back. Each registration records its own deadline, so changing this
@@ -276,22 +276,22 @@ contract SmartAccountsRegistry is
      *   credited to them. Registrations still awaiting signatures are always
      *   refunded in full.
      * @param fee_ the new fee in wei per UTXO.
-     * @param timeLimit_ the new time limit in blocks.
+     * @param refundDelay_ the new refund delay in blocks.
      * @param refund_ the new refund in wei per UTXO, at most `fee_`.
      *
      * Emits a {UtxoRegistrationParamsChanged} event.
      */
     function changeUtxoRegistrationParams(
         uint256 fee_,
-        uint256 timeLimit_,
+        uint256 refundDelay_,
         uint256 refund_
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
         // The escrow record packs fee and refund as uint96 each.
         if (fee_ > type(uint96).max || refund_ > fee_) revert IncorrectFee();
-        // Bounded to a short horizon so `block.number + timeLimit_` (snapshotted as
+        // Bounded to a short horizon so `block.number + refundDelay_` (snapshotted as
         // uint64 at payment) stays far below the cast's range and cannot truncate.
-        if (timeLimit_ > MAX_UTXO_REGISTRATION_REFUND_DELAY) {
-            revert IncorrectTimeLimit();
+        if (refundDelay_ > MAX_UTXO_REGISTRATION_REFUND_DELAY) {
+            revert IncorrectRefundDelay();
         }
         SmartAccountsRegistryStorage
             storage $ = _getSmartAccountsRegistryStorage();
@@ -299,12 +299,12 @@ contract SmartAccountsRegistry is
             $.utxoRegistrationFee,
             fee_,
             $.utxoRegistrationRefundDelay,
-            timeLimit_,
+            refundDelay_,
             $.utxoRegistrationRefund,
             refund_
         );
         $.utxoRegistrationFee = fee_;
-        $.utxoRegistrationRefundDelay = timeLimit_;
+        $.utxoRegistrationRefundDelay = refundDelay_;
         $.utxoRegistrationRefund = refund_;
     }
 
