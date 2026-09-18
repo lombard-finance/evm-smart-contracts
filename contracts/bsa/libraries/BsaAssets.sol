@@ -305,7 +305,7 @@ library BsaAssets {
         // Checked cast: the setter bounds the time limit short, but a truncated
         // deadline would strand or unlock the escrow, so never rely on it silently.
         uint64 refundableAfterBlock = SafeCast.toUint64(
-            block.number + $.utxoRegistrationTimeLimit
+            block.number + $.utxoRegistrationRefundDelay
         );
         for (uint256 i; i < lockSet.elements.length; i++) {
             ISmartAccountsRegistry.DepositorLockPendingElement
@@ -444,7 +444,7 @@ library BsaAssets {
         if (retained > 0) {
             $.claimableFees += retained;
         }
-        emit ISmartAccountsRegistry.UtxoRegistrationFeeRefunded(
+        emit ISmartAccountsRegistry.UtxoRegistrationFeeSettled(
             account,
             txId,
             vout,
@@ -465,9 +465,10 @@ library BsaAssets {
             bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
             // Rejection is only meaningful before the UTXO becomes collateral —
             // unless the caller holds an unsigned pre-registration here, whose
-            // escrow stays theirs whatever became of the outpoint, the operator
-            // having spent nothing on it. A signed one stranded the same way is the
-            // operator's instead, via {releaseStrandedRegistrationFees}.
+            // escrow is theirs to reclaim from the point refundableAfterBlock on, 
+            // the operator having spent nothing on it. A signed one stranded the 
+            // same way is the operator's instead,
+            // via {releaseStrandedRegistrationFees}.
             if (
                 $.utxoStatusByAccount[account][utxoId] ==
                 ISmartAccountsRegistry.UTXOStatus.Rejected
@@ -490,7 +491,7 @@ library BsaAssets {
                 utxos[i].vout
             );
             // Keep the record (its signatures live nowhere else, read by the
-            // arbitration path); clear only the status. See bsa/README.md.
+            // arbitration path); set status to Rejected. See bsa/README.md.
             $.utxoStatusByAccount[account][utxoId] = ISmartAccountsRegistry
                 .UTXOStatus
                 .Rejected;

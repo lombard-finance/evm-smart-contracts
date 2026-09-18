@@ -1888,7 +1888,7 @@ describe('SmartAccountsRegistry', function () {
           .to.emit(sar, 'UtxoRegistrationParamsChanged')
           .withArgs(registrationFee, newFee, registrationTimeLimit, newTimeLimit, registrationRefund, newRefund);
         expect(await sar.getUtxoRegistrationFee()).to.be.equal(newFee);
-        expect(await sar.getUtxoRegistrationTimeLimit()).to.be.equal(newTimeLimit);
+        expect(await sar.getUtxoRegistrationRefundDelay()).to.be.equal(newTimeLimit);
         expect(await sar.getUtxoRegistrationRefund()).to.be.equal(newRefund);
         await setRegistrationParams();
       });
@@ -1909,13 +1909,13 @@ describe('SmartAccountsRegistry', function () {
       });
 
       it('changeUtxoRegistrationParams() rejects a time limit above the maximum lockout', async function () {
-        const max = await sar.MAX_UTXO_REGISTRATION_TIME_LIMIT();
+        const max = await sar.MAX_UTXO_REGISTRATION_REFUND_DELAY();
         await expect(
           setRegistrationParams(registrationFee, max + 1n, registrationRefund)
         ).to.be.revertedWithCustomError(sar, 'IncorrectTimeLimit');
         // exactly the maximum is accepted
         await setRegistrationParams(registrationFee, max, registrationRefund);
-        expect(await sar.getUtxoRegistrationTimeLimit()).to.equal(max);
+        expect(await sar.getUtxoRegistrationRefundDelay()).to.equal(max);
         await setRegistrationParams();
       });
     });
@@ -2350,7 +2350,7 @@ describe('SmartAccountsRegistry', function () {
         );
         const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
         // the depositor is at fault, so no refund is paid...
-        await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+        await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeSettled');
         await expect(mintTx).to.changeEtherBalance(recipient, 0n);
         await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
         expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
@@ -3918,7 +3918,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(recipient).reject([{ txId, vout }]);
           // prettier-ignore
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, 0n, registrationFee);
           await expect(tx).to.changeEtherBalance(recipient, 0n);
           await expect(tx).to.changeEtherBalance(sar, 0n);
@@ -3945,7 +3945,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(recipient).reject([{ txId, vout }]);
           // prettier-ignore
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, 0n, registrationFee);
           await expect(tx).to.changeEtherBalance(recipient, 0n);
           expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee);
@@ -3985,7 +3985,7 @@ describe('SmartAccountsRegistry', function () {
           await mine(registrationTimeLimit);
           // prettier-ignore
           await expect(sar.connect(recipient).reject([{ txId, vout: later }]))
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, later, 0n, registrationFee);
           await setRegistrationParams();
         });
@@ -4003,7 +4003,7 @@ describe('SmartAccountsRegistry', function () {
           // nothing was spent on it, so the whole escrow goes back
           // prettier-ignore
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, registrationFee, 0n);
           await expect(tx).to.changeEtherBalance(recipient, registrationFee);
           expect(await sar.isUTXORejected(dstAddress, txId, vout)).to.be.true;
@@ -4026,7 +4026,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(recipient).reject([{ txId, vout }]);
           // prettier-ignore
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, registrationRefund, retained);
           await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
           // what the operator spent posting the signatures stays behind for them
@@ -4051,7 +4051,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(recipient).reject([{ txId, vout }]);
           await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, registrationRefund, registrationFee - registrationRefund);
 
           expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee - registrationRefund);
@@ -4075,7 +4075,7 @@ describe('SmartAccountsRegistry', function () {
           const tx = await sar.connect(recipient).reject([{ txId, vout }]);
           await expect(tx).to.changeEtherBalance(recipient, registrationRefund);
           await expect(tx)
-            .to.emit(sar, 'UtxoRegistrationFeeRefunded')
+            .to.emit(sar, 'UtxoRegistrationFeeSettled')
             .withArgs(dstAddress, txId, vout, registrationRefund, registrationFee - registrationRefund);
 
           expect((await sar.claimableFees()) - claimableBefore).to.be.equal(registrationFee - registrationRefund);
@@ -4092,7 +4092,7 @@ describe('SmartAccountsRegistry', function () {
           await expect(tx)
             .to.emit(sar, 'LockRejected')
             .withArgs(signer1.address, txId, vout);
-          await expect(tx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+          await expect(tx).to.not.emit(sar, 'UtxoRegistrationFeeSettled');
           // the fee stays escrowed in the registry
           await expect(tx).to.changeEtherBalance(sar, 0n);
         });
@@ -4421,7 +4421,7 @@ describe('SmartAccountsRegistry', function () {
           );
           const mintTx = await mailbox.connect(signer1).deliverAndHandle(payloadDC, proofDC);
           await expect(mintTx).to.not.emit(nativeLbtc, 'Transfer');
-          await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeRefunded');
+          await expect(mintTx).to.not.emit(sar, 'UtxoRegistrationFeeSettled');
           expect(await utxoStatus(txId, vout)).to.be.equal(5); // Rejected
           expect(await sar.claimableFees()).to.be.equal(claimableBefore);
         });

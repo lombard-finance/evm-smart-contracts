@@ -75,7 +75,7 @@ contract SmartAccountsRegistry is
     /// @dev Upper bound on the registration lockout (~7 days at 12s blocks). Keeps
     /// the operator's window short and the `block.number + timeLimit` deadline far
     /// below `uint64` so its snapshot cannot truncate.
-    uint256 public constant MAX_UTXO_REGISTRATION_TIME_LIMIT = 50_400;
+    uint256 public constant MAX_UTXO_REGISTRATION_REFUND_DELAY = 50_400;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -290,7 +290,7 @@ contract SmartAccountsRegistry is
         if (fee_ > type(uint96).max || refund_ > fee_) revert IncorrectFee();
         // Bounded to a short horizon so `block.number + timeLimit_` (snapshotted as
         // uint64 at payment) stays far below the cast's range and cannot truncate.
-        if (timeLimit_ > MAX_UTXO_REGISTRATION_TIME_LIMIT) {
+        if (timeLimit_ > MAX_UTXO_REGISTRATION_REFUND_DELAY) {
             revert IncorrectTimeLimit();
         }
         SmartAccountsRegistryStorage
@@ -298,13 +298,13 @@ contract SmartAccountsRegistry is
         emit UtxoRegistrationParamsChanged(
             $.utxoRegistrationFee,
             fee_,
-            $.utxoRegistrationTimeLimit,
+            $.utxoRegistrationRefundDelay,
             timeLimit_,
             $.utxoRegistrationRefund,
             refund_
         );
         $.utxoRegistrationFee = fee_;
-        $.utxoRegistrationTimeLimit = timeLimit_;
+        $.utxoRegistrationRefundDelay = timeLimit_;
         $.utxoRegistrationRefund = refund_;
     }
 
@@ -318,8 +318,8 @@ contract SmartAccountsRegistry is
     /**
      * @inheritdoc ISmartAccountsRegistry
      */
-    function getUtxoRegistrationTimeLimit() external view returns (uint256) {
-        return _getSmartAccountsRegistryStorage().utxoRegistrationTimeLimit;
+    function getUtxoRegistrationRefundDelay() external view returns (uint256) {
+        return _getSmartAccountsRegistryStorage().utxoRegistrationRefundDelay;
     }
 
     /**

@@ -51,7 +51,7 @@ struct SmartAccountsRegistryStorage {
     /// @dev Blocks after `storeLockData` during which rejecting forfeits the whole
     /// escrow; refunds apply only from then on. Snapshotted into each escrow
     /// record, so changing this leaves outstanding registrations alone.
-    uint256 utxoRegistrationTimeLimit;
+    uint256 utxoRegistrationRefundDelay;
     /// @dev Wei refunded per UTXO on rejecting a *completed* registration; the
     /// rest pays the operator. Unsigned ones refund in full. See bsa/README.md.
     uint256 utxoRegistrationRefund;

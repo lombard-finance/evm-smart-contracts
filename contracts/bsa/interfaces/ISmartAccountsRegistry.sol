@@ -119,7 +119,7 @@ interface ISmartAccountsRegistry {
 
     /// @dev Escrow settled on rejection. `retained` goes to the operator,
     ///      non-zero only for completed registrations.
-    event UtxoRegistrationFeeRefunded(
+    event UtxoRegistrationFeeSettled(
         address indexed account,
         bytes32 indexed txId,
         uint32 indexed vout,
@@ -664,7 +664,7 @@ interface ISmartAccountsRegistry {
      * the escrow; rejecting earlier forfeits it all. Snapshotted per registration.
      * @return The time limit in blocks.
      */
-    function getUtxoRegistrationTimeLimit() external view returns (uint256);
+    function getUtxoRegistrationRefundDelay() external view returns (uint256);
 
     /**
      * Wei refunded per UTXO on rejecting a *completed* registration whose outpoint
