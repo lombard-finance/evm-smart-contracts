@@ -465,8 +465,8 @@ library BsaAssets {
             bytes32 utxoId = _utxoId(utxos[i].txId, utxos[i].vout);
             // Rejection is only meaningful before the UTXO becomes collateral —
             // unless the caller holds an unsigned pre-registration here, whose
-            // escrow is theirs to reclaim from the point refundableAfterBlock on, 
-            // the operator having spent nothing on it. A signed one stranded the 
+            // escrow is theirs to reclaim from the point refundableAfterBlock on,
+            // the operator having spent nothing on it. A signed one stranded the
             // same way is the operator's instead,
             // via {releaseStrandedRegistrationFees}.
             if (
