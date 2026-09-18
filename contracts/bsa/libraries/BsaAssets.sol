@@ -172,13 +172,13 @@ library BsaAssets {
         // for it: a mint could only ever take the rejected path. The depositor's
         // remedy after rejecting is on the Bitcoin side, not here.
         if (
-            $.pendingUtxoStatus[account][utxoId] ==
+            $.utxoStatusByAccount[account][utxoId] ==
             ISmartAccountsRegistry.UTXOStatus.Rejected
         ) {
             return StoreLockDataBlocker.UtxoRejected;
         }
         if (
-            $.pendingUtxoStatus[account][utxoId] !=
+            $.utxoStatusByAccount[account][utxoId] !=
             ISmartAccountsRegistry.UTXOStatus.Unknown
         ) {
             return StoreLockDataBlocker.UtxoAlreadyUsed;
@@ -213,7 +213,7 @@ library BsaAssets {
         if (blocker != StoreLockDataBlocker.None) {
             revert ISmartAccountsRegistry.UTXOAlreadyUsed(utxoId);
         }
-        $.utxos[account][utxoId] = utxo;
+        $.utxoData[account][utxoId] = utxo;
     }
 
     /// @notice Single-step (operator) registration of a set of UTXOs for one
@@ -245,7 +245,7 @@ library BsaAssets {
         // (`utxoRefs` untouched) — only the Ledger's confirmation binds it, from
         // the tweak-derived recipient. See bsa/README.md, "UTXO registration".
         mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
-            storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
+            storage accountStatus = $.utxoStatusByAccount[lockSet.defiAddress];
 
         for (uint256 i; i < lockSet.elements.length; i++) {
             ISmartAccountsRegistry.LockPendingElement memory element = lockSet
@@ -297,7 +297,7 @@ library BsaAssets {
         );
 
         mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
-            storage accountStatus = $.pendingUtxoStatus[lockSet.defiAddress];
+            storage accountStatus = $.utxoStatusByAccount[lockSet.defiAddress];
         bytes32[2] memory emptySig;
         // Fee and refund are bounded to uint96 by `changeUtxoRegistrationParams`.
         uint96 feePerUtxo = uint96($.utxoRegistrationFee);
@@ -359,9 +359,9 @@ library BsaAssets {
         ISmartAccountsRegistry.LockCompletionSet memory completionSet
     ) external {
         mapping(bytes32 => ISmartAccountsRegistry.UTXO) storage accountUtxos = $
-            .utxos[completionSet.defiAddress];
+            .utxoData[completionSet.defiAddress];
         mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)
-            storage accountStatus = $.pendingUtxoStatus[
+            storage accountStatus = $.utxoStatusByAccount[
                 completionSet.defiAddress
             ];
         for (uint256 i; i < completionSet.elements.length; i++) {
@@ -428,7 +428,7 @@ library BsaAssets {
 
         refund = feeRecord.amount;
         if (
-            $.pendingUtxoStatus[account][utxoId] ==
+            $.utxoStatusByAccount[account][utxoId] ==
             ISmartAccountsRegistry.UTXOStatus.CollateralPending
         ) {
             // A completed registration refunds only the snapshotted refund; the
@@ -467,13 +467,13 @@ library BsaAssets {
             // having spent nothing on it. A signed one stranded the same way is the
             // operator's instead, via {releaseStrandedRegistrationFees}.
             if (
-                $.pendingUtxoStatus[account][utxoId] ==
+                $.utxoStatusByAccount[account][utxoId] ==
                 ISmartAccountsRegistry.UTXOStatus.Rejected
             ) {
                 revert ISmartAccountsRegistry.UTXORejected();
             }
             if (
-                $.pendingUtxoStatus[account][utxoId] !=
+                $.utxoStatusByAccount[account][utxoId] !=
                 ISmartAccountsRegistry.UTXOStatus.SignaturesPending &&
                 $.utxoRefs[utxoId].status >
                 ISmartAccountsRegistry.UTXOStatus.CollateralPending
@@ -489,7 +489,7 @@ library BsaAssets {
             );
             // Keep the record (its signatures live nowhere else, read by the
             // arbitration path); clear only the status. See bsa/README.md.
-            $.pendingUtxoStatus[account][utxoId] = ISmartAccountsRegistry
+            $.utxoStatusByAccount[account][utxoId] = ISmartAccountsRegistry
                 .UTXOStatus
                 .Rejected;
             emit ISmartAccountsRegistry.LockRejected(
@@ -526,7 +526,7 @@ library BsaAssets {
             }
             // Check if the operator actually did the work this escrow pays for.
             if (
-                $.pendingUtxoStatus[account][utxoId] !=
+                $.utxoStatusByAccount[account][utxoId] !=
                 ISmartAccountsRegistry.UTXOStatus.CollateralPending
             ) {
                 revert ISmartAccountsRegistry.WrongUtxoStatus();
@@ -535,8 +535,8 @@ library BsaAssets {
             ISmartAccountsRegistry.UtxoRegistrationFee memory feeRecord = $
                 .utxoRegistrationFees[account][utxoId];
             delete $.utxoRegistrationFees[account][utxoId];
-            delete $.utxos[account][utxoId];
-            delete $.pendingUtxoStatus[account][utxoId];
+            delete $.utxoData[account][utxoId];
+            delete $.utxoStatusByAccount[account][utxoId];
 
             if (feeRecord.amount > 0) {
                 $.claimableFees += feeRecord.amount;
@@ -647,12 +647,12 @@ library BsaAssets {
         address account
     ) private {
         if (
-            $.pendingUtxoStatus[account][utxoId] !=
+            $.utxoStatusByAccount[account][utxoId] !=
             ISmartAccountsRegistry.UTXOStatus.CollateralPending
         ) {
             revert ISmartAccountsRegistry.WrongUtxoStatus();
         }
-        delete $.pendingUtxoStatus[account][utxoId];
+        delete $.utxoStatusByAccount[account][utxoId];
 
         ISmartAccountsRegistry.UtxoRegistrationFee memory feeRecord = $
             .utxoRegistrationFees[account][utxoId];
@@ -681,17 +681,17 @@ library BsaAssets {
             revert ISmartAccountsRegistry.WrongUtxoStatus();
         }
         address account = lockMsg.recipient;
-        bool rejected = $.pendingUtxoStatus[account][utxoId] ==
+        bool rejected = $.utxoStatusByAccount[account][utxoId] ==
             ISmartAccountsRegistry.UTXOStatus.Rejected;
         // A rejected outpoint may have no record left; report from the message
         // alone rather than reverting for want of one.
         if (!rejected) {
             _takePendingUtxo($, utxoId, account);
         }
-        ISmartAccountsRegistry.UTXO storage utxo = $.utxos[account][utxoId];
+        ISmartAccountsRegistry.UTXO storage utxo = $.utxoData[account][utxoId];
         // A stored value disagreeing with the Ledger is refused, terminally.
         if (!rejected && utxo.value != lockMsg.value) {
-            $.pendingUtxoStatus[account][utxoId] = ISmartAccountsRegistry
+            $.utxoStatusByAccount[account][utxoId] = ISmartAccountsRegistry
                 .UTXOStatus
                 .Rejected;
             rejected = true;
@@ -704,7 +704,7 @@ library BsaAssets {
         }
 
         if (rejected) {
-            // `pendingUtxoStatus` reads `Rejected` on both paths: {reject} set it, or
+            // `utxoStatusByAccount` reads `Rejected` on both paths: {reject} set it, or
             // the value-mismatch branch above did, after {_takePendingUtxo} cleared it.
             bytes memory rejPayload = encodeLockDiscarded(
                 lockMsg.txId,
@@ -824,7 +824,7 @@ library BsaAssets {
         if (account_ == address(0) || ref.owner == account_) {
             return (ref.owner, ref.status);
         }
-        status = $.pendingUtxoStatus[account_][utxoId];
+        status = $.utxoStatusByAccount[account_][utxoId];
         if (status != ISmartAccountsRegistry.UTXOStatus.Unknown) {
             return (account_, status);
         }
@@ -860,7 +860,7 @@ library BsaAssets {
             address account,
             ISmartAccountsRegistry.UTXOStatus status
         ) = _resolveUtxo($, account_, utxoId);
-        return _extendUtxo($, account, $.utxos[account][utxoId], status);
+        return _extendUtxo($, account, $.utxoData[account][utxoId], status);
     }
 
     function getUTXODetailsWithTweak(
@@ -882,7 +882,7 @@ library BsaAssets {
             address account,
             ISmartAccountsRegistry.UTXOStatus status
         ) = _resolveUtxo($, account_, utxoId);
-        ISmartAccountsRegistry.UTXO storage utxo_ = $.utxos[account][utxoId];
+        ISmartAccountsRegistry.UTXO storage utxo_ = $.utxoData[account][utxoId];
         return (
             _extendUtxo($, account, utxo_, status),
             $.tweakData[utxo_.tweakKey].tweak,
@@ -913,7 +913,7 @@ library BsaAssets {
             utxos[i - start] = _extendUtxo(
                 $,
                 account_,
-                $.utxos[account_][utxoId],
+                $.utxoData[account_][utxoId],
                 $.utxoRefs[utxoId].status
             );
             unchecked {

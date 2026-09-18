@@ -30,15 +30,16 @@ struct SmartAccountsRegistryStorage {
     mapping(bytes32 => ISmartAccountsRegistry.TweakData) tweakData;
     /// @dev Lock data, per account — its only home; confirmation binds via
     /// `utxoRefs`, never moves the record. See bsa/README.md, "UTXO registration".
-    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXO)) utxos;
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXO)) utxoData;
     ISarConfig config;
     IBSABascule bascule;
     address payable treasury;
     uint256 rebalanceThreshold;
-    /// @dev Pre-registration status (`SignaturesPending` → `CollateralPending`);
-    /// from confirmation on, `utxoRefs` tracks the lifecycle.
-    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)) pendingUtxoStatus;
-    /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxos`;
+    /// @dev The account's own status for an outpoint: `SignaturesPending` →
+    /// `CollateralPending` before confirmation, or the terminal `Rejected`.
+    /// From confirmation on, `utxoRefs` tracks the lifecycle.
+    mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UTXOStatus)) utxoStatusByAccount;
+    /// @dev Escrowed fee per depositor pre-registered UTXO, keyed like `utxoData`;
     /// the record is deleted when the fee is credited to the operator or refunded.
     mapping(address => mapping(bytes32 => ISmartAccountsRegistry.UtxoRegistrationFee)) utxoRegistrationFees;
     /// @dev Accrued protocol fees claimable by the Token Operator: registration
