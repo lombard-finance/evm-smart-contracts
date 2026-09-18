@@ -60,6 +60,9 @@ const ARBITER_SEMVER = { major: 0, minor: 1, patch: 0 };
 const ARBITER_VERSION_VALIDITY_S = 180 * 24 * 3600;
 
 // Initial fee record of SarConfig
+// An account is only rebalanceable once it is short by more than this.
+const REBALANCE_THRESHOLD = 100n;
+
 const INITIAL_FEE = 1000;
 const INITIAL_ANCHOR_VALUE = 330;
 const INITIAL_FEE_NONCE = 1;
@@ -358,8 +361,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
         addresses.nativeLBTC,
         LEDGER_CHAIN_ID,
         addresses.sarConfig,
-        accounts.treasury.address,
-        100n
+        accounts.treasury.address
       ],
       proxyFactory,
       accounts.owner,
@@ -371,6 +373,10 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
 
     // SmartAccountsRegistry setup
     console.log('Setting up SmartAccountsRegistry...');
+    // The initializer no longer takes it, so the deployment keeps setting the
+    // same threshold rather than leaving the registry at zero.
+    tx = await smartAccountsRegistry.connect(accounts.owner).changeRebalanceThreshold(REBALANCE_THRESHOLD);
+    await tx.wait();
     tx = await mailbox.connect(accounts.owner).setSenderConfig(sarAddress, 4 + 32 * 5 + 32 * 2 + 128 * 5, true);
     await tx.wait();
     tx = await nativeLBTC.connect(accounts.owner).grantRole(await nativeLBTC.MINTER_ROLE(), sarAddress);
