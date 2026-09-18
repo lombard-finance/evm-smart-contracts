@@ -18,6 +18,9 @@ import { bsaTestHelpers, testHelpers } from './helpers';
  *   npx hardhat confirm-lock --account 0x... --txid 0x... --vouts 2,3 --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 const VALSET_FILE = 'localnet/valset.json';
 
@@ -30,10 +33,13 @@ task('confirm-lock', 'Confirms stored locks (CollateralPending -> CollateralActi
       await testHelpers();
     const { buildLockConfirmedPayload } = await bsaTestHelpers();
 
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (!fs.existsSync(VALSET_FILE)) {
       throw new Error(`${VALSET_FILE} not found. Run set-initial-valset first.`);
     }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const valset = JSON.parse(fs.readFileSync(VALSET_FILE, 'utf8'));
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const addresses = JSON.parse(fs.readFileSync(ADDRESSES_FILE, 'utf8'));
 
     const signers = await getSignersWithPrivateKeys();
@@ -62,8 +68,7 @@ task('confirm-lock', 'Confirms stored locks (CollateralPending -> CollateralActi
       }
       if (details.utxo.value === 0n) {
         throw new Error(
-          `vout ${vout} carries no stored lock data, so there is nothing to confirm; ` +
-            `run store-lock for it first`
+          `vout ${vout} carries no stored lock data, so there is nothing to confirm; ` + `run store-lock for it first`
         );
       }
       // The nonce only has to be unused; the Ledger's own numbering means
@@ -79,7 +84,11 @@ task('confirm-lock', 'Confirms stored locks (CollateralPending -> CollateralActi
         encode(['address'], [hre.ethers.ZeroAddress]),
         buildLockConfirmedPayload(txId, vout, details.utxo.value, taskArgs.account)
       );
-      const { proof } = await signPayload(notaries, notaries.map(() => true), payload);
+      const { proof } = await signPayload(
+        notaries,
+        notaries.map(() => true),
+        payload
+      );
 
       const tx = await mailbox.connect(signers[0]).deliverAndHandle(payload, proof);
       await tx.wait();

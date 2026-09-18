@@ -21,6 +21,9 @@ import { SmartAccountsRegistry } from '../../typechain-types';
  *   npx hardhat rebalance-account --account 0x... --keep-balance --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 // LBTC refuses transfers to the zero address, so tokens go here to leave the
 // account's control.
@@ -32,6 +35,7 @@ task('rebalance-account', "Rebalances an account's last lock (ends SpentOnRebala
   .addOptionalParam('utxoLimit', 'How many locks rebalance may consume', '1')
   .addFlag('keepBalance', 'Skip the transfer; the account is already in deficit')
   .setAction(async (taskArgs, hre) => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const addresses = JSON.parse(fs.readFileSync(ADDRESSES_FILE, 'utf8'));
     const sar = (await hre.ethers.getContractAt(
       'SmartAccountsRegistry',
@@ -44,18 +48,12 @@ task('rebalance-account', "Rebalances an account's last lock (ends SpentOnRebala
       throw new Error(`${taskArgs.account} holds no locks`);
     }
     const last = utxos[utxos.length - 1];
-    console.log(
-      `Last lock: ${last.utxo.txId}:${last.utxo.vout}, ${last.utxo.value} sat, status ${last.status}`
-    );
+    console.log(`Last lock: ${last.utxo.txId}:${last.utxo.vout}, ${last.utxo.value} sat, status ${last.status}`);
 
     if (!taskArgs.keepBalance) {
-      const holder = signers.find(
-        (s) => s.address.toLowerCase() === taskArgs.account.toLowerCase()
-      );
+      const holder = signers.find(s => s.address.toLowerCase() === taskArgs.account.toLowerCase());
       if (!holder) {
-        throw new Error(
-          `the node holds no key for ${taskArgs.account}; use --keep-balance if it is already short`
-        );
+        throw new Error(`the node holds no key for ${taskArgs.account}; use --keep-balance if it is already short`);
       }
       const token = await hre.ethers.getContractAt('NativeLBTC', addresses.nativeLBTC);
       const balance = await token.balanceOf(taskArgs.account);

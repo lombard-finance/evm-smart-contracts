@@ -15,6 +15,9 @@ import { CexRegistry, NativeLBTC } from '../../typechain-types';
  *   npx hardhat fund-subaccounts --defi-account 0x... --step 1000 --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 
 task('fund-subaccounts', 'Mints NativeLBTC to each sub-account of a perimeter')
@@ -23,15 +26,10 @@ task('fund-subaccounts', 'Mints NativeLBTC to each sub-account of a perimeter')
   .addOptionalParam('uniform', 'Mint this amount to every member instead')
   .addOptionalParam('members', 'Fund only the first N members, leaving the rest at zero')
   .setAction(async (taskArgs, hre) => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const addresses = JSON.parse(fs.readFileSync(ADDRESSES_FILE, 'utf8'));
-    const registry = (await hre.ethers.getContractAt(
-      'CexRegistry',
-      addresses.cexRegistry
-    )) as CexRegistry;
-    const token = (await hre.ethers.getContractAt(
-      'NativeLBTC',
-      addresses.nativeLBTC
-    )) as NativeLBTC;
+    const registry = (await hre.ethers.getContractAt('CexRegistry', addresses.cexRegistry)) as CexRegistry;
+    const token = (await hre.ethers.getContractAt('NativeLBTC', addresses.nativeLBTC)) as NativeLBTC;
 
     const count = await registry.subAccountsNumber(taskArgs.defiAccount);
     if (count === 0n) {
@@ -43,9 +41,7 @@ task('fund-subaccounts', 'Mints NativeLBTC to each sub-account of a perimeter')
     }
 
     const amounts = subs.map((_, i) =>
-      taskArgs.uniform !== undefined
-        ? BigInt(taskArgs.uniform)
-        : BigInt(i + 1) * BigInt(taskArgs.step)
+      taskArgs.uniform !== undefined ? BigInt(taskArgs.uniform) : BigInt(i + 1) * BigInt(taskArgs.step)
     );
     const total = amounts.reduce((a, b) => a + b, 0n);
 
@@ -56,10 +52,19 @@ task('fund-subaccounts', 'Mints NativeLBTC to each sub-account of a perimeter')
     await tx.wait();
 
     console.log(`  total minted: ${total}`);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(
       `localnet/funded-${taskArgs.defiAccount}.json`,
-      JSON.stringify({ defiAccount: taskArgs.defiAccount, count: subs.length,
-                       total: total.toString(), amounts: amounts.map(String) }, null, 2)
+      JSON.stringify(
+        {
+          defiAccount: taskArgs.defiAccount,
+          count: subs.length,
+          total: total.toString(),
+          amounts: amounts.map(String)
+        },
+        null,
+        2
+      )
     );
     console.log(`  expected verify-balance total: ${total}`);
     return total.toString();

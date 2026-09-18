@@ -4,7 +4,7 @@ import * as path from 'path';
 import { HDNodeWallet, Wallet } from 'ethers';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { CexRegistry, OffchainAdapter, SmartAccountsRegistry } from '../../typechain-types';
-import { addressable, cexHelpers } from './helpers';
+import { addressable, cexHelpers, chainTimestamp } from './helpers';
 
 /**
  * Sets up a CexRegistry perimeter: a DeFi account with a registered reporter and
@@ -16,6 +16,9 @@ import { addressable, cexHelpers } from './helpers';
  *   npx hardhat setup-cex --defi-account 0xabc... --subaccounts 3 --balance 100000000 --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 const ACCOUNTS_FILE = 'localnet/cex-accounts.json';
 
@@ -36,14 +39,18 @@ const PROXY_OPTS = {
 type Addresses = Record<string, string | undefined>;
 
 function readJson<T>(file: string, fallback: T): T {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as T) : fallback;
 }
 
 function writeJson(file: string, value: unknown) {
   const dir = path.dirname(file);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(dir)) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.mkdirSync(dir, { recursive: true });
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   fs.writeFileSync(file, JSON.stringify(value, null, 2));
 }
 
@@ -83,14 +90,18 @@ async function fund(hre: HardhatRuntimeEnvironment, address: string) {
   console.log(`  funded ${address}`);
 }
 
-/** Found rather than assumed, so an externally deployed registry still works. */
-async function signerWithRole(hre: HardhatRuntimeEnvironment, registry: CexRegistry, role: string, label: string) {
+/**
+ * Found rather than assumed, so an externally deployed registry still works.
+ * Answers with undefined rather than rejecting, so the caller decides what a
+ * missing role means where it can say what it was trying to do.
+ */
+async function findSignerWithRole(hre: HardhatRuntimeEnvironment, registry: CexRegistry, role: string) {
   for (const signer of await hre.ethers.getSigners()) {
     if (await registry.hasRole(role, signer.address)) {
       return signer;
     }
   }
-  throw new Error(`None of the node's accounts holds ${label} on this CexRegistry`);
+  return undefined;
 }
 
 /** Deploys CexRegistry and its OffchainAdapter unless addresses.json has them. */
@@ -99,10 +110,7 @@ async function ensureRegistry(hre: HardhatRuntimeEnvironment, addresses: Address
     console.log(`Reusing CexRegistry at ${addresses.cexRegistry}`);
     return {
       cexRegistry: (await hre.ethers.getContractAt('CexRegistry', addresses.cexRegistry)) as CexRegistry,
-      offchainAdapter: (await hre.ethers.getContractAt(
-        'OffchainAdapter',
-        addresses.offchainAdapter
-      )) as OffchainAdapter
+      offchainAdapter: (await hre.ethers.getContractAt('OffchainAdapter', addresses.offchainAdapter)) as OffchainAdapter
     };
   }
 
@@ -178,14 +186,12 @@ task('setup-cex', 'Sets up a CexRegistry DeFi account with a reporter and sub-ac
 
     // Registering the reporter is what makes the address a known DeFi account,
     // so it precedes anything touching the perimeter.
-    const reporterSetter = await signerWithRole(
-      hre,
-      cexRegistry,
-      await cexRegistry.REPORTER_SETTER_ROLE(),
-      'REPORTER_SETTER_ROLE'
-    );
+    const reporterSetter = await findSignerWithRole(hre, cexRegistry, await cexRegistry.REPORTER_SETTER_ROLE());
+    if (!reporterSetter) {
+      throw new Error("None of the node's accounts holds REPORTER_SETTER_ROLE on this CexRegistry");
+    }
     console.log(`\nRegistering reporter (sent by ${reporterSetter.address})...`);
-    const reporterTs = (await hre.ethers.provider.getBlock('latest'))!.timestamp - 1;
+    const reporterTs = (await chainTimestamp(hre)) - 1;
     const reporterProof = await signRegisterCexReporterProof(registry, defiAccount, reporter.address, reporterTs);
     let tx = await cexRegistry
       .connect(reporterSetter)
@@ -200,11 +206,9 @@ task('setup-cex', 'Sets up a CexRegistry DeFi account with a reporter and sub-ac
     }
     for (let i = 0; i < subaccountCount; i++) {
       const sub = Wallet.createRandom();
-      const ts = (await hre.ethers.provider.getBlock('latest'))!.timestamp - 1;
+      const ts = (await chainTimestamp(hre)) - 1;
       const proof = await signRegisterCexAccountProof(registry, sub, defiAccount.address, ts);
-      tx = await cexRegistry
-        .connect(defiAccount)
-        .addAccountToPerimeter(defiAccount.address, sub.address, ts, proof);
+      tx = await cexRegistry.connect(defiAccount).addAccountToPerimeter(defiAccount.address, sub.address, ts, proof);
       await tx.wait();
       subAccounts.push({ address: sub.address, privateKey: sub.privateKey });
       console.log(`  ${i + 1}. ${sub.address}`);
@@ -231,5 +235,7 @@ task('setup-cex', 'Sets up a CexRegistry DeFi account with a reporter and sub-ac
     console.log(`DeFi account:     ${defiAccount.address}`);
     console.log(`Sub-accounts:     ${await cexRegistry.subAccountsNumber(defiAccount.address)}`);
     console.log(`\nKeys written to ${ACCOUNTS_FILE}`);
-    console.log(`Read the balance with: npx hardhat cex-balance --defi-account ${defiAccount.address} --network localhost`);
+    console.log(
+      `Read the balance with: npx hardhat cex-balance --defi-account ${defiAccount.address} --network localhost`
+    );
   });

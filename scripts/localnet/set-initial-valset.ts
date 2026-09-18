@@ -26,6 +26,9 @@ import { testHelpers } from './helpers';
  *   npx hardhat set-initial-valset --payload 0x... --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 const VALSET_FILE = 'localnet/valset.json';
 
@@ -37,24 +40,23 @@ task('set-initial-valset', 'Applies the initial validator set to the Consortium'
   .setAction(async (taskArgs, hre) => {
     const { getSignersWithPrivateKeys, getPayloadForAction, NEW_VALSET } = await testHelpers();
 
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (!fs.existsSync(ADDRESSES_FILE)) {
       throw new Error(`${ADDRESSES_FILE} not found. Run deploy-sar first.`);
     }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     const addresses = JSON.parse(fs.readFileSync(ADDRESSES_FILE, 'utf8'));
     if (!addresses.consortium) {
       throw new Error(`consortium address not found in ${ADDRESSES_FILE}`);
     }
-    const consortium = (await hre.ethers.getContractAt(
-      'Consortium',
-      addresses.consortium
-    )) as Consortium;
+    const consortium = (await hre.ethers.getContractAt('Consortium', addresses.consortium)) as Consortium;
 
     const supplied: string | undefined = taskArgs.payload;
     const indices: number[] = taskArgs.notaries.split(',').map((s: string) => Number(s.trim()));
     const signers = await getSignersWithPrivateKeys();
     const notaries = supplied
       ? []
-      : indices.map((i) => {
+      : indices.map(i => {
           if (!signers[i]) {
             throw new Error(`account ${i} is beyond the node's ${signers.length} accounts`);
           }
@@ -64,19 +66,14 @@ task('set-initial-valset', 'Applies the initial validator set to the Consortium'
     const payload =
       supplied ??
       getPayloadForAction(
-        [
-          Number(taskArgs.epoch),
-          notaries.map((n) => n.publicKey),
-          notaries.map(() => 1),
-          Number(taskArgs.threshold),
-          1
-        ],
+        [Number(taskArgs.epoch), notaries.map(n => n.publicKey), notaries.map(() => 1), Number(taskArgs.threshold), 1],
         NEW_VALSET
       );
 
     const epoch = await consortium.curEpoch();
     if (epoch > 0n) {
       console.log(`Validator set already applied at epoch ${epoch}, nothing to do`);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename
       if (!supplied && !fs.existsSync(VALSET_FILE)) {
         throw new Error(
           `${VALSET_FILE} is missing but epoch is ${epoch}: the set was applied ` +
@@ -89,9 +86,7 @@ task('set-initial-valset', 'Applies the initial validator set to the Consortium'
     if (supplied) {
       console.log('Applying the supplied validator set payload');
     } else {
-      console.log(
-        `Applying validator set: ${notaries.length} notaries, threshold ${taskArgs.threshold}`
-      );
+      console.log(`Applying validator set: ${notaries.length} notaries, threshold ${taskArgs.threshold}`);
       notaries.forEach((n, i) => console.log(`  [${indices[i]}] ${n.address}`));
     }
 
@@ -104,6 +99,7 @@ task('set-initial-valset', 'Applies the initial validator set to the Consortium'
       console.log(`  no ${VALSET_FILE} written: the notary keys behind this payload are unknown`);
       return;
     }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     fs.writeFileSync(
       VALSET_FILE,
       JSON.stringify(

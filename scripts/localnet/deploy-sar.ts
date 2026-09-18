@@ -14,6 +14,7 @@ import {
   SmartAccountsRegistry
 } from '../../typechain-types';
 import { getProxySalt } from '../helpers';
+import { chainTimestamp } from './helpers';
 import { getContractFactoryWithLibraries, LinkedLibraries } from '../helpers/linkedLibraries';
 import { Addressable, deployContract, Signer, signRegisterCexReporterProof } from '../../test/helpers';
 import { time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
@@ -409,7 +410,7 @@ task('deploy-sar', 'Deploys SmartAccountsRegistry and dependencies to local Hard
     tx = await smartAccountsRegistry.connect(accounts.defiAdmin).addDefiProtocol(addresses.defiAdapterMock);
     await tx.wait();
 
-    await setArbiterVersion(sarConfig, accounts.owner, (await hre.ethers.provider.getBlock('latest'))!.timestamp, hre);
+    await setArbiterVersion(sarConfig, accounts.owner, await chainTimestamp(hre), hre);
 
     // Deploy CexRegistry and OffchainAdapter
     const cexRegistry = await deployProxyCreate3<CexRegistry>(

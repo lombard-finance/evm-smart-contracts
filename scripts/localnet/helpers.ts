@@ -1,3 +1,4 @@
+import type { HardhatRuntimeEnvironment } from 'hardhat/types';
 import type { Addressable } from '../../test/helpers';
 
 // test/helpers imports the Hardhat runtime, so a static import from a task file
@@ -38,4 +39,17 @@ export function addressable(address: string): Addressable {
 // private field. They only read `.address`.
 export function withAddress<T>(contract: T, address: string): T & Addressable {
   return Object.assign(contract as object, { address }) as T & Addressable;
+}
+
+/**
+ * The latest block's timestamp. The provider types the block as nullable - it is
+ * not, on a node that just answered - so this says what to do about the case
+ * rather than asserting it away.
+ */
+export async function chainTimestamp(hre: HardhatRuntimeEnvironment): Promise<number> {
+  const block = await hre.ethers.provider.getBlock('latest');
+  if (!block) {
+    throw new Error('the node reported no latest block');
+  }
+  return block.timestamp;
 }

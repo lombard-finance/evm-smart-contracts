@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { Wallet } from 'ethers';
 import { HardhatRuntimeEnvironment } from 'hardhat/types';
 import { CexRegistry, SmartAccountsRegistry } from '../../typechain-types';
-import { addressable, cexHelpers } from './helpers';
+import { addressable, cexHelpers, chainTimestamp } from './helpers';
 
 /**
  * cex-balance reads the registry and SAR state; cex-report-balance submits a
@@ -15,6 +15,9 @@ import { addressable, cexHelpers } from './helpers';
  *   npx hardhat cex-report-balance --defi-account 0xabc... --amount 100000000 --network localhost
  */
 
+// The fs calls below take this repo's own artifact paths, or a file name the
+// operator typed on the command line: there is no untrusted input to sanitise,
+// so the non-literal-filename rule is answered once here.
 const ADDRESSES_FILE = 'localnet/addresses.json';
 const ACCOUNTS_FILE = 'localnet/cex-accounts.json';
 
@@ -26,9 +29,11 @@ interface StoredAccount {
 }
 
 function readJson<T>(file: string): T {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!fs.existsSync(file)) {
     throw new Error(`${file} not found. Run setup-cex first.`);
   }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
 }
 
@@ -45,7 +50,7 @@ function storedAccount(defiAddress: string | undefined): StoredAccount {
     }
     return accounts[keys[0]];
   }
-  const match = keys.find((key) => key.toLowerCase() === defiAddress.toLowerCase());
+  const match = keys.find(key => key.toLowerCase() === defiAddress.toLowerCase());
   if (!match) {
     throw new Error(`${defiAddress} is not in ${ACCOUNTS_FILE}. Known: ${keys.join(', ')}`);
   }
@@ -73,7 +78,7 @@ export async function reportBalance(
 ) {
   const { signRegisterCexBalanceProof } = await cexHelpers();
   const registry = addressable(await cexRegistry.getAddress());
-  const timestamp = (await hre.ethers.provider.getBlock('latest'))!.timestamp - 1;
+  const timestamp = (await chainTimestamp(hre)) - 1;
   const proof = await signRegisterCexBalanceProof(registry, reporter, defiAddress, timestamp, amount);
 
   const [sender] = await hre.ethers.getSigners();
@@ -97,7 +102,7 @@ task('cex-report-balance', 'Submits a reporter-signed balance report to the CexR
 
 /** Prints what the registry and the SAR say about one DeFi account. */
 async function printBalance(hre: HardhatRuntimeEnvironment, cexRegistry: CexRegistry, defiAddress: string) {
-  const now = (await hre.ethers.provider.getBlock('latest'))!.timestamp;
+  const now = await chainTimestamp(hre);
   const report = await cexRegistry.balanceStatus(defiAddress);
   const config = await cexRegistry.reporterConfig(defiAddress);
 
@@ -129,6 +134,7 @@ async function printBalance(hre: HardhatRuntimeEnvironment, cexRegistry: CexRegi
   }
 
   // A revert here is the state the oracle would see, not a failure of the task.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const addresses = JSON.parse(fs.readFileSync(ADDRESSES_FILE, 'utf8')) as Record<string, string>;
   if (addresses.smartAccountsRegistry) {
     const sar = (await hre.ethers.getContractAt(
