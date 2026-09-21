@@ -12,11 +12,17 @@ task('deploy-proxy-mock', 'Deploys ProxyMock')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
   .addParam('contractName', 'The name of contract to be mocked')
   .addParam('admin', 'Admin of proxy')
+  .addParam('nonce', 'The nonce to be used to calculate salt', '0')
   .setAction(async (taskArgs, hre) => {
-    const { ledgerNetwork, admin, proxyFactoryAddr, contractName } = taskArgs;
+    const { ledgerNetwork, admin, proxyFactoryAddr, contractName, nonce } = taskArgs;
+
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
+    }
 
     const factory = await getProxyFactoryAt(hre.ethers, proxyFactoryAddr);
-    const saltHash = getProxySalt(hre.ethers, ledgerNetwork, contractName);
+    const saltHash = getProxySalt(hre.ethers, ledgerNetwork, contractName, numericNonce);
 
     const impl = await hre.ethers.deployContract('ProxyMock');
     await impl.waitForDeployment();

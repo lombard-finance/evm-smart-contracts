@@ -17,10 +17,16 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
   .addParam('pauser', 'The pauser of the StakeAndBake contract')
   .addParam('gasLimit', 'Gas limit for batch stake and bake calls')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
+  .addParam('nonce', 'The nonce to be used to calculate salt', '0')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, lbtc, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, lbtc, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr, nonce } = taskArgs;
+
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
+    }
 
     await create3(
       'StakeAndBake',
@@ -28,7 +34,9 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
       proxyFactoryAddr,
       ledgerNetwork,
       admin,
-      hre
+      hre,
+      'StakeAndBake',
+      numericNonce
     );
   });
 
@@ -43,15 +51,21 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
   .addParam('pauser', 'The pauser of the StakeAndBake contract')
   .addParam('gasLimit', 'Gas limit for batch stake and bake calls')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
+  .addParam('nonce', 'The nonce to be used to calculate salt', '0')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, token, adapter, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr } =
+    const { ledgerNetwork, token, adapter, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr, nonce } =
       taskArgs;
 
     let adapterAddress = adapter;
     if (adapter == ethers.ZeroAddress) {
       adapterAddress = token;
+    }
+
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
     }
 
     await create3(
@@ -60,6 +74,8 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
       proxyFactoryAddr,
       ledgerNetwork,
       admin,
-      hre
+      hre,
+      'StakeAndBakeNativeToken',
+      numericNonce
     );
   });
