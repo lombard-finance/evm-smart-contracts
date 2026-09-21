@@ -48,10 +48,10 @@ struct SmartAccountsRegistryStorage {
     /// @dev Wei per UTXO escrowed by `storeLockData`. The three params below get
     /// a slot each: global singletons, packing buys nothing and costs code.
     uint256 utxoRegistrationFee;
-    /// @dev Blocks after `storeLockData` before the depositor may reject the
-    /// pre-registration and have its escrow settled. Snapshotted into each escrow
+    /// @dev Blocks after `storeLockData` during which rejecting forfeits the whole
+    /// escrow; refunds apply only from then on. Snapshotted into each escrow
     /// record, so changing this leaves outstanding registrations alone.
-    uint256 utxoRegistrationTimeLimit;
+    uint256 utxoRegistrationRefundDelay;
     /// @dev Wei refunded per UTXO on rejecting a *completed* registration; the
     /// rest pays the operator. Unsigned ones refund in full. See bsa/README.md.
     uint256 utxoRegistrationRefund;

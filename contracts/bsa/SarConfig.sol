@@ -314,16 +314,13 @@ contract SarConfig is ISarConfig, AccessControlDefaultAdminRulesUpgradeable {
                 version_.pcr0
             )
         );
+        // ECDSA only, deliberately: the approver is a key held by the Arbiter
+        // Operator, never a contract that a compromised relay could make validate.
         (address signer, ECDSA.RecoverError err, ) = ECDSA.tryRecover(
             data,
             version_.signature
         );
-        // ignore if bad signature
-        if (err != ECDSA.RecoverError.NoError) {
-            revert SarConfig_InvalidSignature();
-        }
-        // if signer doesn't match consider data invalid
-        if (signer != $.approver) {
+        if (err != ECDSA.RecoverError.NoError || signer != $.approver) {
             revert SarConfig_InvalidSignature();
         }
     }
