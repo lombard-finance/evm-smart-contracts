@@ -31,7 +31,7 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
       admin,
       hre,
       'StakeAndBake',
-      Number(nonce),
+      Number(nonce)
     );
   });
 
@@ -66,6 +66,6 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
       admin,
       hre,
       'StakeAndBakeNativeToken',
-      Number(nonce),
+      Number(nonce)
     );
   });
