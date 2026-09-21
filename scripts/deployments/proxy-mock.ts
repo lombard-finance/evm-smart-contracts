@@ -16,8 +16,13 @@ task('deploy-proxy-mock', 'Deploys ProxyMock')
   .setAction(async (taskArgs, hre) => {
     const { ledgerNetwork, admin, proxyFactoryAddr, contractName, nonce } = taskArgs;
 
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
+    }
+
     const factory = await getProxyFactoryAt(hre.ethers, proxyFactoryAddr);
-    const saltHash = getProxySalt(hre.ethers, ledgerNetwork, contractName, Number(nonce));
+    const saltHash = getProxySalt(hre.ethers, ledgerNetwork, contractName, numericNonce);
 
     const impl = await hre.ethers.deployContract('ProxyMock');
     await impl.waitForDeployment();

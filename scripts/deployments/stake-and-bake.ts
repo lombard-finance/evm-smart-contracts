@@ -23,6 +23,11 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
 
     const { ledgerNetwork, lbtc, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr, nonce } = taskArgs;
 
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
+    }
+
     await create3(
       'StakeAndBake',
       [lbtc, admin, operator, fee, claimer, pauser, gasLimit],
@@ -31,7 +36,7 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
       admin,
       hre,
       'StakeAndBake',
-      Number(nonce)
+      numericNonce
     );
   });
 
@@ -58,6 +63,11 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
       adapterAddress = token;
     }
 
+    const numericNonce = Number(nonce);
+    if (!Number.isFinite(numericNonce)) {
+      throw new Error('Nonce must be a finite number');
+    }
+
     await create3(
       'StakeAndBakeNativeToken',
       [token, adapterAddress, admin, operator, fee, claimer, pauser, gasLimit],
@@ -66,6 +76,6 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
       admin,
       hre,
       'StakeAndBakeNativeToken',
-      Number(nonce)
+      numericNonce
     );
   });
