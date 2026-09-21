@@ -17,10 +17,11 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
   .addParam('pauser', 'The pauser of the StakeAndBake contract')
   .addParam('gasLimit', 'Gas limit for batch stake and bake calls')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
+  .addParam('nonce', 'The nonce to be used to calculate salt', '0')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, lbtc, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr } = taskArgs;
+    const { ledgerNetwork, lbtc, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr, nonce } = taskArgs;
 
     await create3(
       'StakeAndBake',
@@ -28,7 +29,9 @@ task('deploy-stake-and-bake', 'Deploys the StakeAndBake contract')
       proxyFactoryAddr,
       ledgerNetwork,
       admin,
-      hre
+      hre,
+      'StakeAndBake',
+      Number(nonce),
     );
   });
 
@@ -43,10 +46,11 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
   .addParam('pauser', 'The pauser of the StakeAndBake contract')
   .addParam('gasLimit', 'Gas limit for batch stake and bake calls')
   .addParam('proxyFactoryAddr', 'The ProxyFactory address', DEFAULT_PROXY_FACTORY)
+  .addParam('nonce', 'The nonce to be used to calculate salt', '0')
   .setAction(async (taskArgs, hre, network) => {
     const { ethers } = hre;
 
-    const { ledgerNetwork, token, adapter, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr } =
+    const { ledgerNetwork, token, adapter, admin, operator, fee, claimer, pauser, gasLimit, proxyFactoryAddr, nonce } =
       taskArgs;
 
     let adapterAddress = adapter;
@@ -60,6 +64,8 @@ task('deploy-stake-and-bake-for-native', 'Deploys the StakeAndBake contract')
       proxyFactoryAddr,
       ledgerNetwork,
       admin,
-      hre
+      hre,
+      'StakeAndBakeNativeToken',
+      Number(nonce),
     );
   });
