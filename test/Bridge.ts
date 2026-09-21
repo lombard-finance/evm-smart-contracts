@@ -189,6 +189,7 @@ describe('Bridge', function () {
       );
 
       await stakedLbtcSource.connect(signer1).approve(await bridgeSource.getAddress(), amount);
+      // prettier-ignore
       await expect(bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [receiver]), amount))
         .to.emit(bridgeSource, 'DepositToBridge')
         .withArgs(signer1.address, encode(['address'], [receiver]), ethers.sha256(payload), payload);
@@ -211,10 +212,12 @@ describe('Bridge', function () {
         amountWithoutFee
       );
 
+      // prettier-ignore
       await expect(bridgeDestination.connect(signer2).authNotary(data1.payload, data1.proof))
         .to.emit(bridgeDestination, 'PayloadNotarized')
         .withArgs(receiver, ethers.sha256(data1.payload));
 
+      // prettier-ignore
       await expect(bridgeDestination.connect(signer2).withdraw(data1.payload))
         .to.emit(bridgeDestination, 'WithdrawFromBridge')
         .withArgs(receiver, ethers.sha256(data1.payload), data1.payload, amountWithoutFee);
@@ -243,6 +246,7 @@ describe('Bridge', function () {
       );
 
       await stakedLbtcDestination.connect(signer2).approve(await bridgeDestination.getAddress(), amount);
+      // prettier-ignore
       await expect(bridgeDestination.connect(signer2).deposit(CHAIN_ID, encode(['address'], [receiver]), amount))
         .to.emit(bridgeDestination, 'DepositToBridge')
         .withArgs(signer2.address, encode(['address'], [receiver]), ethers.sha256(payload), payload);
@@ -262,10 +266,12 @@ describe('Bridge', function () {
         amountWithoutFee
       );
 
+      // prettier-ignore
       await expect(bridgeSource.connect(signer2).authNotary(data2.payload, data2.proof))
         .to.emit(bridgeSource, 'PayloadNotarized')
         .withArgs(receiver, ethers.sha256(data2.payload));
 
+      // prettier-ignore
       await expect(bridgeSource.connect(signer2).withdraw(data2.payload))
         .to.emit(bridgeSource, 'WithdrawFromBridge')
         .withArgs(receiver, ethers.sha256(data2.payload), data2.payload, amountWithoutFee);
@@ -275,9 +281,9 @@ describe('Bridge', function () {
       it('should fail to deposit if rate limit is exceeded', async function () {
         await stakedLbtcSource['mint(address,uint256)'](signer1.address, 1);
 
-        await expect(
-          bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT + 1n)
-        ).to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
+        // prettier-ignore
+        await expect(bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [signer2.address]), AMOUNT + 1n))
+          .to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
       });
 
       it('should fail to deposit if aggregated deposit exceeds rate limit', async function () {
@@ -348,14 +354,14 @@ describe('Bridge', function () {
           bridgeLimit + 1n
         );
 
+        // prettier-ignore
         await expect(bridgeDestination.connect(signer2).authNotary(data.payload, data.proof))
           .to.emit(bridgeDestination, 'PayloadNotarized')
           .withArgs(signer2.address, ethers.sha256(data.payload));
 
-        await expect(bridgeDestination.connect(signer2).withdraw(data.payload)).to.be.revertedWithCustomError(
-          bridgeDestination,
-          'RateLimitExceeded'
-        );
+        // prettier-ignore
+        await expect(bridgeDestination.connect(signer2).withdraw(data.payload))
+          .to.be.revertedWithCustomError(bridgeDestination, 'RateLimitExceeded');
       });
 
       it('should not allow to withdraw above limit after half of window', async function () {
@@ -384,6 +390,7 @@ describe('Bridge', function () {
           bridgeLimit
         );
 
+        // prettier-ignore
         await expect(bridgeDestination.connect(signer2).authNotary(data.payload, data.proof))
           .to.emit(bridgeDestination, 'PayloadNotarized')
           .withArgs(signer2.address, ethers.sha256(data.payload));
@@ -408,14 +415,14 @@ describe('Bridge', function () {
           1
         );
 
+        // prettier-ignore
         await expect(bridgeDestination.connect(signer2).authNotary(data.payload, data.proof))
           .to.emit(bridgeDestination, 'PayloadNotarized')
           .withArgs(signer2.address, ethers.sha256(data.payload));
 
-        await expect(bridgeDestination.connect(signer2).withdraw(data.payload)).to.be.revertedWithCustomError(
-          bridgeDestination,
-          'RateLimitExceeded'
-        );
+        // prettier-ignore
+        await expect(bridgeDestination.connect(signer2).withdraw(data.payload))
+          .to.be.revertedWithCustomError(bridgeDestination, 'RateLimitExceeded');
       });
 
       it('should fail to deposit if rate limit is exceeded', async function () {
@@ -434,9 +441,9 @@ describe('Bridge', function () {
           []
         );
 
-        await expect(
-          bridgeSource.connect(signer2).deposit(CHAIN_ID, encode(['address'], [signer2.address]), bridgeLimit + 1n)
-        ).to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
+        // prettier-ignore
+        await expect(bridgeSource.connect(signer2).deposit(CHAIN_ID, encode(['address'], [signer2.address]), bridgeLimit + 1n))
+          .to.be.revertedWithCustomError(bridgeSource, 'RateLimitExceeded');
       });
 
       it('should not allow to deposit above limit after half of window', async function () {
@@ -472,6 +479,7 @@ describe('Bridge', function () {
       let amount = 10000n;
       let receiver = signer2.address;
 
+      // prettier-ignore
       await expect(bridgeSource.removeDestination(CHAIN_ID))
         .to.emit(bridgeSource, 'BridgeDestinationRemoved')
         .withArgs(CHAIN_ID)
@@ -480,9 +488,9 @@ describe('Bridge', function () {
         .to.emit(bridgeSource, 'DepositRelativeCommissionChanged')
         .withArgs(0, CHAIN_ID);
 
-      await expect(
-        bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [receiver]), amount)
-      ).to.be.revertedWithCustomError(bridgeSource, 'UnknownDestination');
+      // prettier-ignore
+      await expect(bridgeSource.connect(signer1).deposit(CHAIN_ID, encode(['address'], [receiver]), amount))
+        .to.be.revertedWithCustomError(bridgeSource, 'UnknownDestination');
     });
 
     describe('With Chainlink Adapter', function () {

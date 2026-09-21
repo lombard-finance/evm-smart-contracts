@@ -2,7 +2,16 @@ import hre, { config, ethers, upgrades } from 'hardhat';
 import type { DeployProxyOptions } from '@openzeppelin/hardhat-upgrades/dist/utils/options';
 import { impersonateAccount } from '@nomicfoundation/hardhat-network-helpers';
 import { HardhatEthersSigner } from '@nomicfoundation/hardhat-ethers/signers';
-import { AddressLike, BaseContract, BigNumberish, ContractMethodArgs, randomBytes, Signature } from 'ethers';
+import {
+  AddressLike,
+  BaseContract,
+  BigNumberish,
+  ContractMethodArgs,
+  HDNodeWallet,
+  randomBytes,
+  Signature,
+  Wallet
+} from 'ethers';
 import { Consortium, NativeLBTC, StakedLBTC } from '../typechain-types';
 import { BytesLike } from 'ethers/lib.commonjs/utils/data';
 import { getContractFactoryWithLibraries } from '../scripts/helpers/linkedLibraries';
@@ -12,7 +21,7 @@ export type Signer = HardhatEthersSigner & {
   privateKey: string;
 };
 
-export const encode = (types: string[], values: any[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
+export const encode = (types: string[], values: unknown[]) => ethers.AbiCoder.defaultAbiCoder().encode(types, values);
 
 export const CHAIN_ID: string = encode(['uint256'], [1]);
 
@@ -56,7 +65,8 @@ const ACTIONS_IFACE = ethers.Interface.from([
   'function redeem(bytes32,bytes32,bytes32,bytes,uint256) external', //REDEEM_REQUEST_SELECTOR
   'function redeemForBTC(bytes32,bytes,uint256) external', //REDEEM_FOR_BTC_REQUEST_SELECTOR
   'function deposit(bytes32,bytes32,bytes32,bytes32,uint256) external', //DEPOSIT_REQUEST_SELECTOR
-  'function payload(bytes32,uint256,uint256)' //Ratio update
+  'function payload(bytes32,uint256,uint256)', //Ratio update
+  'function LockDiscarded(bytes32,uint32,uint256,uint8)' // LOCK_DISCARDED_MSG_SELECTOR
 ]);
 
 export function getGMPPayload(
@@ -79,15 +89,34 @@ export function getGMPPayload(
   );
 }
 
-export function getPayloadForAction(data: any[], action: string) {
+export function getPayloadForAction(data: unknown[], action: string) {
   return ACTIONS_IFACE.encodeFunctionData(action, data);
 }
 
-export function rawSign(signer: Signer, message: string): string {
-  const signingKey = new ethers.SigningKey(signer.privateKey);
+export function rawSign(signer: Signer | HardhatEthersSigner | Wallet | HDNodeWallet, message: string): string {
+  const signingKey = new ethers.SigningKey(resolvePrivateKey(signer));
   const signature = signingKey.sign(message);
 
   return signature.serialized;
+}
+
+// Returns the signer's private key, either from the attached `privateKey`
+// field (see `getSignersWithPrivateKeys`) or by deriving it from the hardhat
+// mnemonic when given a plain HardhatEthersSigner.
+function resolvePrivateKey(signer: Signer | HardhatEthersSigner | Wallet | HDNodeWallet): string {
+  if ('privateKey' in signer && signer.privateKey) {
+    return signer.privateKey;
+  }
+
+  const mnemonic = ethers.Mnemonic.fromPhrase(config.networks.hardhat.accounts.mnemonic);
+  for (let i = 0; i < 20; i++) {
+    const wallet = ethers.HDNodeWallet.fromMnemonic(mnemonic, `m/44'/60'/0'/0/${i}`);
+    if (wallet.address.toLowerCase() === signer.address.toLowerCase()) {
+      return wallet.privateKey;
+    }
+  }
+
+  throw new Error(`rawSign: cannot resolve private key for signer ${signer.address}`);
 }
 
 export const DEFAULT_DUST_FEE_RATE = 3000;
@@ -105,6 +134,12 @@ export const REDEEM_REQUEST_SELECTOR = '0xaa3db85f';
 export const REDEEM_FROM_NATIVE_TOKEN_SELECTOR = '0x4e3e5047';
 export const DEPOSIT_REQUEST_SELECTOR = '0xccb41215';
 export const RATIO_UPDATE = '0x6c722c2c';
+export const BSA_LOCK_DISCARDED_MSG_SELECTOR = '0x1a0d0068';
+export const BSA_LOCK_PENDING_SELECTOR = '0xbeeafb41';
+// bytes4(keccak256('LockConfirmed(bytes32,uint32,uint256,bytes32)'))
+export const BSA_LOCK_CONFIRMED_SELECTOR = '0x48df208b';
+export const ARBITER_VERSION_SELECTOR = '0x4c86f081';
+export const FEE_UPDATED_SELECTOR = '0x8c4d35e5';
 
 export async function signDepositBridgePayload(
   signers: Signer[],
@@ -281,7 +316,7 @@ export const proxyOpts: DeployProxyOptions = { initializer: 'initialize', unsafe
 
 export async function deployContract<T extends BaseContract>(
   contractName: string,
-  args: any[],
+  args: unknown[],
   isProxy: boolean = true,
   proxyOpts: boolean | DeployProxyOptions = false
 ): Promise<T & Addressable> {
@@ -290,6 +325,21 @@ export async function deployContract<T extends BaseContract>(
   const contract = (await (isProxy
     ? upgrades.deployProxy(factory, args, proxyOptions)
     : factory.deploy(...args))) as T & Addressable;
+  await contract.waitForDeployment();
+
+  contract.address = await contract.getAddress();
+  return contract;
+}
+
+export async function deployContractWithExternalLibs<T extends BaseContract>(
+  contractName: string,
+  args: unknown[],
+  isProxy: boolean = true,
+  opts: DeployProxyOptions = {},
+  libs?: Libraries
+): Promise<T> {
+  const factory = await ethers.getContractFactory(contractName, { libraries: libs });
+  const contract = await (isProxy ? upgrades.deployProxy(factory, args, opts) : factory.deploy(...args));
   await contract.waitForDeployment();
 
   contract.address = await contract.getAddress();
@@ -448,6 +498,10 @@ export function randomString(length: number): string {
 
 export function randomAddress(): AddressLike {
   return ethers.hexlify(randomBytes(20));
+}
+
+export function randomHex(byteLength: number): string {
+  return ethers.hexlify(randomBytes(byteLength));
 }
 
 /**
@@ -613,4 +667,70 @@ export async function impersonateWithEth(address: string, amount: bigint = e18):
 
   console.log(`Account impersonated at address: ${account.address}`);
   return account;
+}
+/**
+ * Builds and signs a valid proof for CexRegistry.registerReporter.
+ * The contract recovers the signer of keccak256(abi.encode(chainid, registry, timestamp, reporter))
+ * directly (no EIP-191 prefix) and requires it to equal `defiAddress`, so the proof must be
+ * produced by the defi account's key over that raw digest.
+ */
+// Proofs name the action they authorize, so a signature for one cannot be replayed
+// into another. Must match the constants in CexRegistry.
+export const CEX_REGISTER_REPORTER_ACTION = ethers.keccak256(ethers.toUtf8Bytes('CexRegistry.registerReporter'));
+export const CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION = ethers.keccak256(
+  ethers.toUtf8Bytes('CexRegistry.addAccountToPerimeter')
+);
+export const CEX_UPDATE_BALANCE_ACTION = ethers.keccak256(ethers.toUtf8Bytes('CexRegistry.updateBalance'));
+
+// Signed by the DeFi account to name its reporter (CexRegistry.registerReporter).
+export async function signRegisterCexReporterProof(
+  registry: Addressable,
+  defiSigner: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  reporter: string,
+  timestamp: number | bigint,
+  action: string = CEX_REGISTER_REPORTER_ACTION
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['bytes32', 'uint256', 'address', 'uint256', 'address'],
+      [action, chainId, registry.address, timestamp, reporter]
+    )
+  );
+  return rawSign(defiSigner, data);
+}
+
+// Signed by the sub-account to join a perimeter (CexRegistry.addAccountToPerimeter).
+export async function signRegisterCexAccountProof(
+  registry: Addressable,
+  subSigner: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  defiAddress: string,
+  timestamp: number | bigint,
+  action: string = CEX_ADD_ACCOUNT_TO_PERIMETER_ACTION
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['bytes32', 'uint256', 'address', 'uint256', 'address'],
+      [action, chainId, registry.address, timestamp, defiAddress]
+    )
+  );
+  return rawSign(subSigner, data);
+}
+
+export async function signRegisterCexBalanceProof(
+  registry: Addressable,
+  reporter: Signer | HardhatEthersSigner | Wallet | HDNodeWallet,
+  defiAddress: string,
+  timestamp: number | bigint,
+  amount: number | bigint
+): Promise<string> {
+  const chainId = (await ethers.provider.getNetwork()).chainId;
+  const data = ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ['bytes32', 'uint256', 'address', 'uint256', 'address', 'uint256'],
+      [CEX_UPDATE_BALANCE_ACTION, chainId, registry.address, timestamp, defiAddress, amount]
+    )
+  );
+  return rawSign(reporter, data);
 }

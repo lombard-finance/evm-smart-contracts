@@ -158,6 +158,7 @@ describe('BridgeV2', function () {
       });
 
       it('setDestinationBridge owner can set', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(owner).setDestinationBridge(lChainId, dBridgeBytes))
           .to.emit(sbridge, 'DestinationBridgeSet')
           .withArgs(lChainId, dBridgeBytes);
@@ -166,6 +167,7 @@ describe('BridgeV2', function () {
 
       it('setDestinationBridge owner can update address', async () => {
         const newDBridgBytes = encode(['address'], [ethers.Wallet.createRandom().address]);
+        // prettier-ignore
         await expect(sbridge.connect(owner).setDestinationBridge(lChainId, newDBridgBytes))
           .to.emit(sbridge, 'DestinationBridgeSet')
           .withArgs(lChainId, newDBridgBytes);
@@ -173,19 +175,21 @@ describe('BridgeV2', function () {
       });
 
       it('setDestinationBridge reverts when called by not an owner', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(deployer).setDestinationBridge(lChainId, dBridgeBytes))
           .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
           .withArgs(deployer.address);
       });
 
       it('setDestinationBridge reverts when chain is 0', async () => {
-        await expect(
-          sbridge.connect(owner).setDestinationBridge(encode(['uint256'], [0]), dBridgeBytes)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroChainId');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).setDestinationBridge(encode(['uint256'], [0]), dBridgeBytes))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroChainId');
       });
 
       it('setDestinationBridge owner can set to 0', async () => {
         const newDBridgBytes = encode(['address'], [ethers.ZeroAddress]);
+        // prettier-ignore
         await expect(sbridge.connect(owner).setDestinationBridge(lChainId, newDBridgBytes))
           .to.emit(sbridge, 'DestinationBridgeSet')
           .withArgs(lChainId, newDBridgBytes);
@@ -214,6 +218,7 @@ describe('BridgeV2', function () {
       });
 
       it('addDestinationToken owner can add tokens mapping', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(owner).addDestinationToken(dChain, sToken, dToken))
           .to.emit(sbridge, 'DestinationTokenAdded')
           .withArgs(dChain, dToken, sToken);
@@ -224,6 +229,7 @@ describe('BridgeV2', function () {
       it('Add another token mapping', async () => {
         const sourceToken = ethers.Wallet.createRandom().address;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
+        // prettier-ignore
         await expect(sbridge.connect(owner).addDestinationToken(dChain, sourceToken, destinationToken))
           .to.emit(sbridge, 'DestinationTokenAdded')
           .withArgs(dChain, destinationToken, sourceToken);
@@ -232,21 +238,22 @@ describe('BridgeV2', function () {
 
       it('Reverts when destination token has mapping', async () => {
         const sourceToken = ethers.Wallet.createRandom().address;
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sourceToken, dToken)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sourceToken, dToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
       });
 
       it('Reverts when source token has mapping', async () => {
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sToken, destinationToken)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sToken, destinationToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_AlreadyAllowed');
       });
 
       it('Reverts when called by not an owner', async () => {
         const sourceToken = ethers.Wallet.createRandom().address;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
+        // prettier-ignore
         await expect(sbridge.connect(signer1).addDestinationToken(dChain, sourceToken, destinationToken))
           .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
           .withArgs(signer1.address);
@@ -256,17 +263,17 @@ describe('BridgeV2', function () {
         const destinationChain = encode(['uint256'], [0]);
         const sourceToken = ethers.Wallet.createRandom().address;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
-        await expect(
-          sbridge.connect(owner).addDestinationToken(destinationChain, sourceToken, destinationToken)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroPath');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).addDestinationToken(destinationChain, sourceToken, destinationToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroPath');
       });
 
       it('Reverts when source token is 0 address', async () => {
         const sourceToken = ethers.ZeroAddress;
         const destinationToken = encode(['address'], [ethers.Wallet.createRandom().address]);
-        await expect(
-          sbridge.connect(owner).addDestinationToken(dChain, sourceToken, destinationToken)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroToken');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).addDestinationToken(dChain, sourceToken, destinationToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroToken');
       });
     });
 
@@ -292,12 +299,14 @@ describe('BridgeV2', function () {
       });
 
       it('Reverts when called by not an owner', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(signer1).removeDestinationToken(dChain, sToken))
           .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
           .withArgs(signer1.address);
       });
 
       it('removeDestinationToken owner can remove tokens mapping', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(owner).removeDestinationToken(dChain, sToken))
           .to.emit(sbridge, 'DestinationTokenRemoved')
           .withArgs(dChain, dToken, sToken);
@@ -307,6 +316,7 @@ describe('BridgeV2', function () {
 
       it('Can remap source token after the prior mapping has been removed', async () => {
         const dToken = encode(['address'], [ethers.Wallet.createRandom().address]);
+        // prettier-ignore
         await expect(sbridge.connect(owner).addDestinationToken(dChain, sToken, dToken))
           .to.emit(sbridge, 'DestinationTokenAdded')
           .withArgs(dChain, dToken, sToken);
@@ -315,6 +325,7 @@ describe('BridgeV2', function () {
 
       it('Can remap destination token after the prior mapping has been removed', async () => {
         const sToken = ethers.Wallet.createRandom().address;
+        // prettier-ignore
         await expect(sbridge.connect(owner).addDestinationToken(dChain, sToken, dToken))
           .to.emit(sbridge, 'DestinationTokenAdded')
           .withArgs(dChain, dToken, sToken);
@@ -323,24 +334,22 @@ describe('BridgeV2', function () {
 
       it('Reverts when destination chain is 0', async () => {
         const dChain = encode(['uint256'], [0]);
-        await expect(sbridge.connect(owner).removeDestinationToken(dChain, sToken)).to.be.revertedWithCustomError(
-          sbridge,
-          'BridgeV2_ZeroPath'
-        );
+        // prettier-ignore
+        await expect(sbridge.connect(owner).removeDestinationToken(dChain, sToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroPath');
       });
 
       it('Reverts when source token is 0 address', async () => {
         const sToken = ethers.ZeroAddress;
-        await expect(sbridge.connect(owner).removeDestinationToken(dChain, sToken)).to.be.revertedWithCustomError(
-          sbridge,
-          'BridgeV2_ZeroToken'
-        );
+        // prettier-ignore
+        await expect(sbridge.connect(owner).removeDestinationToken(dChain, sToken))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroToken');
       });
 
       it('Reverts when destination token is not set', async () => {
-        await expect(
-          sbridge.connect(owner).removeDestinationToken(dChain, signer1.address)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_TokenNotAllowed');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).removeDestinationToken(dChain, signer1.address))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_TokenNotAllowed');
       });
     });
   });
@@ -378,6 +387,7 @@ describe('BridgeV2', function () {
       const tx = await token.connect(dummy).transfer(sbridge, amount);
       await expect(tx).changeTokenBalance(token, sbridge, amount);
 
+      // prettier-ignore
       await expect(sbridge.connect(dummy).rescueERC20(token.address, dummy.address, amount))
         .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
         .withArgs(dummy.address);
@@ -434,6 +444,7 @@ describe('BridgeV2', function () {
 
       await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
 
+      // prettier-ignore
       await expect(tx)
         .to.emit(dbridge, 'WithdrawFromBridge')
         .withArgs(signer1.address, lChainId, dLBTC.address, AMOUNT);
@@ -478,6 +489,7 @@ describe('BridgeV2', function () {
         [
           'deposit(bytes32,address,bytes32,uint256,bytes32)'
         ](lChainId, sLBTC.address, recipient, amount, dCaller, { value: fee });
+      // prettier-ignore
       await expect(tx)
         .to.emit(sbridge, 'DepositToBridge')
         .withArgs(signer1, recipient, ethers.sha256(payload))
@@ -520,6 +532,7 @@ describe('BridgeV2', function () {
         [
           'deposit(bytes32,address,bytes32,uint256,bytes32,bytes)'
         ](lChainId, sLBTC.address, recipient, amount, dCaller, optionalData, { value: fee });
+      // prettier-ignore
       await expect(tx)
         .to.emit(sbridge, 'DepositToBridge')
         .withArgs(signer1, recipient, ethers.sha256(payload))
@@ -583,6 +596,7 @@ describe('BridgeV2', function () {
         [
           'deposit(bytes32,address,bytes32,uint256,bytes32)'
         ](lChainId, sLBTC.address, recipient, amount, dCaller, { value: fee });
+      // prettier-ignore
       await expect(tx)
         .to.emit(sbridge, 'DepositToBridge')
         .withArgs(signer1, recipient, ethers.sha256(payload))
@@ -769,6 +783,7 @@ describe('BridgeV2', function () {
       it('setSenderConfig owner can add to whitelist', async () => {
         const discount = randomBigInt(2);
         const sender = signer3;
+        // prettier-ignore
         await expect(sbridge.connect(owner).setSenderConfig(sender, discount, true))
           .to.emit(sbridge, 'SenderConfigChanged')
           .withArgs(sender, discount, true);
@@ -780,6 +795,7 @@ describe('BridgeV2', function () {
 
       it('setSenderConfig owner update', async () => {
         const discount = 0n;
+        // prettier-ignore
         await expect(sbridge.connect(owner).setSenderConfig(signer3, discount, false))
           .to.emit(sbridge, 'SenderConfigChanged')
           .withArgs(signer3, discount, false);
@@ -790,21 +806,22 @@ describe('BridgeV2', function () {
       });
 
       it('setSenderConfig reverts when called by not an owner', async () => {
+        // prettier-ignore
         await expect(sbridge.connect(deployer).setSenderConfig(ethers.Wallet.createRandom().address, 0, false))
           .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
           .withArgs(deployer.address);
       });
 
       it('setSenderConfig reverts when discount too big', async () => {
-        await expect(
-          sbridge.connect(owner).setSenderConfig(ethers.Wallet.createRandom().address, 100_01n, true)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_TooBigDiscount');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).setSenderConfig(ethers.Wallet.createRandom().address, 100_01n, true))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_TooBigDiscount');
       });
 
       it('setSenderConfig reverts when sender is zero address', async () => {
-        await expect(
-          sbridge.connect(owner).setSenderConfig(ethers.ZeroAddress, 0, false)
-        ).to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroSender');
+        // prettier-ignore
+        await expect(sbridge.connect(owner).setSenderConfig(ethers.ZeroAddress, 0, false))
+          .to.be.revertedWithCustomError(sbridge, 'BridgeV2_ZeroSender');
       });
     });
 
@@ -917,6 +934,7 @@ describe('BridgeV2', function () {
       });
 
       it('deliverAndHandle reverts when called by unauthorized caller', async () => {
+        // prettier-ignore
         await expect(dmailbox.connect(signer1).deliverAndHandle(payload, proof))
           .to.be.revertedWithCustomError(dmailbox, 'Mailbox_UnexpectedDestinationCaller')
           .withArgs(dCaller.address, signer1.address);
@@ -924,10 +942,9 @@ describe('BridgeV2', function () {
 
       it('handlePayload reverts when called by not a mailbox', async () => {
         const payloadStruct = decodePayload(payload);
-        await expect(dbridge.connect(signer1).handlePayload(payloadStruct)).to.be.revertedWithCustomError(
-          dbridge,
-          'BridgeV2_MailboxExpected'
-        );
+        // prettier-ignore
+        await expect(dbridge.connect(signer1).handlePayload(payloadStruct))
+          .to.be.revertedWithCustomError(dbridge, 'BridgeV2_MailboxExpected');
       });
 
       it('deliverAndHandle by authorized caller', async () => {
@@ -935,9 +952,11 @@ describe('BridgeV2', function () {
 
         const tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, proof);
         await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(payloadHash, dCaller.address, globalNonce, encode(['address'], [sbridge.address]), payload);
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC.address, amount);
@@ -982,9 +1001,11 @@ describe('BridgeV2', function () {
 
         tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, res.proof);
         await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(res.payloadHash, dCaller.address, globalNonce, encode(['address'], [sbridge.address]), payload);
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC.address, amount);
@@ -1031,6 +1052,7 @@ describe('BridgeV2', function () {
         // first time emit error, because rate limits not set for the new dLBTC
         let tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, proof);
         await expect(tx).to.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(payloadHash, dCaller.address, 1, sBridgeBytes, payload);
@@ -1045,6 +1067,7 @@ describe('BridgeV2', function () {
         // proof can be zero array, because message already delivered
         tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, '0x');
         await expect(tx).to.not.emit(dmailbox, 'MessageDelivered');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC2.address, amount);
@@ -1098,6 +1121,7 @@ describe('BridgeV2', function () {
 
         let tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, proof);
         await expect(tx).to.emit(dmailbox, 'MessageDelivered');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, newSrcChain, dLBTC.address, amount);
@@ -1153,13 +1177,18 @@ describe('BridgeV2', function () {
 
         const tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, proof);
         await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(payloadHash, dCaller.address, globalNonce, encode(['address'], [sbridge.address]), payload);
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC.address, amount);
-        await expect(tx).to.emit(dmailbox, 'MessageHandled').withArgs(payloadHash, dCaller.address, optionalData);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(dmailbox, 'MessageHandled')
+          .withArgs(payloadHash, dCaller.address, optionalData);
         await expect(tx).to.changeTokenBalance(dLBTC, recipient.address, amount);
 
         const dLbtcSupplyAfter = await dLBTC.totalSupply();
@@ -1185,13 +1214,18 @@ describe('BridgeV2', function () {
 
         tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, res.proof);
         await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(res.payloadHash, dCaller.address, globalNonce, encode(['address'], [sbridge.address]), payload);
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC.address, amount);
-        await expect(tx).to.emit(dmailbox, 'MessageHandled').withArgs(res.payloadHash, dCaller.address, optionalData);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(dmailbox, 'MessageHandled')
+          .withArgs(res.payloadHash, dCaller.address, optionalData);
         await expect(tx).to.changeTokenBalance(dLBTC, recipient.address, amount);
 
         const dLbtcSupplyAfter = await dLBTC.totalSupply();
@@ -1242,9 +1276,11 @@ describe('BridgeV2', function () {
 
         const tx = await dmailbox.connect(dCaller).deliverAndHandle(payload, proof);
         await expect(tx).to.not.emit(dmailbox, 'MessageHandleError');
+        // prettier-ignore
         await expect(tx)
           .to.emit(dmailbox, 'MessageDelivered')
           .withArgs(payloadHash, dCaller.address, globalNonce, encode(['address'], [sbridge.address]), payload);
+        // prettier-ignore
         await expect(tx)
           .to.emit(dbridge, 'WithdrawFromBridge')
           .withArgs(recipient.address, lChainId, dLBTC.address, amount);
@@ -1466,6 +1502,7 @@ describe('BridgeV2', function () {
         limit: randomBigInt(12),
         window: 86400n
       };
+      // prettier-ignore
       await expect(dbridge.connect(deployer).setTokenRateLimits(dLBTC, rateLimit))
         .to.be.revertedWithCustomError(sbridge, 'OwnableUnauthorizedAccount')
         .withArgs(deployer.address);
@@ -1480,7 +1517,10 @@ describe('BridgeV2', function () {
       rateLimits.set(dLBTC.address + lChainId, rateLimit);
 
       const tx = await dbridge.connect(owner).setTokenRateLimits(dLBTC, rateLimit);
-      await expect(tx).to.emit(dbridge, 'RateLimitsSet').withArgs(dLBTC, lChainId, rateLimit.limit, rateLimit.window);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(dbridge, 'RateLimitsSet')
+        .withArgs(dLBTC, lChainId, rateLimit.limit, rateLimit.window);
 
       const res = await dbridge.getTokenRateLimit(dLBTC.address, lChainId);
       expect(res[0]).to.be.eq(0n);
@@ -1496,6 +1536,7 @@ describe('BridgeV2', function () {
       rateLimits.set(dLBTC.address + newSrcChain, rateLimit);
 
       const tx = await dbridge.connect(owner).setTokenRateLimits(dLBTC, rateLimit);
+      // prettier-ignore
       await expect(tx)
         .to.emit(dbridge, 'RateLimitsSet')
         .withArgs(dLBTC, newSrcChain, rateLimit.limit, rateLimit.window);
@@ -1514,7 +1555,10 @@ describe('BridgeV2', function () {
       rateLimits.set(dLBTC2.address + lChainId, rateLimit);
 
       const tx = await dbridge.connect(owner).setTokenRateLimits(dLBTC2, rateLimit);
-      await expect(tx).to.emit(dbridge, 'RateLimitsSet').withArgs(dLBTC2, lChainId, rateLimit.limit, rateLimit.window);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(dbridge, 'RateLimitsSet')
+        .withArgs(dLBTC2, lChainId, rateLimit.limit, rateLimit.window);
 
       const res = await dbridge.getTokenRateLimit(dLBTC2, lChainId);
       expect(res[0]).to.be.eq(0n);
@@ -1601,6 +1645,7 @@ describe('BridgeV2', function () {
 
       let { proof, payloadHash } = await signPayload([notary], [true], payload);
       const tx = await dmailbox.connect(signer1).deliverAndHandle(payload, proof);
+      // prettier-ignore
       await expect(tx)
         .to.emit(dmailbox, 'MessageDelivered')
         .withArgs(payloadHash, signer1.address, nonce, sBridgeBytes, payload);

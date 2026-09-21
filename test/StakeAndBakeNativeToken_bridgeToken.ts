@@ -111,6 +111,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
       false
     );
     erc4626Depositor.address = await erc4626Depositor.getAddress();
+    // prettier-ignore
     await expect(stakeAndBakeForNativeToken.connect(owner).setDepositor(erc4626Depositor.address))
       .to.emit(stakeAndBakeForNativeToken, 'DepositorSet')
       .withArgs(erc4626Depositor.address);
@@ -196,6 +197,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
           amount: stakeAmount
         });
 
+        // prettier-ignore
         await expect(tx)
           .to.emit(vault, 'Transfer')
           .withArgs(ethers.ZeroAddress, signer1.address, expectedMinVaultTokenAmount);
@@ -329,6 +331,7 @@ describe('StakeAndBakeNativeToken_with_bridge_token_adapter', function () {
       stakeAndBakeData[0].proof = stakeAndBakeData[1].proof;
       const tx = await stakeAndBakeForNativeToken.connect(owner).batchStakeAndBake(stakeAndBakeData);
 
+      // prettier-ignore
       expect(await tx)
         .to.emit(stakeAndBakeForNativeToken, 'BatchStakeAndBakeReverted')
         .withArgs(0, anyValue, anyValue);

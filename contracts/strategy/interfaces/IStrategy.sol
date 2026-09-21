@@ -121,4 +121,8 @@ interface IStrategy {
     /// @param token ERC-20 to transfer (must not be the strategy share token itself).
     /// @param amount Amount in token native decimals.
     function requestFunding(IERC20 token, uint256 amount) external;
+
+    /// @notice Underlying ERC-20 used for NAV accounting and async redemption payout (same role as ERC-4626 `asset()`).
+    /// @return The underlying token.
+    function asset() external view returns (IERC20);
 }

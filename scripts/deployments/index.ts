@@ -1,5 +1,6 @@
 export * from './library';
 export * from './blacklist';
+export * from './bsa-deposit-adapter-mock';
 export * from './bridge';
 export * from './btcb-mock';
 export * from './consortium';
@@ -33,4 +34,7 @@ export * from './share-token';
 export * from './blocklist-oracle';
 export * from './merkle-allowlist-validator';
 export * from './shard';
+export * from './smart-accounts-registry';
+export * from './bsa-deposit-adapters';
+export * from './library';
 export * from './ccip-v2_0';

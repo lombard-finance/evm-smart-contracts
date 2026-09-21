@@ -53,43 +53,51 @@ describe('CBBTCPMM', function () {
 
   describe('Access Control', function () {
     it('should revert if withdrawal address is not set by the admin', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).setWithdrawalAddress(await signer1.getAddress()))
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.DEFAULT_ADMIN_ROLE());
     });
 
     it('should revert if stake limit is set by non-operator', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).setStakeLimit(100))
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.OPERATOR_ROLE());
     });
 
     it('should revert if pause is triggered by non-pauser', async function () {
+      // prettier-ignore
       await expect(pmm.pause())
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(deployer.address, await pmm.PAUSER_ROLE());
     });
 
     it('should revert if unpause is triggered by non-admin', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).unpause())
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.DEFAULT_ADMIN_ROLE());
     });
 
     it('should revert if withdrawCBBTC is triggered by non-admin', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).withdrawCBBTC(100))
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.DEFAULT_ADMIN_ROLE());
     });
 
     it('should revert if withdrawLBTC is triggered by non-admin', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).withdrawLBTC(100))
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.DEFAULT_ADMIN_ROLE());
     });
 
     it('should revert if contract is not paused', async function () {
-      await expect(pmm.unpause()).to.be.revertedWithCustomError(pmm, 'ExpectedPause');
+      // prettier-ignore
+      await expect(pmm.unpause())
+        .to.be.revertedWithCustomError(pmm, 'ExpectedPause');
     });
 
     describe('With Pauser', function () {
@@ -98,18 +106,25 @@ describe('CBBTCPMM', function () {
       });
 
       it('should pause the contract', async function () {
-        await expect(pmm.connect(pauser).pause()).to.emit(pmm, 'Paused').withArgs(pauser.address);
+        // prettier-ignore
+        await expect(pmm.connect(pauser).pause())
+          .to.emit(pmm, 'Paused')
+          .withArgs(pauser.address);
         expect(await pmm.paused()).to.be.true;
       });
 
       it('should unpause the contract', async function () {
         await pmm.connect(pauser).pause();
-        await expect(pmm.unpause()).to.emit(pmm, 'Unpaused').withArgs(deployer.address);
+        // prettier-ignore
+        await expect(pmm.unpause())
+          .to.emit(pmm, 'Unpaused')
+          .withArgs(deployer.address);
         expect(await pmm.paused()).to.be.false;
       });
     });
 
     it('should set the withdrawal address', async function () {
+      // prettier-ignore
       await expect(pmm.setWithdrawalAddress(withdrawalAddress.address))
         .to.emit(pmm, 'WithdrawalAddressSet')
         .withArgs(withdrawalAddress.address);
@@ -117,17 +132,24 @@ describe('CBBTCPMM', function () {
     });
 
     it('should set the stake limit', async function () {
-      await expect(pmm.connect(operator).setStakeLimit(100)).to.emit(pmm, 'StakeLimitSet').withArgs(100);
+      // prettier-ignore
+      await expect(pmm.connect(operator).setStakeLimit(100))
+        .to.emit(pmm, 'StakeLimitSet')
+        .withArgs(100);
       expect(await pmm.stakeLimit()).to.equal(100);
       expect(await pmm.remainingStake()).to.equal(100);
     });
 
     it('should set the relative fee', async function () {
-      await expect(pmm.setRelativeFee(100)).to.emit(pmm, 'RelativeFeeChanged').withArgs(1000, 100);
+      // prettier-ignore
+      await expect(pmm.setRelativeFee(100))
+        .to.emit(pmm, 'RelativeFeeChanged')
+        .withArgs(1000, 100);
       expect(await pmm.relativeFee()).to.equal(100);
     });
 
     it('should fail to set the relative fee if not admin', async function () {
+      // prettier-ignore
       await expect(pmm.connect(signer1).setRelativeFee(100))
         .to.be.revertedWithCustomError(pmm, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1.address, await pmm.DEFAULT_ADMIN_ROLE());
@@ -137,7 +159,9 @@ describe('CBBTCPMM', function () {
       const iface = {
         interface: ethers.Interface.from(['error BadCommission()'])
       };
-      await expect(pmm.setRelativeFee(10001)).to.be.revertedWithCustomError(iface, 'BadCommission');
+      // prettier-ignore
+      await expect(pmm.setRelativeFee(10001))
+        .to.be.revertedWithCustomError(iface, 'BadCommission');
     });
   });
 
@@ -167,6 +191,7 @@ describe('CBBTCPMM', function () {
 
       it('should allow swaps', async function () {
         await cbbtc.connect(signer1).approve(await pmm.getAddress(), ethers.parseUnits('11', 8));
+        // prettier-ignore
         await expect(pmm.connect(signer1).swapCBBTCToLBTC(ethers.parseUnits('11', 8)))
           .to.emit(cbbtc, 'Transfer')
           .withArgs(signer1.address, await pmm.getAddress(), ethers.parseUnits('11', 8))
@@ -182,10 +207,9 @@ describe('CBBTCPMM', function () {
 
       it('should fail to swap more than limit', async function () {
         await cbbtc.connect(signer1).approve(await pmm.getAddress(), ethers.parseUnits('130', 8));
-        await expect(pmm.connect(signer1).swapCBBTCToLBTC(ethers.parseUnits('130', 8))).to.be.revertedWithCustomError(
-          pmm,
-          'StakeLimitExceeded'
-        );
+        // prettier-ignore
+        await expect(pmm.connect(signer1).swapCBBTCToLBTC(ethers.parseUnits('130', 8)))
+          .to.be.revertedWithCustomError(pmm, 'StakeLimitExceeded');
       });
 
       it('should allow more swaps if limit is increased', async function () {
@@ -204,11 +228,13 @@ describe('CBBTCPMM', function () {
         await cbbtc.connect(signer1).approve(await pmm.getAddress(), ethers.parseUnits('30', 8));
         await pmm.connect(signer1).swapCBBTCToLBTC(ethers.parseUnits('30', 8));
 
+        // prettier-ignore
         await expect(pmm.withdrawCBBTC(1))
           .to.emit(cbbtc, 'Transfer')
           .withArgs(await pmm.getAddress(), await withdrawalAddress.getAddress(), 1);
         expect(await cbbtc.balanceOf(await withdrawalAddress.getAddress())).to.equal(1);
 
+        // prettier-ignore
         await expect(pmm.withdrawLBTC(1))
           .to.emit(lbtc, 'Transfer')
           .withArgs(await pmm.getAddress(), await withdrawalAddress.getAddress(), 1);
@@ -230,11 +256,15 @@ describe('CBBTCPMM', function () {
 
         it('should revert swaps', async function () {
           await cbbtc.connect(signer1).approve(await pmm.getAddress(), 30);
-          await expect(pmm.connect(signer1).swapCBBTCToLBTC(30)).to.be.revertedWithCustomError(pmm, 'EnforcedPause');
+          // prettier-ignore
+          await expect(pmm.connect(signer1).swapCBBTCToLBTC(30))
+            .to.be.revertedWithCustomError(pmm, 'EnforcedPause');
         });
 
         it('should revert withdrawals', async function () {
-          await expect(pmm.withdrawCBBTC(1)).to.be.revertedWithCustomError(pmm, 'EnforcedPause');
+          // prettier-ignore
+          await expect(pmm.withdrawCBBTC(1))
+            .to.be.revertedWithCustomError(pmm, 'EnforcedPause');
         });
       });
     });

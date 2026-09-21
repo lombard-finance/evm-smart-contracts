@@ -45,6 +45,7 @@ describe('DepositNotarizationBlacklist', function () {
       const { blacklist, otherAccount } = await loadFixture(deployBlacklist);
       const blacklistByOtherAccount = blacklist.connect(otherAccount);
       const aTxId = hre.ethers.sha256(new Uint8Array([2]));
+      // prettier-ignore
       await expect(blacklistByOtherAccount.addToBlacklist(aTxId, [0]))
         .to.be.revertedWithCustomError(blacklistByOtherAccount, 'AccessControlUnauthorizedAccount')
         .withArgs(otherAccount.address, await blacklistByOtherAccount.ADD_BLACKLIST_ROLE());
@@ -54,6 +55,7 @@ describe('DepositNotarizationBlacklist', function () {
       const { blacklist, otherAccount } = await loadFixture(deployBlacklist);
       const blacklistByOtherAccount = blacklist.connect(otherAccount);
       const aTxId = hre.ethers.sha256(new Uint8Array([2]));
+      // prettier-ignore
       await expect(blacklistByOtherAccount.removeFromBlacklist(aTxId, [0]))
         .to.be.revertedWithCustomError(blacklistByOtherAccount, 'AccessControlUnauthorizedAccount')
         .withArgs(otherAccount.address, await blacklistByOtherAccount.REMOVE_BLACKLIST_ROLE());
@@ -71,6 +73,7 @@ describe('DepositNotarizationBlacklist', function () {
       const legitTxId = hre.ethers.sha256(new Uint8Array([2]));
       const legitVout = 0;
 
+      // prettier-ignore
       await expect(blacklistByAdder.addToBlacklist(blockTxId, [blockVout]))
         .to.emit(blacklist, 'Blacklisted')
         .withArgs(blockTxId, blockVout, blacklistAdder.address);
@@ -101,6 +104,7 @@ describe('DepositNotarizationBlacklist', function () {
 
       // Remove from blacklist
       const blacklistByRemover = blacklist.connect(blacklistRemover);
+      // prettier-ignore
       await expect(blacklistByRemover.removeFromBlacklist(blockTxId, [toClearVout]))
         .to.emit(blacklist, 'Cleared')
         .withArgs(blockTxId, toClearVout, blacklistRemover.address);
@@ -126,6 +130,7 @@ describe('DepositNotarizationBlacklist', function () {
       expect(await blacklist.isBlacklisted(blockTxId, blockedVout)).to.be.true;
 
       // Check revert on adding again
+      // prettier-ignore
       await expect(blacklistByAdder.addToBlacklist(blockTxId, [blockedVout]))
         .to.revertedWithCustomError(blacklist, 'AlreadyBlacklisted')
         .withArgs(blockTxId, blockedVout);
@@ -142,6 +147,7 @@ describe('DepositNotarizationBlacklist', function () {
 
       // Revert on remove from blacklist on initial cleared state
       const blacklistByRemover = blacklist.connect(blacklistRemover);
+      // prettier-ignore
       await expect(blacklistByRemover.removeFromBlacklist(blockTxId, [blockedVout]))
         .to.revertedWithCustomError(blacklist, 'AlreadyCleared')
         .withArgs(blockTxId, blockedVout);
@@ -154,6 +160,7 @@ describe('DepositNotarizationBlacklist', function () {
       expect(await blacklist.isBlacklisted(blockTxId, blockedVout)).to.be.false;
 
       // Revert on clearing again
+      // prettier-ignore
       await expect(blacklistByRemover.removeFromBlacklist(blockTxId, [blockedVout]))
         .to.revertedWithCustomError(blacklist, 'AlreadyCleared')
         .withArgs(blockTxId, blockedVout);

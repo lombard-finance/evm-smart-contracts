@@ -11,6 +11,7 @@ task('upgrade-proxy', 'Upgrades proxy contract')
   .addOptionalParam('timelockSalt', 'The salt to use for the upgrade')
   .addOptionalParam('libraries', 'Comma-separated linked libraries as LibraryName:address', '')
   .addParam('calldata', 'The calldata to execute during upgrade', '0x')
+  .addOptionalParam('externalLibs', 'The external libs to be linked to the contract')
   .addFlag('populate', 'Show tx data to execute later')
   .setAction(async (taskArgs, hre) => {
     const {

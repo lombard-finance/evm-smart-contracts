@@ -60,6 +60,7 @@ describe.skip('FBTCPartnerVault', function () {
     it('should be able to set a stake limit as operator', async function () {
       const stakeLimit = 20;
       await partnerVault.grantRole(operatorRoleHash, signer1.address);
+      // prettier-ignore
       await expect(partnerVault.connect(signer1).setStakeLimit(stakeLimit))
         .to.emit(partnerVault, 'StakeLimitSet')
         .withArgs(stakeLimit);
@@ -118,6 +119,7 @@ describe.skip('FBTCPartnerVault', function () {
       const mintAmount = 10;
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1).approve(await partnerVault.getAddress(), mintAmount);
+      // prettier-ignore
       expect(await partnerVault.connect(signer1).mint(mintAmount))
         .to.emit(fbtc, 'Transfer')
         .withArgs(signer1.address, await partnerVault.getAddress(), mintAmount)
@@ -132,6 +134,7 @@ describe.skip('FBTCPartnerVault', function () {
       await fbtc.mint(signer1.address, mintAmount);
       await partnerVault.setAllowMintLbtc(false);
       await fbtc.connect(signer1).approve(await partnerVault.getAddress(), mintAmount);
+      // prettier-ignore
       expect(await partnerVault.connect(signer1).mint(mintAmount))
         .to.emit(fbtc, 'Transfer')
         .withArgs(signer1.address, await partnerVault.getAddress(), mintAmount)
@@ -148,22 +151,24 @@ describe.skip('FBTCPartnerVault', function () {
       const mintAmount = 10;
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1).approve(await partnerVault.getAddress(), mintAmount);
-      await expect(partnerVault.connect(signer1).mint(0)).to.be.revertedWithCustomError(partnerVault, 'ZeroAmount');
+      // prettier-ignore
+      await expect(partnerVault.connect(signer1).mint(0))
+        .to.be.revertedWithCustomError(partnerVault, 'ZeroAmount');
     });
     it('should not be able to go over the stake limit', async function () {
       const mintAmount = oneLbtc + oneLbtc;
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1).approve(await partnerVault.getAddress(), mintAmount);
-      await expect(partnerVault.connect(signer1).mint(mintAmount)).to.be.revertedWithCustomError(
-        partnerVault,
-        'StakeLimitExceeded'
-      );
+      // prettier-ignore
+      await expect(partnerVault.connect(signer1).mint(mintAmount))
+        .to.be.revertedWithCustomError(partnerVault, 'StakeLimitExceeded');
     });
     it('should be able to delete a withdrawal request as an operator', async function () {
       const mintAmount = 10;
       await partnerVault.grantRole(operatorRoleHash, deployer.address);
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1)['approve(address,uint256)'](await partnerVault.getAddress(), mintAmount);
+      // prettier-ignore
       expect(await partnerVault.connect(signer1)['mint(uint256)'](mintAmount))
         .to.emit(fbtc, 'Transfer')
         .withArgs(signer1.address, await partnerVault.getAddress(), mintAmount)
@@ -184,6 +189,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       await expect(
         partnerVault.finalizeBurn(
           signer1.address,
@@ -191,13 +197,15 @@ describe.skip('FBTCPartnerVault', function () {
           '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
           0
         )
-      ).to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
+      )
+        .to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
     });
     it('should not be able to try and delete a withdrawal request as anyone else', async function () {
       const mintAmount = 10;
       await partnerVault.grantRole(operatorRoleHash, deployer.address);
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1)['approve(address,uint256)'](await partnerVault.getAddress(), mintAmount);
+      // prettier-ignore
       expect(await partnerVault.connect(signer1)['mint(uint256)'](mintAmount))
         .to.emit(fbtc, 'Transfer')
         .withArgs(signer1.address, await partnerVault.getAddress(), mintAmount)
@@ -230,6 +238,7 @@ describe.skip('FBTCPartnerVault', function () {
       await partnerVault.grantRole(operatorRoleHash, deployer.address);
       await fbtc.mint(signer1.address, mintAmount);
       await fbtc.connect(signer1)['approve(address,uint256)'](await partnerVault.getAddress(), mintAmount);
+      // prettier-ignore
       expect(await partnerVault.connect(signer1)['mint(uint256)'](mintAmount))
         .to.emit(fbtc, 'Transfer')
         .withArgs(signer1.address, await partnerVault.getAddress(), mintAmount)
@@ -263,6 +272,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       expect(
         await partnerVault.finalizeBurn(
           signer1.address,
@@ -284,6 +294,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       expect(
         await partnerVault.finalizeBurn(
           signer1.address,
@@ -305,6 +316,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       expect(
         await partnerVault.finalizeBurn(
           signer1.address,
@@ -323,6 +335,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       expect(
         await partnerVault.finalizeBurn(
           signer1.address,
@@ -337,6 +350,7 @@ describe.skip('FBTCPartnerVault', function () {
         .withArgs(await partnerVault.getAddress(), signer1.address, amount);
     });
     it('should not be able to burn more LBTC than was minted', async function () {
+      // prettier-ignore
       await expect(
         partnerVault.initializeBurn(
           signer1.address,
@@ -344,9 +358,11 @@ describe.skip('FBTCPartnerVault', function () {
           '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
           0
         )
-      ).to.be.revertedWithCustomError(partnerVault, 'InsufficientFunds');
+      )
+        .to.be.revertedWithCustomError(partnerVault, 'InsufficientFunds');
     });
     it('should not be able to finalize a burn without initiating one', async function () {
+      // prettier-ignore
       await expect(
         partnerVault.finalizeBurn(
           signer1.address,
@@ -354,7 +370,8 @@ describe.skip('FBTCPartnerVault', function () {
           '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
           0
         )
-      ).to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
+      )
+        .to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
     });
     it('should not be able to finalize burn for a mismatched recipient', async function () {
       await partnerVault.initializeBurn(
@@ -363,6 +380,7 @@ describe.skip('FBTCPartnerVault', function () {
         '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
         0
       );
+      // prettier-ignore
       await expect(
         partnerVault.finalizeBurn(
           signer2.address,
@@ -370,7 +388,8 @@ describe.skip('FBTCPartnerVault', function () {
           '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
           0
         )
-      ).to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
+      )
+        .to.be.revertedWithCustomError(partnerVault, 'NoWithdrawalInitiated');
     });
   });
   describe('FBTC unlocking without prior mint', function () {
@@ -383,6 +402,7 @@ describe.skip('FBTCPartnerVault', function () {
       await fbtc.mint(signer1.address, mintAmount);
     });
     it('should not be able to burn LBTC if none was minted', async function () {
+      // prettier-ignore
       await expect(
         partnerVault.initializeBurn(
           signer1.address,
@@ -390,7 +410,8 @@ describe.skip('FBTCPartnerVault', function () {
           '0x65d7a28e3265b37a6474929f336521b332c1681b933f6cb9f3376673440d862a',
           0
         )
-      ).to.be.revertedWithCustomError(partnerVault, 'InsufficientFunds');
+      )
+        .to.be.revertedWithCustomError(partnerVault, 'InsufficientFunds');
     });
   });
 });

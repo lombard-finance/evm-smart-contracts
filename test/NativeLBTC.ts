@@ -579,6 +579,7 @@ describe('NativeLBTC', function () {
       });
 
       it('toggleRedeemsForBtc() owner can enable', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(owner).toggleRedeemsForBtc())
           .to.emit(assetRouter, 'AssetRouter_RedeemEnabled')
           .withArgs(nativeLbtc.address, true);
@@ -586,6 +587,7 @@ describe('NativeLBTC', function () {
       });
 
       it('toggleRedeemsForBtc() owner can disable', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(owner).toggleRedeemsForBtc())
           .to.emit(assetRouter, 'AssetRouter_RedeemEnabled')
           .withArgs(nativeLbtc.address, false);
@@ -593,6 +595,7 @@ describe('NativeLBTC', function () {
       });
 
       it('toggleRedeemsForBtc() reverts when called by not an owner', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).toggleRedeemsForBtc())
           .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -632,6 +635,7 @@ describe('NativeLBTC', function () {
         });
 
         it(`${role.name}: grantRole() owner can assign new ${role.name}`, async function () {
+          // prettier-ignore
           await expect(nativeLbtc.connect(owner).grantRole(await role.role(), newRole.address))
             .to.emit(nativeLbtc, 'RoleGranted')
             .withArgs(await role.role(), newRole.address, owner.address);
@@ -643,6 +647,7 @@ describe('NativeLBTC', function () {
         });
 
         it(`${role.name}: revokeRole() owner can revoke role`, async function () {
+          // prettier-ignore
           await expect(nativeLbtc.connect(owner).revokeRole(await role.role(), newRole.address))
             .to.emit(nativeLbtc, 'RoleRevoked')
             .withArgs(await role.role(), newRole.address, owner.address);
@@ -655,12 +660,14 @@ describe('NativeLBTC', function () {
       });
 
       it('grantRole() reverts when called by not an owner', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).grantRole(await nativeLbtc.CLAIMER_ROLE(), signer1))
           .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
       });
 
       it('revokeRole() reverts when called by not an owner', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).revokeRole(await nativeLbtc.CLAIMER_ROLE(), claimer))
           .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -701,6 +708,7 @@ describe('NativeLBTC', function () {
       values.forEach(function (role) {
         it(`${role.setter}() owner can set ${role.name}`, async function () {
           // @ts-ignore
+          // prettier-ignore
           await expect(nativeLbtc.connect(owner)[role.setter](newRole))
             .to.emit(nativeLbtc, role.event)
             .withArgs(role.defaultAccount(), newRole.address);
@@ -713,6 +721,7 @@ describe('NativeLBTC', function () {
 
         it(`${role.setter}() reverts when called by not an owner`, async function () {
           // @ts-ignore
+          // prettier-ignore
           await expect(nativeLbtc.connect(newRole)[role.setter](ethers.Wallet.createRandom().address))
             .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
             .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -721,10 +730,9 @@ describe('NativeLBTC', function () {
         if (!role.canBeZero) {
           it(`${role.setter}() reverts when set to 0 address`, async function () {
             // @ts-ignore
-            await expect(nativeLbtc.connect(owner)[role.setter](ethers.ZeroAddress)).to.revertedWithCustomError(
-              nativeLbtc,
-              'ZeroAddress'
-            );
+            // prettier-ignore
+            await expect(nativeLbtc.connect(owner)[role.setter](ethers.ZeroAddress))
+              .to.revertedWithCustomError(nativeLbtc, 'ZeroAddress');
           });
         }
       });
@@ -747,7 +755,10 @@ describe('NativeLBTC', function () {
         const newName = 'NewName';
         const newSymbol = 'NewSymbol';
         const tx = await nativeLbtc.connect(owner).changeNameAndSymbol(newName, newSymbol);
-        await expect(tx).to.emit(nativeLbtc, 'NameAndSymbolChanged').withArgs(newName, newSymbol);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'NameAndSymbolChanged')
+          .withArgs(newName, newSymbol);
 
         expect(await nativeLbtc.name()).to.be.eq(newName);
         expect(await nativeLbtc.symbol()).to.be.eq(newSymbol);
@@ -758,6 +769,7 @@ describe('NativeLBTC', function () {
         const symbol = await nativeLbtc.symbol();
         const newName = name + ' V1';
         const newSymbol = symbol + 'v1';
+        // prettier-ignore
         await expect(nativeLbtc.connect(owner).changeNameAndSymbol(newName, newSymbol))
           .to.emit(nativeLbtc, 'NameAndSymbolChanged')
           .withArgs(newName, newSymbol);
@@ -787,6 +799,7 @@ describe('NativeLBTC', function () {
       it('changeNameAndSymbol() reverts when called by not an owner', async function () {
         const newName = 'NewName';
         const newSymbol = 'NewSymbol';
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).changeNameAndSymbol(newName, newSymbol))
           .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -855,8 +868,14 @@ describe('NativeLBTC', function () {
           const sender = arg.msgSender();
           // @ts-ignore
           const tx = await nativeLbtc.connect(sender).mintV1(payload, proof);
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(recipient, payloadHash, payload);
-          await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(recipient, payloadHash, payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'Transfer')
+            .withArgs(ethers.ZeroAddress, recipient, amount);
           await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
           const totalSupplyAfter = await nativeLbtc.totalSupply();
           expect(totalSupplyAfter - totalSupplyBefore).to.be.eq(amount);
@@ -873,13 +892,17 @@ describe('NativeLBTC', function () {
 
         // report deposit
         const reportId = ethers.randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(reporter).reportDeposits(reportId, [depositId], [cubistProof]))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
 
         // @ts-ignore
         const tx = nativeLbtc.connect(signer1)['mintV1(bytes,bytes)'](payload, proof);
-        await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount);
         expect(await bascule.depositHistory(depositId)).to.be.eq(2); //WITHDRAWN
         const totalSupplyAfter = await nativeLbtc.totalSupply();
@@ -974,10 +997,9 @@ describe('NativeLBTC', function () {
 
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
         // @ts-ignore
-        await expect(nativeLbtc.connect(signer1)['mintV1(bytes,bytes)'](payload, proof)).to.be.revertedWithCustomError(
-          bascule,
-          'WithdrawalFailedValidation'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1)['mintV1(bytes,bytes)'](payload, proof))
+          .to.be.revertedWithCustomError(bascule, 'WithdrawalFailedValidation');
       });
 
       it('mintV1() reverts when payload has been used', async function () {
@@ -985,19 +1007,18 @@ describe('NativeLBTC', function () {
         await nativeLbtc.connect(owner).changeBascule(ethers.ZeroAddress);
         await nativeLbtc.connect(signer1).mintV1(payload, proof);
         // @ts-ignore
-        await expect(
-          nativeLbtc.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n })
-        ).to.be.revertedWithCustomError(nativeLbtc, 'PayloadAlreadyUsed');
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n }))
+          .to.be.revertedWithCustomError(nativeLbtc, 'PayloadAlreadyUsed');
       });
 
       it('mintV1() reverts when paused', async function () {
         await nativeLbtc.connect(pauser).pauseTransfers();
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
         // @ts-ignore
-        await expect(nativeLbtc.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
-          nativeLbtc,
-          'EnforcedPause'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).mintV1(payload, proof))
+          .to.be.revertedWithCustomError(nativeLbtc, 'EnforcedPause');
       });
 
       it('mintV1() reverts when payload type is invalid', async function () {
@@ -1009,6 +1030,7 @@ describe('NativeLBTC', function () {
           randomBigInt(8),
           encode(['uint256'], [randomBigInt(8)]) //txId
         );
+        // prettier-ignore
         await expect(nativeLbtc.mintV1(payload, proof))
           .to.revertedWithCustomError(nativeLbtc, 'InvalidAction')
           .withArgs(DEPOSIT_BTC_ACTION_V1, DEPOSIT_BTC_ACTION_V0);
@@ -1069,10 +1091,20 @@ describe('NativeLBTC', function () {
               .connect(claimer)
               // @ts-ignore
               .mintV1WithFee(payload, proof, feeApprovalPayload, userSignature);
-            await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(recipient, payloadHash, payload);
-            await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(appliedFee, userSignature);
-            await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient.address, amount);
+            // prettier-ignore
+            await expect(tx)
+              .to.emit(nativeLbtc, 'MintProofConsumed')
+              .withArgs(recipient, payloadHash, payload);
+            // prettier-ignore
+            await expect(tx)
+              .to.emit(nativeLbtc, 'FeeCharged')
+              .withArgs(appliedFee, userSignature);
+            // prettier-ignore
+            await expect(tx)
+              .to.emit(nativeLbtc, 'Transfer')
+              .withArgs(ethers.ZeroAddress, recipient.address, amount);
             if (appliedFee > 0n) {
+              // prettier-ignore
               await expect(tx)
                 .to.emit(nativeLbtc, 'Transfer')
                 .withArgs(recipient.address, treasury.address, appliedFee);
@@ -1100,7 +1132,10 @@ describe('NativeLBTC', function () {
           const { payload, proof } = await defaultData(recipient, amount);
           // @ts-ignore
           const tx = await nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature);
-          await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(appliedFee, userSignature);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'FeeCharged')
+            .withArgs(appliedFee, userSignature);
         }
       });
 
@@ -1120,18 +1155,31 @@ describe('NativeLBTC', function () {
 
         // report deposit
         const reportId = ethers.randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(reporter).reportDeposits(reportId, [depositId], [cubistProof]))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
 
         // @ts-ignore
         const tx = await nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature);
-        await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(recipient, payloadHash, payload);
-        await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(appliedFee, userSignature);
-        await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(ethers.ZeroAddress, recipient.address, amount);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'MintProofConsumed')
+          .withArgs(recipient, payloadHash, payload);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'FeeCharged')
+          .withArgs(appliedFee, userSignature);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, recipient.address, amount);
         expect(await bascule.depositHistory(depositId)).to.be.eq(2); //WITHDRAWN
         if (appliedFee > 0n) {
-          await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(recipient.address, treasury.address, appliedFee);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'Transfer')
+            .withArgs(recipient.address, treasury.address, appliedFee);
         }
         await expect(tx).to.changeTokenBalance(nativeLbtc, recipient, amount - appliedFee);
         await expect(tx).to.changeTokenBalance(nativeLbtc, treasury, appliedFee);
@@ -1143,6 +1191,7 @@ describe('NativeLBTC', function () {
         const { payload, proof } = await defaultData();
         const feeApprovalPayload = getPayloadForAction([1, snapshotTimestamp], 'feeApproval');
         const userSignature = await getFeeTypedMessage(signer1, nativeLbtc, 1, snapshotTimestamp);
+        // prettier-ignore
         await expect(nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(nativeLbtc, 'UserSignatureExpired')
           .withArgs(snapshotTimestamp);
@@ -1150,28 +1199,25 @@ describe('NativeLBTC', function () {
 
       it('mintV1WithFee() reverts when mint payload type is invalid', async function () {
         const { feeApprovalPayload, userSignature } = await defaultData();
-        await expect(
-          nativeLbtc
-            .connect(claimer)
-            // @ts-ignore
-            .mintV1WithFee(feeApprovalPayload, userSignature, feeApprovalPayload, userSignature)
-        )
+        // prettier-ignore
+        // @ts-ignore
+        await expect(nativeLbtc.connect(claimer).mintV1WithFee(feeApprovalPayload, userSignature, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(nativeLbtc, 'InvalidAction')
           .withArgs(DEPOSIT_BTC_ACTION_V1, FEE_APPROVAL_ACTION);
       });
 
       it('mintV1WithFee() reverts when fee payload type is invalid', async function () {
         const { payload, proof } = await defaultData();
-        await expect(
-          // @ts-ignore
-          nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, payload, proof)
-        )
+        // prettier-ignore
+        // @ts-ignore
+        await expect(nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, payload, proof))
           .to.revertedWithCustomError(nativeLbtc, 'InvalidAction')
           .withArgs(FEE_APPROVAL_ACTION, DEPOSIT_BTC_ACTION_V1);
       });
 
       it('mintV1WithFee() reverts when called by not a claimer', async function () {
         const { payload, proof, feeApprovalPayload, userSignature } = await defaultData();
+        // prettier-ignore
         // @ts-ignore
         await expect(nativeLbtc.connect(signer1).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature))
           .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
@@ -1183,28 +1229,28 @@ describe('NativeLBTC', function () {
         const fee = amount + 1n;
         const { payload, proof, feeApprovalPayload, userSignature } = await defaultData(signer1, amount, fee);
         await assetRouter.connect(operator).setMaxMintCommission(nativeLbtc.address, fee);
-        await expect(
-          // @ts-ignore
-          nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature)
-        ).to.revertedWithCustomError(nativeLbtc, 'FeeGreaterThanAmount');
+        // prettier-ignore
+        // @ts-ignore
+        await expect(nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature))
+          .to.revertedWithCustomError(nativeLbtc, 'FeeGreaterThanAmount');
       });
 
       it('mintV1WithFee() reverts when fee approve signed by other account', async function () {
         const { payload, proof, feeApprovalPayload } = await defaultData();
         const userSignature = await getFeeTypedMessage(claimer, nativeLbtc, 1, snapshotTimestamp + DAY);
-        await expect(
-          // @ts-ignore
-          nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature)
-        ).to.revertedWithCustomError(nativeLbtc, 'InvalidFeeApprovalSignature');
+        // prettier-ignore
+        // @ts-ignore
+        await expect(nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature))
+          .to.revertedWithCustomError(nativeLbtc, 'InvalidFeeApprovalSignature');
       });
 
       it('mintV1WithFee() reverts when fee signature doesnt match payload', async function () {
         const { payload, proof, feeApprovalPayload } = await defaultData();
         const userSignature = await getFeeTypedMessage(signer1, nativeLbtc, 2, snapshotTimestamp + DAY);
-        await expect(
-          // @ts-ignore
-          nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature)
-        ).to.revertedWithCustomError(nativeLbtc, 'InvalidFeeApprovalSignature');
+        // prettier-ignore
+        // @ts-ignore
+        await expect(nativeLbtc.connect(claimer).mintV1WithFee(payload, proof, feeApprovalPayload, userSignature))
+          .to.revertedWithCustomError(nativeLbtc, 'InvalidFeeApprovalSignature');
       });
     });
 
@@ -1225,18 +1271,19 @@ describe('NativeLBTC', function () {
         });
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
-          await expect(
-            nativeLbtc.connect(minter).batchMint([signer1.address], [amount1, amount2])
-          ).to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
+          // prettier-ignore
+          await expect(nativeLbtc.connect(minter).batchMint([signer1.address], [amount1, amount2]))
+            .to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
         });
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
-          await expect(
-            nativeLbtc.connect(minter).batchMint([signer1.address, signer2.address], [amount1])
-          ).to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
+          // prettier-ignore
+          await expect(nativeLbtc.connect(minter).batchMint([signer1.address, signer2.address], [amount1]))
+            .to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
         });
 
         it('batchMint() reverts when called by not a minter', async function () {
+          // prettier-ignore
           await expect(nativeLbtc.connect(signer1).batchMint([signer1.address], [amount1]))
             .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
             .withArgs(signer1.address, await nativeLbtc.MINTER_ROLE());
@@ -1268,9 +1315,18 @@ describe('NativeLBTC', function () {
           const tx = await nativeLbtc
             .connect(signer1)
             .batchMintV1([data1.payload, data2.payload, data3.payload], [data1.proof, data2.proof, data3.proof]);
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer1, data1.payloadHash, data1.payload);
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer2, data2.payloadHash, data2.payload);
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer3, data3.payloadHash, data3.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer1, data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer2, data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer3, data3.payloadHash, data3.payload);
           await expect(tx).changeTokenBalances(nativeLbtc, [signer1, signer2, signer3], [amount1, amount2, amount3]);
         });
 
@@ -1281,10 +1337,22 @@ describe('NativeLBTC', function () {
               [data1.payload, data1.payload, data2.payload, data2.payload],
               [data1.proof, data1.proof, data2.proof, data2.proof]
             );
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer1, data1.payloadHash, data1.payload);
-          await expect(tx).to.emit(nativeLbtc, 'BatchMintSkipped').withArgs(data1.payloadHash, data1.payload);
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer2, data2.payloadHash, data2.payload);
-          await expect(tx).to.emit(nativeLbtc, 'BatchMintSkipped').withArgs(data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer1, data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'BatchMintSkipped')
+            .withArgs(data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer2, data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'BatchMintSkipped')
+            .withArgs(data2.payloadHash, data2.payload);
           await expect(tx).changeTokenBalances(nativeLbtc, [signer1, signer2], [amount1, amount2]);
         });
 
@@ -1298,6 +1366,7 @@ describe('NativeLBTC', function () {
             encode(['uint256'], [randomBigInt(8)]) //txId
           );
 
+          // prettier-ignore
           await expect(
             nativeLbtc
               .connect(signer1)
@@ -1308,15 +1377,15 @@ describe('NativeLBTC', function () {
         });
 
         it('batchMintV1() reverts when there is less payloads than proofs', async function () {
-          await expect(
-            nativeLbtc.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof])
-          ).to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
+          // prettier-ignore
+          await expect(nativeLbtc.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof]))
+            .to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when there is more payloads than proofs', async function () {
-          await expect(
-            nativeLbtc.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof])
-          ).to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
+          // prettier-ignore
+          await expect(nativeLbtc.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof]))
+            .to.be.revertedWithCustomError(nativeLbtc, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when paused', async function () {
@@ -1370,13 +1439,31 @@ describe('NativeLBTC', function () {
             [data1.feeApprovalPayload, data1.feeApprovalPayload, data2.feeApprovalPayload, data2.feeApprovalPayload],
             [data1.userSignature, data1.userSignature, data2.userSignature, data2.userSignature]
           );
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer1, data1.payloadHash, data1.payload);
-          await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(maxFee, data1.userSignature);
-          await expect(tx).to.emit(nativeLbtc, 'BatchMintSkipped').withArgs(data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer1, data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'FeeCharged')
+            .withArgs(maxFee, data1.userSignature);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'BatchMintSkipped')
+            .withArgs(data1.payloadHash, data1.payload);
 
-          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer2, data2.payloadHash, data2.payload);
-          await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(maxFee, data2.userSignature);
-          await expect(tx).to.emit(nativeLbtc, 'BatchMintSkipped').withArgs(data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'MintProofConsumed')
+            .withArgs(signer2, data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'FeeCharged')
+            .withArgs(maxFee, data2.userSignature);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(nativeLbtc, 'BatchMintSkipped')
+            .withArgs(data2.payloadHash, data2.payload);
           await expect(tx).changeTokenBalances(nativeLbtc, [signer1, signer2], [amount1 - maxFee, amount2 - maxFee]);
           await expect(tx).changeTokenBalance(nativeLbtc, treasury, maxFee * 2n);
         });
@@ -1627,6 +1714,7 @@ describe('NativeLBTC', function () {
           );
 
           const tx = await nativeLbtc.connect(signer1).redeemForBtc(arg.scriptPubKey, redeemAmount);
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, assetRouter.address, ASSETS_MODULE_ADDRESS, payload);
@@ -1645,14 +1733,15 @@ describe('NativeLBTC', function () {
       });
 
       it('redeemForBtc() reverts when it is off', async function () {
+        // prettier-ignore
         await expect(nativeLbtc.connect(owner).toggleRedeemsForBtc())
           .to.emit(assetRouter, 'AssetRouter_RedeemEnabled')
           .withArgs(nativeLbtc.address, false);
         const amount = 100_000_000n;
         await nativeLbtc.connect(minter).mint(signer1.address, amount);
-        await expect(
-          nativeLbtc.connect(signer1).redeemForBtc('0x00143dee6158aac9b40cd766b21a1eb8956e99b1ff03', amount)
-        ).to.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).redeemForBtc('0x00143dee6158aac9b40cd766b21a1eb8956e99b1ff03', amount))
+          .to.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
       });
 
       it('redeemForBtc() reverts when amount < toNativeCommission', async function () {
@@ -1662,6 +1751,7 @@ describe('NativeLBTC', function () {
         await assetRouter.connect(owner).changeToNativeCommission(nativeLbtc.address, toNativeCommission);
         const amount = toNativeCommission - 1n;
 
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).redeemForBtc('0x00143dee6158aac9b40cd766b21a1eb8956e99b1ff03', amount))
           .to.be.revertedWithCustomError(assetRouter, 'AmountLessThanCommission')
           .withArgs(toNativeCommission);
@@ -1684,6 +1774,7 @@ describe('NativeLBTC', function () {
         // Now 'amount' is just above the dust limit. Let's use an amount 1 less than this.
         const amountJustBelowDustLimit = amount - 1n;
         await nativeLbtc.connect(minter).mint(signer1.address, amountJustBelowDustLimit);
+        // prettier-ignore
         await expect(nativeLbtc.connect(signer1).redeemForBtc(p2wsh, amountJustBelowDustLimit))
           .to.be.revertedWithCustomError(assetRouter, 'AmountBelowMinLimit')
           .withArgs(amountJustBelowDustLimit - toNativeCommission + 1n);
@@ -1693,42 +1784,47 @@ describe('NativeLBTC', function () {
         const amount = 100_000_000n;
         const p2sh = '0xa914aec38a317950a98baa9f725c0cb7e50ae473ba2f87';
         await nativeLbtc.connect(minter).mint(signer1.address, amount);
-        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2sh, amount)).to.be.revertedWithCustomError(
-          assetRouter,
-          'ScriptPubkeyUnsupported'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2sh, amount))
+          .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
       it('redeemForBtc() reverts with P2PKH', async () => {
         const amount = 100_000_000n;
         const p2pkh = '0x76a914aec38a317950a98baa9f725c0cb7e50ae473ba2f88ac';
         await nativeLbtc.connect(minter).mint(signer1.address, amount);
-        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2pkh, amount)).to.be.revertedWithCustomError(
-          assetRouter,
-          'ScriptPubkeyUnsupported'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2pkh, amount))
+          .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
       it('redeemForBtc() reverts with P2PK', async () => {
         const amount = 100_000_000n;
         const p2pk =
-          '0x4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac';
+          '0x' +
+          '4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61' +
+          'deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac';
         await nativeLbtc.connect(minter).mint(signer1.address, amount);
-        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2pk, amount)).to.be.revertedWithCustomError(
-          assetRouter,
-          'ScriptPubkeyUnsupported'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2pk, amount))
+          .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
 
       it('redeemForBtc() reverts with P2MS', async () => {
         const amount = 100_000_000n;
         const p2ms =
-          '0x524104d81fd577272bbe73308c93009eec5dc9fc319fc1ee2e7066e17220a5d47a18314578be2faea34b9f1f8ca078f8621acd4bc22897b03daa422b9bf56646b342a24104ec3afff0b2b66e8152e9018fe3be3fc92b30bf886b3487a525997d00fd9da2d012dce5d5275854adc3106572a5d1e12d4211b228429f5a7b2f7ba92eb0475bb14104b49b496684b02855bc32f5daefa2e2e406db4418f3b86bca5195600951c7d918cdbe5e6d3736ec2abf2dd7610995c3086976b2c0c7b4e459d10b34a316d5a5e753ae';
+          '0x' +
+          '524104d81fd577272bbe73308c93009eec5dc9fc319fc1ee2e7066e17220a5d4' +
+          '7a18314578be2faea34b9f1f8ca078f8621acd4bc22897b03daa422b9bf56646' +
+          'b342a24104ec3afff0b2b66e8152e9018fe3be3fc92b30bf886b3487a525997d' +
+          '00fd9da2d012dce5d5275854adc3106572a5d1e12d4211b228429f5a7b2f7ba9' +
+          '2eb0475bb14104b49b496684b02855bc32f5daefa2e2e406db4418f3b86bca51' +
+          '95600951c7d918cdbe5e6d3736ec2abf2dd7610995c3086976b2c0c7b4e459d10' +
+          'b34a316d5a5e753ae';
         await nativeLbtc.connect(minter).mint(signer1.address, amount);
-        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2ms, amount)).to.be.revertedWithCustomError(
-          assetRouter,
-          'ScriptPubkeyUnsupported'
-        );
+        // prettier-ignore
+        await expect(nativeLbtc.connect(signer1).redeemForBtc(p2ms, amount))
+          .to.be.revertedWithCustomError(assetRouter, 'ScriptPubkeyUnsupported');
       });
     });
   });
@@ -1815,9 +1911,9 @@ describe('NativeLBTC', function () {
 
       params.forEach(async function ([signer, spender, value, deadline, label]) {
         it(label, async function () {
-          await expect(
-            nativeLbtc.permit(signer(), spender(), value, deadline(), v, r, s)
-          ).to.be.revertedWithCustomError(nativeLbtc, 'ERC2612InvalidSigner');
+          // prettier-ignore
+          await expect(nativeLbtc.permit(signer(), spender(), value, deadline(), v, r, s))
+            .to.be.revertedWithCustomError(nativeLbtc, 'ERC2612InvalidSigner');
         });
       });
     });
@@ -1892,9 +1988,9 @@ describe('NativeLBTC', function () {
             nonce,
             (await nativeLbtc.eip712Domain()).name
           );
-          await expect(
-            nativeLbtc.permit(signer1, signer2.address, 10_000n, timestamp + 100, v, r, s)
-          ).to.be.revertedWithCustomError(nativeLbtc, 'ERC2612InvalidSigner');
+          // prettier-ignore
+          await expect(nativeLbtc.permit(signer1, signer2.address, 10_000n, timestamp + 100, v, r, s))
+            .to.be.revertedWithCustomError(nativeLbtc, 'ERC2612InvalidSigner');
         });
       });
     });
@@ -1926,6 +2022,7 @@ describe('NativeLBTC', function () {
       expect(await nativeLbtc.balanceOf(recipient)).to.be.eq(balance);
 
       const amount = balance / 3n;
+      // prettier-ignore
       await expect(nativeLbtc.connect(signer2)['burn(address,uint256)'](recipient.address, amount))
         .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
         .withArgs(signer2.address, await nativeLbtc.MINTER_ROLE());

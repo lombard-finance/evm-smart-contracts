@@ -7,7 +7,10 @@
       "Deployer": ["0x62F10cE5b727edf787ea45776bD050308A611508"]
     },
     "deprecated": {
-      "Bridge": "0x845f8e3c214d8d0e4d83Fc094f302AA26a12a0Bc"
+      "Bridge": "0x845f8e3c214d8d0e4d83Fc094f302AA26a12a0Bc",
+      "FifoRebalanceStrategy": "0x171B6dD34B0Efb156338e1e9205e7456856278a1",
+      "HighestValueRebalanceStrategy": "0xfB9973a27e3D1f84C4C6981333CA94Fd42F2b774",
+      "LowestValueRebalanceStrategy": "0x7cEeEb514A27E60178F64f9c75d5a62F55Fc3bF9"
     },
     "lombard": {
       "ProxyFactory": "0xF3518F0582fA818Fb1a5F07dDE4C8707558C250a",
@@ -19,9 +22,9 @@
       "Mailbox": "0xf030Efc0826138847c44F468c3405C86bCD09267",
       "BridgeV2": "0xFF9aef444d833Bf5ebBaa40a5dff55Dfa5739Cd7",
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
-      "SmartAccountsRegistry": "0x5C4B71133d028dab1e6203bb9DcCA05D1DDD2895",
+      "SmartAccountsRegistry": "0xd4761B99fd0395D146d817885fB954b5649a8e94",
       "SarConfig": "0x01054119883490a39DD3C90057720682EB8ae377",
-      "BsaAssets": "0x50C17c78300C94a68cc0265114370936E4A07f57",
+      "BsaAssets": "0xF7b4D3eCCA31197EB7d41167E7F74528Ee566395",
       "CexRegistry": "0x8385C6d3bAae246eeAA489C86D0CfBf4eF7fc15d",
       "OffchainAdapter": "0x7358d5C6100e0f5b63d4800241CA55C6C17Cc3b2"
     },
@@ -33,7 +36,7 @@
       "LombardTokenPoolV2_nativeLBTC": "0x1c48717D360D97f24076B0422E1b881F7D3B5839"
     },
     "stakeAndBake": {
-      "StakeAndBake": "",
+      "StakeAndBake": "0x6C7abcdB19f935fD2669B1A8E4160a08C0CcDE84",
       "TellerWithMultiAssetSupportDepositor": ""
     },
     "layerZero": {

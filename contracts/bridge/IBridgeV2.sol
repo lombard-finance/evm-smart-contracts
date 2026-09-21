@@ -6,6 +6,7 @@ interface IBridgeV2 {
     error BridgeV2_ZeroAmount();
     error BridgeV2_ZeroRecipient();
     error BridgeV2_InvalidRecipient();
+    error BridgeV2_InvalidDestinationCaller();
     error BridgeV2_ZeroPath();
     error BridgeV2_ZeroBridge();
     error BridgeV2_ZeroChainId();
@@ -75,6 +76,7 @@ interface IBridgeV2 {
 
     function MSG_VERSION() external view returns (uint8);
     function MSG_VERSION_MIN() external view returns (uint8);
+    function MSG_VERSIONS() external view returns (uint8[] memory);
 
     function deposit(
         bytes32 destinationChain,

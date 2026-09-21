@@ -224,6 +224,7 @@ describe('BridgeTokenAdapter', function () {
       });
 
       it('pause() pauser can set on pause', async function () {
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(pauser).pause())
           .to.emit(bridgeTokenAdapter, 'Paused')
           .withArgs(pauser.address);
@@ -232,6 +233,7 @@ describe('BridgeTokenAdapter', function () {
 
       it('changePauser() owner can change pauser', async function () {
         const newPauser = signer1;
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(owner).grantRole(await bridgeTokenAdapter.PAUSER_ROLE(), newPauser))
           .to.emit(bridgeTokenAdapter, 'RoleGranted')
           .withArgs(await bridgeTokenAdapter.PAUSER_ROLE(), newPauser.address, owner.address);
@@ -239,6 +241,7 @@ describe('BridgeTokenAdapter', function () {
       });
 
       it('pause() reverts when called by not an pauser', async function () {
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(owner).pause())
           .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
           .withArgs(owner.address, await bridgeTokenAdapter.PAUSER_ROLE());
@@ -248,6 +251,7 @@ describe('BridgeTokenAdapter', function () {
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(owner).unpause())
           .to.emit(bridgeTokenAdapter, 'Unpaused')
           .withArgs(owner.address);
@@ -258,6 +262,7 @@ describe('BridgeTokenAdapter', function () {
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(pauser).unpause())
           .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
           .withArgs(pauser.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -291,6 +296,7 @@ describe('BridgeTokenAdapter', function () {
         });
 
         it(`${role.name}: grantRole() owner can assign new ${role.name}`, async function () {
+          // prettier-ignore
           await expect(bridgeTokenAdapter.connect(owner).grantRole(await role.role(), newRole.address))
             .to.emit(bridgeTokenAdapter, 'RoleGranted')
             .withArgs(await role.role(), newRole.address, owner.address);
@@ -302,6 +308,7 @@ describe('BridgeTokenAdapter', function () {
         });
 
         it(`${role.name}: revokeRole() owner can revoke role`, async function () {
+          // prettier-ignore
           await expect(bridgeTokenAdapter.connect(owner).revokeRole(await role.role(), newRole.address))
             .to.emit(bridgeTokenAdapter, 'RoleRevoked')
             .withArgs(await role.role(), newRole.address, owner.address);
@@ -314,12 +321,14 @@ describe('BridgeTokenAdapter', function () {
       });
 
       it('grantRole() reverts when called by not an owner', async function () {
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(signer1).grantRole(await bridgeTokenAdapter.PAUSER_ROLE(), signer1))
           .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
       });
 
       it('revokeRole() reverts when called by not an owner', async function () {
+        // prettier-ignore
         await expect(bridgeTokenAdapter.connect(signer1).revokeRole(await bridgeTokenAdapter.PAUSER_ROLE(), pauser))
           .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
           .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -360,6 +369,7 @@ describe('BridgeTokenAdapter', function () {
       values.forEach(function (role) {
         it(`${role.setter}() owner can set ${role.name}`, async function () {
           // @ts-ignore
+          // prettier-ignore
           await expect(bridgeTokenAdapter.connect(owner)[role.setter](newRole))
             .to.emit(bridgeTokenAdapter, role.event)
             .withArgs(role.defaultAccount(), newRole.address);
@@ -372,6 +382,7 @@ describe('BridgeTokenAdapter', function () {
 
         it(`${role.setter}() reverts when called by not an owner`, async function () {
           // @ts-ignore
+          // prettier-ignore
           await expect(bridgeTokenAdapter.connect(newRole)[role.setter](ethers.Wallet.createRandom().address))
             .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
             .withArgs(signer1.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
@@ -380,10 +391,9 @@ describe('BridgeTokenAdapter', function () {
         if (!role.canBeZero) {
           it(`${role.setter}() reverts when set to 0 address`, async function () {
             // @ts-ignore
-            await expect(bridgeTokenAdapter.connect(owner)[role.setter](ethers.ZeroAddress)).to.revertedWithCustomError(
-              bridgeTokenAdapter,
-              'ZeroAddress'
-            );
+            // prettier-ignore
+            await expect(bridgeTokenAdapter.connect(owner)[role.setter](ethers.ZeroAddress))
+              .to.revertedWithCustomError(bridgeTokenAdapter, 'ZeroAddress');
           });
         }
       });
@@ -474,9 +484,16 @@ describe('BridgeTokenAdapter', function () {
           const sender = arg.msgSender();
           // @ts-ignore
           const tx = await bridgeTokenAdapter.connect(sender).mintV1(payload, proof);
-          await expect(tx).to.emit(bridgeTokenAdapter, 'MintProofConsumed').withArgs(recipient, payloadHash, payload);
-          await expect(tx).to.emit(bridgeToken, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
+            .withArgs(recipient, payloadHash, payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeToken, 'Transfer')
+            .withArgs(ethers.ZeroAddress, recipient, amount);
           await expect(tx).to.changeTokenBalance(bridgeToken, recipient, amount);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeToken, 'Mint')
             .withArgs(recipient, amount, ethers.ZeroAddress, 0, reverseTxid(txid), 0);
@@ -495,14 +512,19 @@ describe('BridgeTokenAdapter', function () {
 
         // report deposit
         const reportId = ethers.randomBytes(32);
+        // prettier-ignore
         await expect(bascule.connect(reporter).reportDeposits(reportId, [depositId], [cubistProof]))
           .to.emit(bascule, 'DepositsReported')
           .withArgs(reportId, 1);
 
         // @ts-ignore
         const tx = bridgeTokenAdapter.connect(signer1)['mintV1(bytes,bytes)'](payload, proof);
-        await expect(tx).to.emit(bridgeToken, 'Transfer').withArgs(ethers.ZeroAddress, recipient, amount);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(bridgeToken, 'Transfer')
+          .withArgs(ethers.ZeroAddress, recipient, amount);
         await expect(tx).to.changeTokenBalance(bridgeToken, recipient, amount);
+        // prettier-ignore
         await expect(tx)
           .to.emit(bridgeToken, 'Mint')
           .withArgs(recipient, amount, ethers.ZeroAddress, 0, reverseTxid(txid), 0);
@@ -599,10 +621,9 @@ describe('BridgeTokenAdapter', function () {
 
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
         // @ts-ignore
-        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
-          bascule,
-          'WithdrawalFailedValidation'
-        );
+        // prettier-ignore
+        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof))
+          .to.be.revertedWithCustomError(bascule, 'WithdrawalFailedValidation');
       });
 
       it('mintV1() reverts when payload has been used', async function () {
@@ -610,19 +631,18 @@ describe('BridgeTokenAdapter', function () {
         await bridgeTokenAdapter.connect(owner).changeBascule(ethers.ZeroAddress);
         await bridgeTokenAdapter.connect(signer1).mintV1(payload, proof);
         // @ts-ignore
-        await expect(
-          bridgeTokenAdapter.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n })
-        ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'PayloadAlreadyUsed');
+        // prettier-ignore
+        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof, { gasLimit: 500_000n }))
+          .to.be.revertedWithCustomError(bridgeTokenAdapter, 'PayloadAlreadyUsed');
       });
 
       it('mintV1() reverts when paused', async function () {
         await bridgeTokenAdapter.connect(pauser).pause();
         const { payload, proof } = await defaultData(signer1, randomBigInt(8));
         // @ts-ignore
-        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
-          bridgeTokenAdapter,
-          'EnforcedPause'
-        );
+        // prettier-ignore
+        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof))
+          .to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
       });
 
       it('mintV1() reverts when payload type is invalid', async function () {
@@ -637,6 +657,7 @@ describe('BridgeTokenAdapter', function () {
           randomBigInt(8),
           encode(['uint256'], [randomBigInt(8)]) //txId
         );
+        // prettier-ignore
         await expect(bridgeTokenAdapter.mintV1(payload, proof))
           .to.revertedWithCustomError(bridgeTokenAdapter, 'InvalidAction')
           .withArgs(DEPOSIT_BTC_ACTION_V1, DEPOSIT_BTC_ACTION_V0);
@@ -657,30 +678,34 @@ describe('BridgeTokenAdapter', function () {
             .connect(minter)
             .batchMint([signer1.address, signer2.address, signer3.address], [amount1, amount2, amount3]);
           await expect(tx).changeTokenBalances(bridgeToken, [signer1, signer2, signer3], [amount1, amount2, amount3]);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeToken, 'Mint')
             .withArgs(signer1, amount1, ethers.ZeroAddress, 0, ethers.ZeroHash, ethers.MaxUint256);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeToken, 'Mint')
             .withArgs(signer2, amount2, ethers.ZeroAddress, 0, ethers.ZeroHash, ethers.MaxUint256);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeToken, 'Mint')
             .withArgs(signer3, amount3, ethers.ZeroAddress, 0, ethers.ZeroHash, ethers.MaxUint256);
         });
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
-          await expect(
-            bridgeTokenAdapter.connect(minter).batchMint([signer1.address], [amount1, amount2])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(minter).batchMint([signer1.address], [amount1, amount2]))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMint() reverts when count of signers is less than amounts', async function () {
-          await expect(
-            bridgeTokenAdapter.connect(minter).batchMint([signer1.address, signer2.address], [amount1])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(minter).batchMint([signer1.address, signer2.address], [amount1]))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMint() reverts when called by not a minter', async function () {
+          // prettier-ignore
           await expect(bridgeTokenAdapter.connect(signer1).batchMint([signer1.address], [amount1]))
             .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
             .withArgs(signer1.address, await bridgeTokenAdapter.MINTER_ROLE());
@@ -688,11 +713,13 @@ describe('BridgeTokenAdapter', function () {
 
         it('batchMint() reverts when paused', async function () {
           await bridgeTokenAdapter.connect(pauser).pause();
+          // prettier-ignore
           await expect(
             bridgeTokenAdapter
               .connect(minter)
               .batchMint([signer1.address, signer2.address, signer3.address], [amount1, amount2, amount3])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
+          )
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
         });
       });
 
@@ -712,12 +739,15 @@ describe('BridgeTokenAdapter', function () {
           const tx = await bridgeTokenAdapter
             .connect(signer1)
             .batchMintV1([data1.payload, data2.payload, data3.payload], [data1.proof, data2.proof, data3.proof]);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
             .withArgs(signer1, data1.payloadHash, data1.payload);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
             .withArgs(signer2, data2.payloadHash, data2.payload);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
             .withArgs(signer3, data3.payloadHash, data3.payload);
@@ -731,14 +761,22 @@ describe('BridgeTokenAdapter', function () {
               [data1.payload, data1.payload, data2.payload, data2.payload],
               [data1.proof, data1.proof, data2.proof, data2.proof]
             );
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
             .withArgs(signer1, data1.payloadHash, data1.payload);
-          await expect(tx).to.emit(bridgeTokenAdapter, 'BatchMintSkipped').withArgs(data1.payloadHash, data1.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeTokenAdapter, 'BatchMintSkipped')
+            .withArgs(data1.payloadHash, data1.payload);
+          // prettier-ignore
           await expect(tx)
             .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
             .withArgs(signer2, data2.payloadHash, data2.payload);
-          await expect(tx).to.emit(bridgeTokenAdapter, 'BatchMintSkipped').withArgs(data2.payloadHash, data2.payload);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeTokenAdapter, 'BatchMintSkipped')
+            .withArgs(data2.payloadHash, data2.payload);
           await expect(tx).changeTokenBalances(bridgeToken, [signer1, signer2], [amount1, amount2]);
         });
 
@@ -752,6 +790,7 @@ describe('BridgeTokenAdapter', function () {
             encode(['uint256'], [randomBigInt(8)]) //txId
           );
 
+          // prettier-ignore
           await expect(
             bridgeTokenAdapter
               .connect(signer1)
@@ -762,22 +801,22 @@ describe('BridgeTokenAdapter', function () {
         });
 
         it('batchMintV1() reverts when there is less payloads than proofs', async function () {
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload], [data1.proof, data2.proof]))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when there is more payloads than proofs', async function () {
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof]))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'NonEqualLength');
         });
 
         it('batchMintV1() reverts when paused', async function () {
           await bridgeTokenAdapter.connect(pauser).pause();
-          await expect(
-            bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof, data2.proof])
-          ).to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(signer1).batchMintV1([data1.payload, data2.payload], [data1.proof, data2.proof]))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'EnforcedPause');
         });
       });
     });
@@ -807,6 +846,7 @@ describe('BridgeTokenAdapter', function () {
 
         const tx = await assetRouter.connect(signer1).handlePayload(payload);
         await expect(tx).to.changeTokenBalance(bridgeToken, signer2, amount);
+        // prettier-ignore
         await expect(tx)
           .to.emit(bridgeToken, 'Mint')
           .withArgs(signer2, amount, ethers.ZeroAddress, 0, ethers.ZeroHash, ethers.MaxUint256);
@@ -868,10 +908,12 @@ describe('BridgeTokenAdapter', function () {
         const tx = await mailbox.connect(signer1).deliverAndHandle(payload, proof);
         await expect(tx).to.not.emit(mailbox, 'MessageHandleError');
 
+        // prettier-ignore
         await expect(tx)
           .to.emit(bridge, 'WithdrawFromBridge')
           .withArgs(signer1.address, CHAIN_ID, bridgeTokenAdapter, amount);
         await expect(tx).to.changeTokenBalance(bridgeToken, signer1, amount);
+        // prettier-ignore
         await expect(tx)
           .to.emit(bridgeToken, 'Mint')
           .withArgs(signer1, amount, ethers.ZeroAddress, 0, ethers.ZeroHash, ethers.MaxUint256);
@@ -1006,6 +1048,7 @@ describe('BridgeTokenAdapter', function () {
           const tx = await assetRouter
             .connect(signer1)
             .redeemForBtc(signer1, bridgeTokenAdapter, arg.scriptPubKey, redeemAmount);
+          // prettier-ignore
           await expect(tx)
             .to.emit(mailbox, 'MessageSent')
             .withArgs(LEDGER_CHAIN_ID, assetRouter.address, ASSETS_MODULE_ADDRESS, payload);
@@ -1045,6 +1088,7 @@ describe('BridgeTokenAdapter', function () {
       expect(await bridgeToken.balanceOf(recipient)).to.be.eq(balance);
 
       const amount = balance / 3n;
+      // prettier-ignore
       await expect(bridgeTokenAdapter.connect(signer2)['burn(address,uint256)'](recipient.address, amount))
         .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
         .withArgs(signer2.address, await bridgeTokenAdapter.MINTER_ROLE());
@@ -1056,6 +1100,7 @@ describe('BridgeTokenAdapter', function () {
       expect(await bridgeToken.balanceOf(signer1)).to.be.eq(balance);
 
       const amount = balance / 3n;
+      // prettier-ignore
       await expect(bridgeTokenAdapter.connect(signer1)['burn(uint256)'](amount))
         .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
         .withArgs(signer1, await bridgeTokenAdapter.MINTER_ROLE());
