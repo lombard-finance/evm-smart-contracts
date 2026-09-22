@@ -72,7 +72,9 @@
     "stakeAndBake": {
       "StakeAndBake_stakedLBTC_Veda": "0xC8bbF6153D7Ba105f1399D992ebd32B0541996ef",
       "StakeAndBakeNativeToken": "0xe6Cca4C07bF9F7778BfdEC839C1bbA1f3D4BDBa8",
-      "TellerWithMultiAssetSupportDepositor_stakedLBTC_Veda": "0x7C28818D63A4EFcDCDCEe8FB6CeAa5a135E23Cce"
+      "TellerWithMultiAssetSupportDepositor_stakedLBTC_Veda": "0x7C28818D63A4EFcDCDCEe8FB6CeAa5a135E23Cce",
+      "StakeAndBakeNativeToken_BTCoc": "0xe6Cca4C07bF9F7778BfdEC839C1bbA1f3D4BDBa8",
+      "MultiAssetDepositStrategyDepositor": "0x0f9D5a651D596AeFD51ce9c060B14144014297A5"
     },
     "veda": {
       "ERC4626VaultWrapper_BTCe": "0x3a4baaBf4DC9910596821615e848f0e6545762F3",
@@ -140,7 +142,8 @@
     "stakeAndBake": {
       "StakeAndBake": "0xC8bbF6153D7Ba105f1399D992ebd32B0541996ef",
       "StakeAndBakeNativeToken_mock": "0xe6Cca4C07bF9F7778BfdEC839C1bbA1f3D4BDBa8",
-      "TellerWithMultiAssetSupportDepositor": "0xBb92c89608cFAbdAb47aAFb0954D98f13576AD68"
+      "TellerWithMultiAssetSupportDepositor": "0xBb92c89608cFAbdAb47aAFb0954D98f13576AD68",
+      "StakeAndBakeNativeToken_BTCoc_mock": "0xCa12BFa58ee1a686aF2437bf1dc7460Df3A59a4d"
     },
     "veda": {
       "ERC4626VaultWrapper": "0x3a4baaBf4DC9910596821615e848f0e6545762F3"
@@ -196,7 +199,8 @@
     "stakeAndBake": {
       "StakeAndBake": "0xC8bbF6153D7Ba105f1399D992ebd32B0541996ef",
       "StakeAndBakeNativeToken_mock": "0xe6Cca4C07bF9F7778BfdEC839C1bbA1f3D4BDBa8",
-      "TellerWithMultiAssetSupportDepositor": "0x7c38ffD0F0d7706017b2ac89aE1009D81C33192e"
+      "TellerWithMultiAssetSupportDepositor": "0x7c38ffD0F0d7706017b2ac89aE1009D81C33192e",
+      "StakeAndBakeNativeToken_BTCoc_mock": "0xCa12BFa58ee1a686aF2437bf1dc7460Df3A59a4d"
     },
     "veda": {
       "ERC4626VaultWrapper": "0x3a4baaBf4DC9910596821615e848f0e6545762F3"
