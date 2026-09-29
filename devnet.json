@@ -61,7 +61,9 @@
     "stakeAndBake": {
       "StakeAndBake": "0x77eD6a84fEF665156e81247ECbd43A847B8A6398",
       "TellerWithMultiAssetSupportDepositor": "0xD7B84B9168a140522E1075113EA347006ea5012f",
-      "ERC4626VaultWrapper": "0xC01838486b9Ab27ec71880E2c9Dd8a0c2C305c6f"
+      "ERC4626VaultWrapper": "0xC01838486b9Ab27ec71880E2c9Dd8a0c2C305c6f",
+      "StakeAndBakeForNativeToken": "0x11B751011637e7de330b41F3889c58B60EF799E7",
+      "ERC4626Depositor_nativeLBTC": "0x81Ff12FB7f954Ff32453e50b3dFFe4eD195df7aC"
     },
     "layerZero": {
       "LBTCOFTAdapter_LBTC_solana": "0xb1024371BAB6aF207eA7296eDb15B3ed38E1b55E",
