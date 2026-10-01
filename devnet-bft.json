@@ -22,11 +22,11 @@
       "Mailbox": "0xf030Efc0826138847c44F468c3405C86bCD09267",
       "BridgeV2": "0xFF9aef444d833Bf5ebBaa40a5dff55Dfa5739Cd7",
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
-      "SmartAccountsRegistry": "0xd4761B99fd0395D146d817885fB954b5649a8e94",
-      "SarConfig": "0x01054119883490a39DD3C90057720682EB8ae377",
-      "BsaAssets": "0xF7b4D3eCCA31197EB7d41167E7F74528Ee566395",
-      "CexRegistry": "0x8385C6d3bAae246eeAA489C86D0CfBf4eF7fc15d",
-      "OffchainAdapter": "0x7358d5C6100e0f5b63d4800241CA55C6C17Cc3b2"
+      "SmartAccountsRegistry": "0x5581B9166a2cd5fDC813F3cbf32b8a1C02872078",
+      "SarConfig": "0x103d12615d38578d89BDba088419D8383c79541f",
+      "BsaAssets": "0xC965A762733B57eBdD608E318f7Ad1c0aDD3A7ae",
+      "CexRegistry": "0x3A15cC4d9dE14EB9D0e084c822e3585c83A907e9",
+      "OffchainAdapter": "0x416dbabCE263d25b3252F0D2410C6ceDB0c95345"
     },
     "chainlink": {
       "ChainSelector": "16015286601757825753",
