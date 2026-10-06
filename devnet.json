@@ -46,10 +46,19 @@
     },
     "implementations": {
       "MultiAssetWithAsyncRedemptionStrategy-0.0.1": "",
+      "MAWARS-0.1.0": "0x2318c4Ac68c35517d5Ecdd9FC8fcA54Cff4FFdF3",
       "Shard-0.0.1": "",
       "RemoteShard-0.0.1": "0x7CD0d5565F6b04Cfe252f645093421F0396C15DE",
       "ShareToken": "0xFF7E96b4E62d163D47c6Bfee39ccE0D0f194EF69"
     },
+    "strategies": [
+      {
+        "symbol": "BTCoc_",
+        "address": "0x0bCc23f486E198c79dFA823f0DCC6fFcCFe4C6FF",
+        "implementation": "MAWARS-0.1.0",
+        "shards": {}
+      }
+    ],
     "vaults": {},
     "chainlink": {
       "ChainSelector": "16015286601757825753",
@@ -62,8 +71,10 @@
       "StakeAndBake": "0x77eD6a84fEF665156e81247ECbd43A847B8A6398",
       "TellerWithMultiAssetSupportDepositor": "0xD7B84B9168a140522E1075113EA347006ea5012f",
       "ERC4626VaultWrapper": "0xC01838486b9Ab27ec71880E2c9Dd8a0c2C305c6f",
-      "StakeAndBakeForNativeToken": "0x11B751011637e7de330b41F3889c58B60EF799E7",
-      "ERC4626Depositor_nativeLBTC": "0x81Ff12FB7f954Ff32453e50b3dFFe4eD195df7aC"
+      "StakeAndBakeForNativeToken_deprecated": "0x11B751011637e7de330b41F3889c58B60EF799E7",
+      "ERC4626Depositor_nativeLBTC_deprecated": "0x81Ff12FB7f954Ff32453e50b3dFFe4eD195df7aC",
+      "StakeAndBakeForNativeToken_BTC0c_": "0xED87238211eCe821AB620D5918f73dFFC1f5F0f8",
+      "MultiAssetDepositStrategyDepositor": "0xD92806BaBF3a67E7D00bc7B362ADBC3c47a7f54B"
     },
     "layerZero": {
       "LBTCOFTAdapter_LBTC_solana": "0xb1024371BAB6aF207eA7296eDb15B3ed38E1b55E",
