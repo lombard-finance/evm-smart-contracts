@@ -24,6 +24,7 @@ interface IAssetRouter {
     error AssetRouter_WrongNativeToken();
     error AssetRouter_MintProcessingError();
     error AssetRouter_FeeGreaterThanAmount();
+    error AssetRouter_DepositFeeOutOfOperatorRange(uint256 fee);
     error AssertRouter_UnauthorizedAccount();
     error AssertRouter_WrongRedeemDestinationChain();
     error AssertRouter_WrongRouteType();
@@ -95,6 +96,17 @@ interface IAssetRouter {
         uint256 indexed prevVal,
         uint256 indexed newVal
     );
+    event AssetRouter_DepositFeeChanged(
+        address indexed token,
+        uint256 oldFee,
+        uint256 newFee
+    );
+    /// @dev `fee` was minted to the token's treasury instead of `recipient`.
+    event AssetRouter_DepositFeeCharged(
+        address indexed token,
+        address indexed recipient,
+        uint256 fee
+    );
 
     function getRouteType(
         bytes32 fromToken,
@@ -104,6 +116,16 @@ interface IAssetRouter {
     ) external view returns (RouteType);
 
     function maxMintCommission(address token) external view returns (uint256);
+
+    /**
+     * Fixed fee, in token units, deducted from every proof mint of `token`:
+     * the recipient receives `amount - fee` and `fee` is minted to the token's
+     * treasury. Independent of the amount; a mint of `amount <= fee` is refused.
+     * Charged on the AssetRouter release path and on the DepositV1 paths of
+     * NativeLBTC and BridgeTokenAdapter, so StakeAndBake mints are subject to it
+     * as well.
+     */
+    function depositFee(address token) external view returns (uint256);
     function ratio(address token) external view returns (uint256);
     function getRate(address token) external view returns (uint256);
     function bitcoinChainId() external view returns (bytes32);

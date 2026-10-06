@@ -232,6 +232,16 @@ contract StakedLBTC is IStakedLBTC, BaseLBTC {
         return _getStakedLBTCStorage().treasury;
     }
 
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (reverts if asset router is not set).
+    function getDepositFee() external view returns (uint256) {
+        StakedLBTCStorage storage $ = _getStakedLBTCStorage();
+        if (address($.assetRouter) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        return $.assetRouter.depositFee(address(this));
+    }
+
     function toNativeCommission() public view returns (uint64) {
         return
             _getStakedLBTCStorage().assetRouter.toNativeCommission(

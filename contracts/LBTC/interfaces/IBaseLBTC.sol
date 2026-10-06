@@ -42,6 +42,8 @@ interface IBaseLBTC {
     event BatchMintSkipped(bytes32 indexed payloadHash, bytes payload);
     event AssetRouterChanged(address indexed prevVal, address indexed newVal);
     event MinterLimitSet(address indexed minter, uint256 limit, uint256 window);
+    /// @dev Fixed deposit fee minted to treasury instead of `recipient` on a proof mint.
+    event DepositFeeCharged(address indexed recipient, uint256 fee);
 
     function burn(uint256 amount) external;
 

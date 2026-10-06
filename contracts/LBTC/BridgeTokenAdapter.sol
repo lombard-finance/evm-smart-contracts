@@ -188,6 +188,16 @@ contract BridgeTokenAdapter is
         return redeemFee;
     }
 
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (0 while no asset router is set).
+    function getDepositFee() public view returns (uint256) {
+        IAssetRouter router = _getBridgeTokenAdapterStorage().assetRouter;
+        if (address(router) == address(0)) {
+            return 0;
+        }
+        return router.depositFee(address(this));
+    }
+
     /// @dev Not implemented
     function getFeeDigest(
         uint256,
@@ -424,18 +434,29 @@ contract BridgeTokenAdapter is
 
         // Actually mint (contract-level bucket; caller is not `MINTER_ROLE`)
         _consumeMinterLimit(address(this), action.amount);
+        // The deposit fee rides on the bridge token's own fee leg of `mint`, so
+        // one call mints `amount - fee` to the recipient and `fee` to treasury.
+        uint256 minted = action.amount;
+        uint256 fee = getDepositFee();
+        if (fee > 0) {
+            if (minted <= fee) {
+                revert FeeGreaterThanAmount();
+            }
+            minted -= fee;
+            emit DepositFeeCharged(action.recipient, fee);
+        }
         $.bridgeToken.mint(
             action.recipient,
-            action.amount,
-            address(0),
-            0,
+            minted,
+            fee > 0 ? $.treasury : address(0),
+            fee,
             /// payload has not reversed txid (core representation), reverse to make it compatible with explorer
             reverseBytes32(action.txid),
             action.vout
         );
 
         emit MintProofConsumed(action.recipient, payloadHash, rawPayload);
-        return (action.recipient, action.amount);
+        return (action.recipient, minted);
     }
 
     /// @notice          Changes the endianness of a bytes32

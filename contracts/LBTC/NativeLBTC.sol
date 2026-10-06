@@ -143,6 +143,16 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         return IAssetRouter($.assetRouter).maxMintCommission(address(this));
     }
 
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (reverts if asset router is not set).
+    function getDepositFee() external view returns (uint256) {
+        NativeLBTCStorage storage $ = _getNativeLBTCStorage();
+        if (address($.assetRouter) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        return IAssetRouter($.assetRouter).depositFee(address(this));
+    }
+
     /// @notice Calculate the amount that will be unstaked and check if it's above the dust limit
     /// @dev This function can be used by front-ends to verify burn amounts before submitting a transaction
     /// @param scriptPubkey The Bitcoin script public key as a byte array
@@ -397,8 +407,13 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
             rawPayload[4:]
         );
 
-        _validateAndMint(action.recipient, action.amount, rawPayload, proof);
-        return (action.recipient, action.amount);
+        uint256 minted = _validateAndMint(
+            action.recipient,
+            action.amount,
+            rawPayload,
+            proof
+        );
+        return (action.recipient, minted);
     }
 
     /// @dev Proof mint consumes the `address(this)` rate-limit bucket; the commission is moved
@@ -461,7 +476,7 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         uint256 amountToMint,
         bytes calldata payload,
         bytes calldata proof
-    ) internal {
+    ) internal returns (uint256 minted) {
         NativeLBTCStorage storage $ = _getNativeLBTCStorage();
 
         /// make sure that hash of payload not used before
@@ -479,7 +494,21 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
 
         // Actually mint (contract-level bucket; caller is not `MINTER_ROLE`)
         _consumeMinterLimit(address(this), amountToMint);
-        _mint(recipient, amountToMint);
+        // The deposit fee is split off the mint itself, so the bucket draw above
+        // already covers both legs. Without a router there is no fee to read.
+        minted = amountToMint;
+        uint256 fee = address($.assetRouter) == address(0)
+            ? 0
+            : $.assetRouter.depositFee(address(this));
+        if (fee > 0) {
+            if (minted <= fee) {
+                revert FeeGreaterThanAmount();
+            }
+            minted -= fee;
+            _mint(_getTreasury(), fee);
+            emit DepositFeeCharged(recipient, fee);
+        }
+        _mint(recipient, minted);
 
         emit MintProofConsumed(recipient, payloadHash, payload);
     }

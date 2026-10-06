@@ -821,6 +821,19 @@ describe('NativeLBTC', function () {
         expect(await nativeLbtc.getRedeemFee()).to.be.eq(0n);
       });
 
+      it('getDepositFee() returns the deposit fee from the asset router', async function () {
+        const fee = randomBigInt(4);
+        // prettier-ignore
+        await expect(assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, fee))
+          .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
+          .withArgs(nativeLbtc.address, 0n, fee);
+        expect(await nativeLbtc.getDepositFee()).to.be.eq(fee);
+        expect(await assetRouter.depositFee(nativeLbtc.address)).to.be.eq(fee);
+        // later suites mint against this state, so leave the fee disabled
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, 0n);
+        expect(await nativeLbtc.getDepositFee()).to.be.eq(0n);
+      });
+
       it('getRedeemForBtcMinAmount()', async function () {
         expect(await nativeLbtc.getRedeemForBtcMinAmount()).to.be.eq(REDEEM_FOR_BTC_MIN_AMOUNT);
       });
@@ -1034,6 +1047,101 @@ describe('NativeLBTC', function () {
         await expect(nativeLbtc.mintV1(payload, proof))
           .to.revertedWithCustomError(nativeLbtc, 'InvalidAction')
           .withArgs(DEPOSIT_BTC_ACTION_V1, DEPOSIT_BTC_ACTION_V0);
+      });
+    });
+
+    // The DepositV1 path reads the same per-token fee from the asset router and
+    // splits it off the mint: `amount - fee` to the recipient, `fee` to treasury.
+    describe('Deposit fee', function () {
+      const depositFee = 100n;
+
+      beforeEach(async function () {
+        await snapshot.restore();
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee);
+      });
+
+      it('mintV1() mints amount - fee to the recipient and the fee to treasury', async function () {
+        const amount = randomBigInt(8);
+        const { payload, payloadHash, proof } = await defaultData(signer1, amount);
+        const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+        // @ts-ignore
+        const tx = await nativeLbtc.connect(signer2).mintV1(payload, proof);
+        await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer1.address, payloadHash, payload);
+        await expect(tx).to.emit(nativeLbtc, 'DepositFeeCharged').withArgs(signer1.address, depositFee);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, treasury.address, depositFee);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(nativeLbtc, 'Transfer')
+          .withArgs(ethers.ZeroAddress, signer1.address, amount - depositFee);
+        await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [amount - depositFee, depositFee]);
+        // the supply still grows by the full deposit
+        expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+      });
+
+      it('mintV1WithFee() charges the commission on top of the deposit fee', async function () {
+        const amount = randomBigInt(8);
+        const commission = 7n;
+        await assetRouter.connect(operator).setMaxMintCommission(nativeLbtc.address, commission);
+        const { payload, proof, feeApprovalPayload, userSignature } = await defaultData(signer1, amount, commission);
+        const totalSupplyBefore = await nativeLbtc.totalSupply();
+
+        const tx = await nativeLbtc
+          .connect(claimer)
+          // @ts-ignore
+          .mintV1WithFee(payload, proof, feeApprovalPayload, userSignature);
+        await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(commission, userSignature);
+        await expect(tx).to.emit(nativeLbtc, 'DepositFeeCharged').withArgs(signer1.address, depositFee);
+        // the commission is a transfer out of what the recipient received
+        await expect(tx).to.emit(nativeLbtc, 'Transfer').withArgs(signer1.address, treasury.address, commission);
+        await expect(tx).to.changeTokenBalances(
+          nativeLbtc,
+          [signer1, treasury],
+          [amount - depositFee - commission, depositFee + commission]
+        );
+        expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+      });
+
+      it('mintV1WithFee() measures the commission against what the recipient actually received', async function () {
+        // net = 5 after the deposit fee, so a commission of 5 would take all of it
+        const commission = 5n;
+        const amount = depositFee + commission;
+        await assetRouter.connect(operator).setMaxMintCommission(nativeLbtc.address, commission);
+        const { payload, proof, feeApprovalPayload, userSignature } = await defaultData(signer1, amount, commission);
+        await expect(
+          nativeLbtc
+            .connect(claimer)
+            // @ts-ignore
+            .mintV1WithFee(payload, proof, feeApprovalPayload, userSignature)
+        ).to.be.revertedWithCustomError(nativeLbtc, 'FeeGreaterThanAmount');
+      });
+
+      it('mintV1() refuses a deposit that does not exceed the fee, without consuming the payload', async function () {
+        const { payload, proof } = await defaultData(signer1, depositFee);
+        // @ts-ignore
+        await expect(nativeLbtc.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
+          nativeLbtc,
+          'FeeGreaterThanAmount'
+        );
+
+        // once the fee allows it, the same payload mints what is left
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee - 1n);
+        // @ts-ignore
+        const tx = await nativeLbtc.connect(signer1).mintV1(payload, proof);
+        await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [1n, depositFee - 1n]);
+      });
+
+      it('mintV1() charges nothing when no asset router is set', async function () {
+        await nativeLbtc.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        const amount = randomBigInt(8);
+        const { payload, proof } = await defaultData(signer1, amount);
+        // @ts-ignore
+        const tx = await nativeLbtc.connect(signer1).mintV1(payload, proof);
+        await expect(tx).to.not.emit(nativeLbtc, 'DepositFeeCharged');
+        await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [amount, 0n]);
       });
     });
 

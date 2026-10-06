@@ -45,6 +45,31 @@ Batched `mint(address to, uint256 amount)`
 
 Batched `mint(bytes calldata payload, bytes calldata proof)`
 
+### Deposit fee
+
+Every proof mint — `mint` / `batchMint` / `mintWithFee` on `StakedLBTC` (through the
+`AssetRouter` release path), `mintV1` / `batchMintV1` / `mintV1WithFee` on `NativeLBTC`, and
+`mintV1` / `batchMintV1` on `BridgeTokenAdapter` (which passes the fee through the bridge
+token's own fee leg of `mint`) — deducts a **fixed per-token deposit fee**, independent of the
+amount:
+
+- the recipient is minted `amount - depositFee`, and `depositFee` is minted to the token's
+  treasury in the same transaction, so no approval or permit from the depositor is involved;
+- a deposit with `amount <= depositFee` is refused and its payload stays unconsumed;
+- the `mintWithFee` / `mintV1WithFee` commission is charged on top, out of what the recipient
+  actually received, and must stay below it;
+- StakeAndBake mints go through the same paths, so the claimer must stake at most
+  `amount - depositFee` (that is all the depositor holds after the mint);
+- rate limits are unaffected: the two mints together consume exactly `amount`.
+
+The fee lives in the `AssetRouter` token config and is set with `changeDepositFee(token, fee)`.
+`OPERATOR_ROLE` may only move it within the fixed, token-independent range
+`[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]` (100 to 1000 sats); any other value,
+including `0` to disable the fee, is reserved to `DEFAULT_ADMIN_ROLE` and so goes through the
+timelock. Read it via `AssetRouter.depositFee(token)` or the token's own `getDepositFee()`.
+`AssetRouter_DepositFeeCharged` (release path) and `DepositFeeCharged` (NativeLBTC) report each
+charge.
+
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.
 

@@ -28,6 +28,10 @@ import {Validation} from "./libraries/Validation.sol";
  *      mints go through the token's `MINTER_ROLE` entrypoint and consume the {AssetRouter}
  *      minter rate-limit bucket; burns do not release bucket capacity.
  *
+ *      The fixed per-token `depositFee` is different: it is split off the release mint
+ *      itself (`amount - fee` to the recipient, `fee` to treasury), so it needs no approval
+ *      and adds nothing to bucket consumption beyond the release `amount`.
+ *
  *      For `StakedLBTC` there is no separate per-token proof-mint bucket: ordinary release/proof
  *      claims also reach `StakedLBTC.mint(address,uint256)` with `msg.sender == AssetRouter`
  *      (via `handlePayload`), so release claims, redeem-fee mints, and `mintWithFee` fee legs all
@@ -66,6 +70,8 @@ contract AssetRouter is
         uint256 maximumMintCommission;
         IOracle oracle;
         uint64 toNativeCommission;
+        /// @dev Fixed fee taken out of every proof mint, minted to the token's treasury.
+        uint256 depositFee;
     }
 
     /// @custom:storage-location erc7201:lombardfinance.storage.AssetRouter
@@ -96,6 +102,12 @@ contract AssetRouter is
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
     bytes32 public constant CALLER_ROLE = keccak256("CALLER_ROLE");
     bytes32 public constant CLAIMER_ROLE = keccak256("CLAIMER_ROLE");
+
+    /// @dev Inclusive bounds (in token units, 1e8 per BTC) within which
+    /// `OPERATOR_ROLE` may move a deposit fee; anything outside — including
+    /// disabling it — is reserved to the admin, i.e. goes through the timelock.
+    uint256 public constant DEPOSIT_FEE_OPERATOR_MIN = 100;
+    uint256 public constant DEPOSIT_FEE_OPERATOR_MAX = 1000;
 
     /// @dev https://docs.openzeppelin.com/upgrades-plugins/1.x/writing-upgradeable#initializing_the_implementation_contract
     /// @custom:oz-upgrades-unsafe-allow constructor
@@ -409,6 +421,24 @@ contract AssetRouter is
         uint256 fee
     ) external onlyRole(OPERATOR_ROLE) {
         _setMaxMintCommission(token, fee);
+    }
+
+    /**
+     * @notice Sets the fixed fee deducted from every proof mint of `token`.
+     * @dev Zero disables the fee. The admin may set any value; `OPERATOR_ROLE`
+     *      only one within `[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]`.
+     *      See {IAssetRouter-depositFee}.
+     */
+    function changeDepositFee(address token, uint256 fee) external {
+        if (!hasRole(DEFAULT_ADMIN_ROLE, _msgSender())) {
+            _checkRole(OPERATOR_ROLE);
+            if (
+                fee < DEPOSIT_FEE_OPERATOR_MIN || fee > DEPOSIT_FEE_OPERATOR_MAX
+            ) {
+                revert AssetRouter_DepositFeeOutOfOperatorRange(fee);
+            }
+        }
+        _setDepositFee(token, fee);
     }
 
     function deposit(
@@ -844,8 +874,27 @@ contract AssetRouter is
             receipt.amount
         );
 
-        IBaseLBTC(receipt.toToken).mint(receipt.recipient, receipt.amount);
-        return abi.encode(receipt.recipient, receipt.toToken, receipt.amount);
+        // The deposit fee is split off the mint itself (no transfer from the
+        // recipient), so the two mints draw `receipt.amount` from the bucket in total.
+        uint256 amount = receipt.amount;
+        uint256 fee = $.tokenConfigs[receipt.toToken].depositFee;
+        if (fee > 0) {
+            if (amount <= fee) {
+                revert AssetRouter_FeeGreaterThanAmount();
+            }
+            amount -= fee;
+            IBaseLBTC(receipt.toToken).mint(
+                IBaseLBTC(receipt.toToken).getTreasury(),
+                fee
+            );
+            emit AssetRouter_DepositFeeCharged(
+                receipt.toToken,
+                receipt.recipient,
+                fee
+            );
+        }
+        IBaseLBTC(receipt.toToken).mint(receipt.recipient, amount);
+        return abi.encode(receipt.recipient, receipt.toToken, amount);
     }
 
     /**
@@ -1020,5 +1069,19 @@ contract AssetRouter is
     ) external view override returns (uint256) {
         return
             _getAssetRouterStorage().tokenConfigs[token].maximumMintCommission;
+    }
+
+    /// @inheritdoc IAssetRouter
+    function depositFee(
+        address token
+    ) external view override returns (uint256) {
+        return _getAssetRouterStorage().tokenConfigs[token].depositFee;
+    }
+
+    function _setDepositFee(address token, uint256 fee) internal {
+        AssetRouterStorage storage $ = _getAssetRouterStorage();
+        uint256 oldFee = $.tokenConfigs[token].depositFee;
+        $.tokenConfigs[token].depositFee = fee;
+        emit AssetRouter_DepositFeeChanged(token, oldFee, fee);
     }
 }

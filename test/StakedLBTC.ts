@@ -733,6 +733,17 @@ describe('StakedLBTC', function () {
       it('getRedeemForBtcMinAmount()', async function () {
         expect(await stakedLbtc.getRedeemForBtcMinAmount()).to.be.eq(REDEEM_FOR_BTC_MIN_AMOUNT);
       });
+      it('getDepositFee() returns the deposit fee from the asset router', async function () {
+        const fee = randomBigInt(4);
+        // prettier-ignore
+        await expect(assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, fee))
+          .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
+          .withArgs(stakedLbtc.address, 0n, fee);
+        expect(await stakedLbtc.getDepositFee()).to.be.eq(fee);
+        // later suites mint against this state, so leave the fee disabled
+        await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, 0n);
+        expect(await stakedLbtc.getDepositFee()).to.be.eq(0n);
+      });
     });
 
     describe('Name and symbol', function () {

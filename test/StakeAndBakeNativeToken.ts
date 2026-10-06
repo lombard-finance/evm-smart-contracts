@@ -3,6 +3,7 @@ import { expect } from 'chai';
 import { SnapshotRestorer, takeSnapshot, time } from '@nomicfoundation/hardhat-toolbox/network-helpers';
 import {
   Addressable,
+  BITCOIN_CHAIN_ID,
   CHAIN_ID,
   DefaultData,
   deployContract,
@@ -12,6 +13,7 @@ import {
   getPayloadForAction,
   getSignersWithPrivateKeys,
   initNativeLBTC,
+  LEDGER_CHAIN_ID,
   NEW_VALSET,
   randomBigInt,
   rawSign,
@@ -19,6 +21,7 @@ import {
   Signer
 } from './helpers';
 import {
+  AssetRouter,
   Consortium,
   ERC4626Depositor,
   ERC4626Mock,
@@ -870,6 +873,76 @@ describe('StakeAndBakeForNativeToken', function () {
       )
         .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'CallerNotSelf')
         .withArgs(owner.address);
+    });
+
+    // The deposit fee is taken at the mint, so the depositor only ever holds
+    // `mintAmount - depositFee`: the claimer must stake at most that much.
+    describe('with a deposit fee on the token', function () {
+      const depositFee = 100n;
+
+      before(async function () {
+        await snapshot.restore();
+        // the token reads the fee from its asset router, which this fixture does not wire by default
+        const assetRouter = await deployContract<AssetRouter & Addressable>(
+          'AssetRouter',
+          [owner.address, 0n, LEDGER_CHAIN_ID, BITCOIN_CHAIN_ID, owner.address, ethers.ZeroAddress],
+          true,
+          true
+        );
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee);
+        await nativeLbtc.connect(owner).changeAssetRouter(await assetRouter.getAddress());
+        expect(await nativeLbtc.getDepositFee()).to.be.eq(depositFee);
+      });
+
+      const stakeAndBakeWith = async (mintAmount: bigint, stakeAmount: bigint) => {
+        const data = await defaultData(signer1, mintAmount);
+        const deadline = (await time.latest()) + 100;
+        const chainId = (await ethers.provider.getNetwork()).chainId;
+        const { v, r, s } = await generatePermitSignature(
+          nativeLbtc.address,
+          signer1,
+          stakeAndBakeForNativeToken.address,
+          stakeAmount,
+          deadline,
+          chainId,
+          await nativeLbtc.nonces(signer1),
+          `Native LBTC`
+        );
+        const permitPayload = encode(
+          ['uint256', 'uint256', 'uint8', 'uint256', 'uint256'],
+          [stakeAmount, deadline, v, r, s]
+        );
+        return stakeAndBakeForNativeToken.connect(owner).stakeAndBake({
+          permitPayload,
+          depositPayload: encode(['uint256'], [stakeAmount - fee]),
+          mintPayload: data.payload,
+          proof: data.proof,
+          amount: stakeAmount
+        });
+      };
+
+      it('stakeAndBake: stakes the minted amount net of the deposit fee', async function () {
+        const mintAmount = randomBigInt(8);
+        const stakeAmount = mintAmount - depositFee;
+
+        const tx = await stakeAndBakeWith(mintAmount, stakeAmount);
+        await expect(tx).to.emit(nativeLbtc, 'DepositFeeCharged').withArgs(signer1.address, depositFee);
+        // the depositor is left with nothing; treasury holds the deposit fee plus the staking fee
+        await expect(tx).to.changeTokenBalances(
+          nativeLbtc,
+          [signer1, treasury, vault],
+          [0n, depositFee + fee, stakeAmount - fee]
+        );
+        await expect(tx).to.changeTokenBalance(vault, signer1, stakeAmount - fee);
+      });
+
+      it('stakeAndBake: rejects staking the full mint amount, which the depositor never received', async function () {
+        const mintAmount = randomBigInt(8);
+        await expect(stakeAndBakeWith(mintAmount, mintAmount)).to.be.revertedWithCustomError(
+          nativeLbtc,
+          'ERC20InsufficientBalance'
+        );
+      });
     });
   });
 });
