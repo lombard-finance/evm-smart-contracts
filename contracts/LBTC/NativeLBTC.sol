@@ -144,13 +144,13 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
     }
 
     /// @notice Fixed fee deducted from every proof mint, read from the asset router.
-    /// @return The deposit fee in token units (reverts if asset router is not set).
-    function getDepositFee() external view returns (uint256) {
-        NativeLBTCStorage storage $ = _getNativeLBTCStorage();
-        if (address($.assetRouter) == address(0)) {
-            revert AssetRouterNotSet();
+    /// @return The deposit fee in token units (0 while no asset router is set).
+    function getDepositFee() public view returns (uint256) {
+        IAssetRouter router = _getNativeLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            return 0;
         }
-        return IAssetRouter($.assetRouter).depositFee(address(this));
+        return router.depositFee(address(this));
     }
 
     /// @notice Calculate the amount that will be unstaked and check if it's above the dust limit
@@ -495,11 +495,9 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         // Actually mint (contract-level bucket; caller is not `MINTER_ROLE`)
         _consumeMinterLimit(address(this), amountToMint);
         // The deposit fee is split off the mint itself, so the bucket draw above
-        // already covers both legs. Without a router there is no fee to read.
+        // already covers both legs.
         minted = amountToMint;
-        uint256 fee = address($.assetRouter) == address(0)
-            ? 0
-            : $.assetRouter.depositFee(address(this));
+        uint256 fee = getDepositFee();
         if (fee > 0) {
             if (minted <= fee) {
                 revert FeeGreaterThanAmount();

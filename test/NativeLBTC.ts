@@ -834,6 +834,12 @@ describe('NativeLBTC', function () {
         expect(await nativeLbtc.getDepositFee()).to.be.eq(0n);
       });
 
+      it('getDepositFee() is 0 while no asset router is set, as the mint path charges', async function () {
+        await nativeLbtc.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        expect(await nativeLbtc.getDepositFee()).to.be.eq(0n);
+        await nativeLbtc.connect(owner).changeAssetRouter(assetRouter.address);
+      });
+
       it('getRedeemForBtcMinAmount()', async function () {
         expect(await nativeLbtc.getRedeemForBtcMinAmount()).to.be.eq(REDEEM_FOR_BTC_MIN_AMOUNT);
       });

@@ -744,6 +744,11 @@ describe('StakedLBTC', function () {
         await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, 0n);
         expect(await stakedLbtc.getDepositFee()).to.be.eq(0n);
       });
+      it('getDepositFee() is 0 while no asset router is set', async function () {
+        await stakedLbtc.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        expect(await stakedLbtc.getDepositFee()).to.be.eq(0n);
+        await stakedLbtc.connect(owner).changeAssetRouter(assetRouter.address);
+      });
     });
 
     describe('Name and symbol', function () {

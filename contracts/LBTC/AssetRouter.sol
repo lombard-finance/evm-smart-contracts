@@ -488,6 +488,7 @@ contract AssetRouter is
         ) {
             revert IAssetOperation.AssetOperation_DepositNotAllowed();
         }
+        _checkClaimableAfterDepositFee($, $.nativeToken, amount);
 
         bytes memory rawPayload = Assets.encodeDepositRequest(
             tolChainId,
@@ -668,6 +669,10 @@ contract AssetRouter is
             }
             amount -= redeemFee;
             fee = redeemFee;
+        }
+        // A redeem for BTC produces no Release, so there is no claim fee to check.
+        if (tolChainId != $.bitcoinChainId) {
+            _checkClaimableAfterDepositFee($, fromToken, amount);
         }
         bytes memory rawPayload;
         if (isNative) {
@@ -874,8 +879,7 @@ contract AssetRouter is
             receipt.amount
         );
 
-        // The deposit fee is split off the mint itself (no transfer from the
-        // recipient), so the two mints draw `receipt.amount` from the bucket in total.
+        // Deposit fee: see the contract-level note on bucket accounting.
         uint256 amount = receipt.amount;
         uint256 fee = $.tokenConfigs[receipt.toToken].depositFee;
         if (fee > 0) {
@@ -1076,6 +1080,20 @@ contract AssetRouter is
         address token
     ) external view override returns (uint256) {
         return _getAssetRouterStorage().tokenConfigs[token].depositFee;
+    }
+
+    /// @dev Every Release pays a deposit fee on claim, so refuse a request that could
+    ///      never be claimed before burning. `amount` is in `fromToken` units, so the
+    ///      destination's fee is presumed equal to `fromToken`'s. See docs/mint.md.
+    function _checkClaimableAfterDepositFee(
+        AssetRouterStorage storage $,
+        address fromToken,
+        uint256 amount
+    ) private view {
+        uint256 fee = $.tokenConfigs[fromToken].depositFee;
+        if (fee > 0 && amount <= fee) {
+            revert AssetRouter_FeeGreaterThanAmount();
+        }
     }
 
     function _setDepositFee(address token, uint256 fee) internal {

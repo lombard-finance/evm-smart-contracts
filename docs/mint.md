@@ -62,13 +62,27 @@ amount:
   `amount - depositFee` (that is all the depositor holds after the mint);
 - rate limits are unaffected: the two mints together consume exactly `amount`.
 
+The release path cannot tell a BTC deposit from any other Release, and by design it does not
+try to: **every Release pays the destination token's deposit fee**, because every one of them
+triggers a move of BTC to or between custodies. So a NativeLBTC →
+StakedLBTC swap (`deposit`) pays StakedLBTC's fee on claim, and a StakedLBTC → NativeLBTC
+redeem (`redeem`) pays NativeLBTC's fee on claim on top of `redeemFee`. To keep burned funds
+from ending up in a Release that cannot be claimed, a `deposit` or `redeem` whose amount (after
+`redeemFee`) does not exceed the deposit fee of the token being burned (`fromToken`) is refused
+before anything is burned. The check uses `fromToken`'s fee on purpose: the amount is in
+`fromToken` units, and the destination's fee is unknown to the sending router anyway (token
+addresses differ per chain, and the destination may not be an EVM chain), so the destination is
+presumed to charge the same. Redeems for BTC produce no Release and are not checked.
+
 The fee lives in the `AssetRouter` token config and is set with `changeDepositFee(token, fee)`.
 `OPERATOR_ROLE` may only move it within the fixed, token-independent range
 `[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]` (100 to 1000 sats); any other value,
 including `0` to disable the fee, is reserved to `DEFAULT_ADMIN_ROLE` and so goes through the
 timelock. Read it via `AssetRouter.depositFee(token)` or the token's own `getDepositFee()`.
-`AssetRouter_DepositFeeCharged` (release path) and `DepositFeeCharged` (NativeLBTC) report each
-charge.
+Each charge is reported by an event on the contract that split the mint:
+`AssetRouter_DepositFeeCharged(token, recipient, fee)` on the release path, and
+`DepositFeeCharged(recipient, fee)` on `NativeLBTC` and `BridgeTokenAdapter` (the token is the
+emitter there, so it is not repeated in the event).
 
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.

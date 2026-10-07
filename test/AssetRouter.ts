@@ -2198,6 +2198,91 @@ describe('AssetRouter', function () {
       });
     });
 
+    // A redeem to NativeLBTC pays NativeLBTC's deposit fee on claim, on top of redeemFee;
+    // a same-chain redeem that could never be claimed is refused before anything is burned.
+    // The pre-burn check uses the burned token's (StakedLBTC's) deposit fee: the amount is in
+    // its units, and the destination's fee is presumed equal. The claim then pays NativeLBTC's.
+    describe('with deposit fees on StakedLBTC and NativeLBTC', function () {
+      const redeemFee = 50n;
+      const stakedFee = 100n; // StakedLBTC: gates the redeem before the burn
+      const nativeFee = 60n; // NativeLBTC: charged when the Release is claimed
+      const remoteToken = encode(['address'], [ethers.Wallet.createRandom().address]);
+      const remoteChainId = encode(['uint256'], [randomBigInt(8)]);
+      let nonce = 1000;
+
+      beforeEach(async function () {
+        await snapshot.restore();
+        await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID, 2);
+        await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, remoteToken, remoteChainId, 2);
+        await stakedLbtc.connect(owner).changeRedeemFee(redeemFee);
+        await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, stakedFee);
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, nativeFee);
+        await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1, randomBigInt(8));
+      });
+
+      it('redeem() to this chain is refused before the burn when what is left after redeemFee does not exceed the burned token’s fee', async () => {
+        const balance = await stakedLbtc.balanceOf(signer1);
+        for (const amount of [redeemFee + stakedFee, redeemFee + stakedFee - 1n]) {
+          await expect(
+            assetRouter.connect(signer1)['redeem(address,address,uint256)'](signer1.address, stakedLbtc.address, amount)
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+        }
+        expect(await stakedLbtc.balanceOf(signer1)).to.be.eq(balance);
+      });
+
+      it('redeem() to this chain goes through above both fees, and its Release pays the destination’s fee on claim', async () => {
+        const amount = redeemFee + stakedFee + 1n;
+        const tx = await assetRouter
+          .connect(signer1)
+          ['redeem(address,address,uint256)'](signer1.address, stakedLbtc.address, amount);
+        await expect(tx).to.emit(mailbox, 'MessageSent');
+        await expect(tx).to.changeTokenBalances(stakedLbtc, [signer1, treasury], [-amount, redeemFee]);
+
+        // the Ledger answers with a Release for NativeLBTC of what was left after redeemFee
+        const released = amount - redeemFee;
+        const body = getPayloadForAction(
+          [nativeLbtcBytes, encode(['address'], [signer1.address]), released],
+          MINT_SELECTOR
+        );
+        const payload = getGMPPayload(
+          LEDGER_MAILBOX,
+          LEDGER_CHAIN_ID,
+          CHAIN_ID,
+          nonce++,
+          BTC_STAKING_MODULE_ADDRESS,
+          assetRouterBytes,
+          assetRouterBytes,
+          body
+        );
+        const { proof } = await signPayload([notary1, notary2], [true, true], payload);
+        const claim = await assetRouter.connect(signer1).mint(payload, proof);
+        // prettier-ignore
+        await expect(claim)
+          .to.emit(assetRouter, 'AssetRouter_DepositFeeCharged')
+          .withArgs(nativeLbtc.address, signer1.address, nativeFee);
+        await expect(claim).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [released - nativeFee, nativeFee]);
+      });
+
+      it('redeem() to another chain is checked against the burned token’s fee the same way', async () => {
+        const recipient = encode(['address'], [signer1.address]);
+        const redeemTo = (amount: bigint) =>
+          assetRouter
+            .connect(signer1)
+            [
+              'redeem(address,bytes32,address,bytes32,bytes32,uint256)'
+            ](signer1.address, remoteChainId, stakedLbtc.address, remoteToken, recipient, amount);
+
+        // prettier-ignore
+        await expect(redeemTo(redeemFee + stakedFee))
+          .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+
+        const amount = redeemFee + stakedFee + 1n;
+        const tx = await redeemTo(amount);
+        await expect(tx).to.emit(mailbox, 'MessageSent');
+        await expect(tx).to.changeTokenBalances(stakedLbtc, [signer1, treasury], [-amount, redeemFee]);
+      });
+    });
+
     describe('Redeem to any chain', function () {
       const redeemFee = randomBigInt(3);
       let nonce = 1;
@@ -2697,6 +2782,73 @@ describe('AssetRouter', function () {
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, minAmount - 1n)
           ).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
         });
+      });
+    });
+
+    // Every Release pays the destination's deposit fee, swaps included; a same-chain
+    // swap that could never be claimed is refused before anything is burned.
+    // The pre-burn check uses the burned token's (NativeLBTC's) deposit fee: the amount is in
+    // its units, and the destination's fee is presumed equal. The claim then pays StakedLBTC's.
+    describe('with deposit fees on NativeLBTC and StakedLBTC', function () {
+      const nativeFee = 100n; // NativeLBTC: gates the swap before the burn
+      const stakedFee = 60n; // StakedLBTC: charged when the Release is claimed
+      const remoteToken = encode(['address'], [ethers.Wallet.createRandom().address]);
+      const remoteChainId = encode(['uint256'], [randomBigInt(8)]);
+
+      beforeEach(async function () {
+        await snapshot.restore();
+        await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, stakedLbtcBytes, CHAIN_ID, 1);
+        await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, remoteToken, remoteChainId, 1);
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, nativeFee);
+        await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, stakedFee);
+        await nativeLbtc.connect(minter).mint(signer1, randomBigInt(8));
+      });
+
+      it('deposit() to this chain is refused before the burn when the amount does not exceed the burned token’s fee', async () => {
+        const balance = await nativeLbtc.balanceOf(signer1);
+        for (const amount of [nativeFee, nativeFee - 1n]) {
+          await expect(
+            assetRouter
+              .connect(signer1)
+              ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, amount)
+          ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+        }
+        expect(await nativeLbtc.balanceOf(signer1)).to.be.eq(balance);
+      });
+
+      it('deposit() to this chain goes through above the fee, and its Release pays the destination’s fee on claim', async () => {
+        const amount = nativeFee + 1n;
+        const tx = await assetRouter
+          .connect(signer1)
+          ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, amount);
+        await expect(tx).to.emit(mailbox, 'MessageSent');
+        await expect(tx).to.changeTokenBalance(nativeLbtc, signer1, -amount);
+
+        // the Ledger answers with a Release for StakedLBTC; claiming it pays StakedLBTC's fee
+        const { payload, proof } = await defaultData(signer1, amount);
+        const claim = await assetRouter.connect(signer1).mint(payload, proof);
+        // prettier-ignore
+        await expect(claim)
+          .to.emit(assetRouter, 'AssetRouter_DepositFeeCharged')
+          .withArgs(stakedLbtc.address, signer1.address, stakedFee);
+        await expect(claim).to.changeTokenBalances(stakedLbtc, [signer1, treasury], [amount - stakedFee, stakedFee]);
+      });
+
+      it('deposit() to another chain is checked against the burned token’s fee the same way', async () => {
+        const recipient = encode(['address'], [signer1.address]);
+        const depositTo = (amount: bigint) =>
+          assetRouter
+            .connect(signer1)
+            ['deposit(bytes32,bytes32,bytes32,uint256)'](remoteChainId, remoteToken, recipient, amount);
+
+        // prettier-ignore
+        await expect(depositTo(nativeFee))
+          .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+
+        const amount = nativeFee + 1n;
+        const tx = await depositTo(amount);
+        await expect(tx).to.emit(mailbox, 'MessageSent');
+        await expect(tx).to.changeTokenBalance(nativeLbtc, signer1, -amount);
       });
     });
 
