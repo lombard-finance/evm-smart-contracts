@@ -279,7 +279,8 @@ abstract contract BaseLBTC is
 
     /// @notice Clears {ERC20Pausable} pause set by `pauseTransfers`.
     /// @dev Delegates to `PausableUpgradeable._unpause` (uses `whenPaused`): reverts with `ExpectedPause` if not paused — no no-op success.
-    /// @custom:access Caller must have `MANAGER_ROLE`, the same role that clears the mint/burn pause
+    /// @custom:access Caller must have `MANAGER_ROLE`, the same role that
+    ///                clears the mint/burn pause
     function unpauseTransfers() external onlyRole(MANAGER_ROLE) {
         _unpause();
     }

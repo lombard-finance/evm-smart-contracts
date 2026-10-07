@@ -79,7 +79,7 @@ Tests are in `test/`, mirroring contract names (e.g., `NativeLBTC.ts` → `Nativ
 
 ### Code Style
 
-- Solidity: `^0.8.24`, 80-char line width, 2-space indent
+- Solidity: `^0.8.24`, 80-char line width, 4-space indent (per `.prettierrc` `*.sol` override)
 - TypeScript: ES2020, CommonJS, strict mode, 120-char line width
 - Prettier enforces all formatting — run `yarn format` before committing
 
