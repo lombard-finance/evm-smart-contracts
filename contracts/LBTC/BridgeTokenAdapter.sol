@@ -123,8 +123,8 @@ contract BridgeTokenAdapter is
     }
 
     /// @notice Unpause contract
-    /// @custom:access Caller must have DEFAULT_ADMIN_ROLE
-    function unpause() external onlyRole(DEFAULT_ADMIN_ROLE) {
+    /// @custom:access Caller must have MANAGER_ROLE, as for the LBTC tokens' unpause
+    function unpause() external onlyRole(MANAGER_ROLE) {
         _unpause();
     }
 

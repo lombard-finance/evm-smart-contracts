@@ -306,23 +306,33 @@ describe('StakedLBTC', function () {
             .withArgs(owner.address, pauserRole);
         });
 
-        it('unpauseTransfers() turns off enforced pause', async function () {
+        it('unpauseTransfers() manager turns off enforced pause', async function () {
+          // the same role that clears the mint/burn pause; admin rights are not needed
+          const managerRole = await stakedLbtc.MANAGER_ROLE();
+          await stakedLbtc.connect(owner).grantRole(managerRole, signer1);
           await stakedLbtc.connect(pauser).pauseTransfers();
           expect(await stakedLbtc.paused()).to.be.true;
 
-          await expect(stakedLbtc.connect(owner).unpauseTransfers())
+          await expect(stakedLbtc.connect(signer1).unpauseTransfers())
             .to.emit(stakedLbtc, 'Unpaused')
-            .withArgs(owner.address);
+            .withArgs(signer1.address);
           expect(await stakedLbtc.paused()).to.be.false;
+          await stakedLbtc.connect(owner).revokeRole(managerRole, signer1);
         });
 
-        it('unpauseTransfers() reverts when called by not an owner', async function () {
+        it('unpauseTransfers() reverts when called by not a manager', async function () {
+          const managerRole = await stakedLbtc.MANAGER_ROLE();
           await stakedLbtc.connect(pauser).pauseTransfers();
           expect(await stakedLbtc.paused()).to.be.true;
 
-          await expect(stakedLbtc.connect(pauser).unpauseTransfers())
-            .to.revertedWithCustomError(stakedLbtc, 'AccessControlUnauthorizedAccount')
-            .withArgs(pauser.address, DEFAULT_ADMIN_ROLE);
+          // neither the pauser nor an admin without the manager role may clear it
+          await stakedLbtc.connect(owner).revokeRole(managerRole, owner);
+          for (const caller of [pauser, owner]) {
+            await expect(stakedLbtc.connect(caller).unpauseTransfers())
+              .to.revertedWithCustomError(stakedLbtc, 'AccessControlUnauthorizedAccount')
+              .withArgs(caller.address, managerRole);
+          }
+          await stakedLbtc.connect(owner).grantRole(managerRole, owner);
         });
       });
 

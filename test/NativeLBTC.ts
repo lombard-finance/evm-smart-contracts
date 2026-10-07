@@ -297,23 +297,33 @@ describe('NativeLBTC', function () {
             .withArgs(owner.address, pauserRole);
         });
 
-        it('unpauseTransfers() turns off enforced pause', async function () {
+        it('unpauseTransfers() manager turns off enforced pause', async function () {
+          // the same role that clears the mint/burn pause; admin rights are not needed
+          const managerRole = await nativeLbtc.MANAGER_ROLE();
+          await nativeLbtc.connect(owner).grantRole(managerRole, signer1);
           await nativeLbtc.connect(pauser).pauseTransfers();
           expect(await nativeLbtc.paused()).to.be.true;
 
-          await expect(nativeLbtc.connect(owner).unpauseTransfers())
+          await expect(nativeLbtc.connect(signer1).unpauseTransfers())
             .to.emit(nativeLbtc, 'Unpaused')
-            .withArgs(owner.address);
+            .withArgs(signer1.address);
           expect(await nativeLbtc.paused()).to.be.false;
+          await nativeLbtc.connect(owner).revokeRole(managerRole, signer1);
         });
 
-        it('unpauseTransfers() reverts when called by not an owner', async function () {
+        it('unpauseTransfers() reverts when called by not a manager', async function () {
+          const managerRole = await nativeLbtc.MANAGER_ROLE();
           await nativeLbtc.connect(pauser).pauseTransfers();
           expect(await nativeLbtc.paused()).to.be.true;
 
-          await expect(nativeLbtc.connect(pauser).unpauseTransfers())
-            .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
-            .withArgs(pauser.address, DEFAULT_ADMIN_ROLE);
+          // neither the pauser nor an admin without the manager role may clear it
+          await nativeLbtc.connect(owner).revokeRole(managerRole, owner);
+          for (const caller of [pauser, owner]) {
+            await expect(nativeLbtc.connect(caller).unpauseTransfers())
+              .to.revertedWithCustomError(nativeLbtc, 'AccessControlUnauthorizedAccount')
+              .withArgs(caller.address, managerRole);
+          }
+          await nativeLbtc.connect(owner).grantRole(managerRole, owner);
         });
       });
 

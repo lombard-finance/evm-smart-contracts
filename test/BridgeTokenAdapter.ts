@@ -247,25 +247,35 @@ describe('BridgeTokenAdapter', function () {
           .withArgs(owner.address, await bridgeTokenAdapter.PAUSER_ROLE());
       });
 
-      it('unpause() turns off enforced pause', async function () {
+      it('unpause() manager turns off enforced pause', async function () {
+        // the same role that unpauses the LBTC tokens; admin rights are not needed
+        const managerRole = await bridgeTokenAdapter.MANAGER_ROLE();
+        await bridgeTokenAdapter.connect(owner).grantRole(managerRole, signer1);
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
         // prettier-ignore
-        await expect(bridgeTokenAdapter.connect(owner).unpause())
+        await expect(bridgeTokenAdapter.connect(signer1).unpause())
           .to.emit(bridgeTokenAdapter, 'Unpaused')
-          .withArgs(owner.address);
+          .withArgs(signer1.address);
         expect(await bridgeTokenAdapter.paused()).to.be.false;
+        await bridgeTokenAdapter.connect(owner).revokeRole(managerRole, signer1);
       });
 
-      it('unpause() reverts when called by not an owner', async function () {
+      it('unpause() reverts when called by not a manager', async function () {
+        const managerRole = await bridgeTokenAdapter.MANAGER_ROLE();
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
-        // prettier-ignore
-        await expect(bridgeTokenAdapter.connect(pauser).unpause())
-          .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
-          .withArgs(pauser.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
+        // neither the pauser nor an admin without the manager role may clear it
+        await bridgeTokenAdapter.connect(owner).revokeRole(managerRole, owner);
+        for (const caller of [pauser, owner]) {
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(caller).unpause())
+            .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
+            .withArgs(caller.address, managerRole);
+        }
+        await bridgeTokenAdapter.connect(owner).grantRole(managerRole, owner);
       });
     });
 
