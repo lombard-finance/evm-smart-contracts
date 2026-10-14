@@ -889,6 +889,8 @@ describe('StakeAndBakeForNativeToken', function () {
           true,
           true
         );
+        // a fee must stay below the swap minimum
+        await assetRouter.connect(owner).changeSwapMinAmount(depositFee * 10n);
         await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee);
         await nativeLbtc.connect(owner).changeAssetRouter(await assetRouter.getAddress());
         expect(await nativeLbtc.getDepositFee()).to.be.eq(depositFee);

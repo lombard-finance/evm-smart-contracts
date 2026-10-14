@@ -5,6 +5,7 @@ import {AccessControlDefaultAdminRulesUpgradeable} from "@openzeppelin/contracts
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {ERC165Upgradeable, IERC165} from "@openzeppelin/contracts-upgradeable/utils/introspection/ERC165Upgradeable.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IGMPBascule} from "../bascule/interfaces/IGMPBascule.sol";
 import {IAssetRouter} from "./interfaces/IAssetRouter.sol";
 import {IAssetOperation} from "./interfaces/IAssetOperation.sol";
@@ -64,6 +65,8 @@ contract AssetRouter is
     AccessControlDefaultAdminRulesUpgradeable,
     ReentrancyGuardUpgradeable
 {
+    using EnumerableSet for EnumerableSet.AddressSet;
+
     struct TokenConfig {
         uint256 redeemFee;
         uint256 redeemForBtcMinAmount;
@@ -84,7 +87,12 @@ contract AssetRouter is
         IGMPBascule bascule;
         address nativeToken;
         mapping(address => TokenConfig) tokenConfigs;
-        uint256 depositMinAmount;
+        /// @custom:oz-renamed-from depositMinAmount
+        uint256 swapMinAmount;
+        /// @dev Highest `depositFee` currently configured on any token; kept
+        /// below `swapMinAmount`. `feeTokens` holds the tokens with a fee.
+        uint256 maxDepositFee;
+        EnumerableSet.AddressSet feeTokens;
     }
 
     struct Routes {
@@ -239,11 +247,10 @@ contract AssetRouter is
         _setMaxMintCommission(token, maximumMintCommission_);
     }
 
-    function changeDepositMinAmount(
-        address token,
-        uint256 _depositMinAmount
+    function changeSwapMinAmount(
+        uint256 _swapMinAmount
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
-        _changeDepositMinAmount(token, _depositMinAmount);
+        _changeSwapMinAmount(_swapMinAmount);
     }
 
     function tokenConfig(
@@ -328,12 +335,14 @@ contract AssetRouter is
         return $.bitcoinChainId;
     }
 
-    function depositMinAmount(address token) external view returns (uint256) {
-        AssetRouterStorage storage $ = _getAssetRouterStorage();
-        if ($.nativeToken == token) {
-            return $.depositMinAmount;
-        }
-        return type(uint256).max;
+    /// @inheritdoc IAssetRouter
+    function swapMinAmount() external view override returns (uint256) {
+        return _getAssetRouterStorage().swapMinAmount;
+    }
+
+    /// @inheritdoc IAssetRouter
+    function maxDepositFee() external view override returns (uint256) {
+        return _getAssetRouterStorage().maxDepositFee;
     }
 
     function _getAssetRouterStorage()
@@ -425,8 +434,9 @@ contract AssetRouter is
 
     /**
      * @notice Sets the fixed fee deducted from every proof mint of `token`.
-     * @dev Zero disables the fee. The admin may set any value; `OPERATOR_ROLE`
-     *      only one within `[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]`.
+     * @dev Zero disables the fee. The admin may set any value below
+     *      `swapMinAmount`; `OPERATOR_ROLE` only one that is also within
+     *      `[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]`.
      *      See {IAssetRouter-depositFee}.
      */
     function changeDepositFee(address token, uint256 fee) external {
@@ -437,6 +447,12 @@ contract AssetRouter is
             ) {
                 revert AssetRouter_DepositFeeOutOfOperatorRange(fee);
             }
+        }
+        // Every fee stays within half the swap minimum, so a request at least
+        // that size is always claimable. See {_checkClaimableAfterDepositFee}.
+        uint256 minAmount = _getAssetRouterStorage().swapMinAmount;
+        if (fee > 0 && fee > minAmount / 2) {
+            revert AssetRouter_DepositFeeAboveHalfMinAmount(fee, minAmount);
         }
         _setDepositFee(token, fee);
     }
@@ -477,7 +493,7 @@ contract AssetRouter is
         uint256 amount
     ) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
-        if (amount < $.depositMinAmount) revert AssertRouter_AmountTooSmall();
+        _checkClaimableAfterDepositFee($, amount);
         if (
             _getRouteType(
                 GMPUtils.addressToBytes32($.nativeToken),
@@ -488,7 +504,6 @@ contract AssetRouter is
         ) {
             revert IAssetOperation.AssetOperation_DepositNotAllowed();
         }
-        _checkClaimableAfterDepositFee($, $.nativeToken, amount);
 
         bytes memory rawPayload = Assets.encodeDepositRequest(
             tolChainId,
@@ -670,9 +685,9 @@ contract AssetRouter is
             amount -= redeemFee;
             fee = redeemFee;
         }
-        // A redeem for BTC produces no Release, so there is no claim fee to check.
+        // A redeem for BTC produces no Release, so it is not held to the minimum.
         if (tolChainId != $.bitcoinChainId) {
-            _checkClaimableAfterDepositFee($, fromToken, amount);
+            _checkClaimableAfterDepositFee($, amount);
         }
         bytes memory rawPayload;
         if (isNative) {
@@ -1025,15 +1040,16 @@ contract AssetRouter is
         emit AssetRouter_MintFeeChanged(oldFee, fee);
     }
 
-    function _changeDepositMinAmount(address token, uint256 newVal) internal {
+    function _changeSwapMinAmount(uint256 newVal) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
-        if ($.nativeToken != token) revert AssetRouter_WrongNativeToken();
-        emit AssetRouter_DepositMinAmountChanged(
-            token,
-            $.depositMinAmount,
-            newVal
-        );
-        $.depositMinAmount = newVal;
+        // Every configured fee stays within half the minimum.
+        // See {_checkClaimableAfterDepositFee}.
+        uint256 maxFee = $.maxDepositFee;
+        if (maxFee > 0 && maxFee > newVal / 2) {
+            revert AssetRouter_DepositFeeAboveHalfMinAmount(maxFee, newVal);
+        }
+        emit AssetRouter_SwapMinAmountChanged($.swapMinAmount, newVal);
+        $.swapMinAmount = newVal;
     }
 
     function _getTokenConfig(
@@ -1082,17 +1098,15 @@ contract AssetRouter is
         return _getAssetRouterStorage().tokenConfigs[token].depositFee;
     }
 
-    /// @dev Every Release pays a deposit fee on claim, so refuse a request that could
-    ///      never be claimed before burning. `amount` is in `fromToken` units, so the
-    ///      destination's fee is presumed equal to `fromToken`'s. See docs/mint.md.
+    /// @dev Every Release pays a deposit fee on claim, and every fee stays
+    ///      within half of `swapMinAmount`; the other half covers an LBTC-like
+    ///      destination's exchange rate, so a request at the minimum claims.
     function _checkClaimableAfterDepositFee(
         AssetRouterStorage storage $,
-        address fromToken,
         uint256 amount
     ) private view {
-        uint256 fee = $.tokenConfigs[fromToken].depositFee;
-        if (fee > 0 && amount <= fee) {
-            revert AssetRouter_FeeGreaterThanAmount();
+        if (amount < $.swapMinAmount) {
+            revert AssertRouter_AmountTooSmall();
         }
     }
 
@@ -1100,6 +1114,22 @@ contract AssetRouter is
         AssetRouterStorage storage $ = _getAssetRouterStorage();
         uint256 oldFee = $.tokenConfigs[token].depositFee;
         $.tokenConfigs[token].depositFee = fee;
+        if (fee > 0) {
+            $.feeTokens.add(token);
+        } else {
+            $.feeTokens.remove(token);
+        }
+        // Recomputed over the few fee-bearing tokens so a lowered fee frees the
+        // minimum again.
+        uint256 maxFee;
+        uint256 count = $.feeTokens.length();
+        for (uint256 i; i < count; ++i) {
+            uint256 tokenFee = $.tokenConfigs[$.feeTokens.at(i)].depositFee;
+            if (tokenFee > maxFee) {
+                maxFee = tokenFee;
+            }
+        }
+        $.maxDepositFee = maxFee;
         emit AssetRouter_DepositFeeChanged(token, oldFee, fee);
     }
 }

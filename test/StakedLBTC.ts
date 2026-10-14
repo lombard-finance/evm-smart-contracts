@@ -745,6 +745,8 @@ describe('StakedLBTC', function () {
       });
       it('getDepositFee() returns the deposit fee from the asset router', async function () {
         const fee = randomBigInt(4);
+        // a fee must stay within half of the swap minimum
+        await assetRouter.connect(owner).changeSwapMinAmount(fee * 2n);
         // prettier-ignore
         await expect(assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, fee))
           .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')

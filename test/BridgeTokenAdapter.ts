@@ -420,6 +420,8 @@ describe('BridgeTokenAdapter', function () {
 
       it('getDepositFee() returns the deposit fee from the asset router', async function () {
         const fee = randomBigInt(4);
+        // a fee must stay within half of the swap minimum
+        await assetRouter.connect(owner).changeSwapMinAmount(fee * 2n);
         // prettier-ignore
         await expect(assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, fee))
           .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
@@ -699,6 +701,8 @@ describe('BridgeTokenAdapter', function () {
 
       beforeEach(async function () {
         await snapshot.restore();
+        // a fee must stay within half of the swap minimum
+        await assetRouter.connect(owner).changeSwapMinAmount(depositFee * 10n);
         await assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, depositFee);
       });
 

@@ -362,21 +362,21 @@ describe('AssetRouter', function () {
         }
       });
 
-      it('changeDepositMinAmount() authorized caller can', async function () {
+      it('changeSwapMinAmount() authorized caller can', async function () {
         await assetRouter.connect(owner).changeNativeToken(nativeLbtc.address);
-        const depositMinAmountBefore = await assetRouter.depositMinAmount(nativeLbtc.address);
+        const swapMinAmountBefore = await assetRouter.swapMinAmount();
         const newValue = randomBigInt(3);
         // prettier-ignore
-        await expect(assetRouter.connect(owner).changeDepositMinAmount(nativeLbtc.address, newValue))
-          .to.emit(assetRouter, 'AssetRouter_DepositMinAmountChanged')
-          .withArgs(nativeLbtc.address, depositMinAmountBefore, newValue);
-        const depositMinAmountAfter = await assetRouter.depositMinAmount(nativeLbtc.address);
-        expect(depositMinAmountAfter).to.be.eq(newValue);
+        await expect(assetRouter.connect(owner).changeSwapMinAmount(newValue))
+          .to.emit(assetRouter, 'AssetRouter_SwapMinAmountChanged')
+          .withArgs(swapMinAmountBefore, newValue);
+        const swapMinAmountAfter = await assetRouter.swapMinAmount();
+        expect(swapMinAmountAfter).to.be.eq(newValue);
       });
 
-      it('changeDepositMinAmount() reverts when called by not an authorized caller', async function () {
+      it('changeSwapMinAmount() reverts when called by not an authorized caller', async function () {
         // prettier-ignore
-        await expect(assetRouter.connect(signer2).changeDepositMinAmount(nativeLbtc.address, randomBigInt(3)))
+        await expect(assetRouter.connect(signer2).changeSwapMinAmount(randomBigInt(3)))
           .to.revertedWithCustomError(assetRouter, 'AccessControlUnauthorizedAccount')
           .withArgs(signer2.address, await assetRouter.DEFAULT_ADMIN_ROLE());
       });
@@ -567,11 +567,14 @@ describe('AssetRouter', function () {
       // The admin (the timelock) may set any deposit fee; the operator only one
       // within the fixed [DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX].
       describe('deposit fee', function () {
+        const swapMinAmount = 5000n;
         let min: bigint;
         let max: bigint;
 
         before(async function () {
           await snapshot.restore();
+          // every fee must stay below the swap minimum, so set that first
+          await assetRouter.connect(owner).changeSwapMinAmount(swapMinAmount);
           min = await assetRouter.DEPOSIT_FEE_OPERATOR_MIN();
           max = await assetRouter.DEPOSIT_FEE_OPERATOR_MAX();
           expect(min).to.be.eq(100n);
@@ -579,7 +582,7 @@ describe('AssetRouter', function () {
         });
 
         it('changeDepositFee() admin can set any deposit fee per token', async function () {
-          const newValue = max + randomBigInt(6);
+          const newValue = max + 1n;
           // prettier-ignore
           await expect(assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, newValue))
             .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
@@ -632,6 +635,81 @@ describe('AssetRouter', function () {
           await expect(assetRouter.connect(signer1).changeDepositFee(stakedLbtc.address, min))
             .to.revertedWithCustomError(assetRouter, 'AccessControlUnauthorizedAccount')
             .withArgs(signer1.address, await assetRouter.OPERATOR_ROLE());
+        });
+
+        it('changeDepositFee() refuses a fee above half of swapMinAmount, whoever sets it', async function () {
+          const half = swapMinAmount / 2n;
+          for (const fee of [half + 1n, swapMinAmount]) {
+            // prettier-ignore
+            await expect(assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, fee))
+              .to.revertedWithCustomError(assetRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+              .withArgs(fee, swapMinAmount);
+          }
+          // exactly half is allowed
+          await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, half);
+          // the operator range does not override it (the half fee is cleared first so the minimum can drop)
+          await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, 0n);
+          await assetRouter.connect(owner).changeSwapMinAmount(1000n);
+          // prettier-ignore
+          await expect(assetRouter.connect(operator).changeDepositFee(stakedLbtc.address, 600n))
+            .to.revertedWithCustomError(assetRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+            .withArgs(600n, 1000n);
+          await assetRouter.connect(operator).changeDepositFee(stakedLbtc.address, 400n);
+          await assetRouter.connect(owner).changeSwapMinAmount(swapMinAmount);
+        });
+
+        it('changeSwapMinAmount() refuses a value below twice the highest configured fee, whichever token holds it', async function () {
+          // StakedLBTC still carries 400 from the previous test; NativeLBTC gets a lower one
+          await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, 300n);
+          expect(await assetRouter.maxDepositFee()).to.be.eq(400n);
+          for (const minAmount of [799n, 400n]) {
+            // prettier-ignore
+            await expect(assetRouter.connect(owner).changeSwapMinAmount(minAmount))
+              .to.revertedWithCustomError(assetRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+              .withArgs(400n, minAmount);
+          }
+          await assetRouter.connect(owner).changeSwapMinAmount(800n);
+          expect(await assetRouter.swapMinAmount()).to.be.eq(800n);
+
+          // lowering the highest fee frees the minimum down to twice the next one
+          await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, 0n);
+          expect(await assetRouter.maxDepositFee()).to.be.eq(300n);
+          // prettier-ignore
+          await expect(assetRouter.connect(owner).changeSwapMinAmount(599n))
+            .to.revertedWithCustomError(assetRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+            .withArgs(300n, 599n);
+          await assetRouter.connect(owner).changeSwapMinAmount(600n);
+
+          // with every fee disabled the minimum is free again, and no fee fits under a zero minimum
+          await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, 0n);
+          expect(await assetRouter.maxDepositFee()).to.be.eq(0n);
+          await assetRouter.connect(owner).changeSwapMinAmount(0n);
+          // prettier-ignore
+          await expect(assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, 1n))
+            .to.revertedWithCustomError(assetRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+            .withArgs(1n, 0n);
+        });
+
+        it('a router without a native token still takes a minimum, so a fee can be enabled there', async function () {
+          // LBTC-only chains: no native token is ever registered on the router
+          const lbtcOnlyRouter = await deployContract<AssetRouter & Addressable>(
+            'AssetRouter',
+            [owner.address, 0n, LEDGER_CHAIN_ID, BITCOIN_CHAIN_ID, mailbox.address, ethers.ZeroAddress],
+            true,
+            true
+          );
+          expect(await lbtcOnlyRouter.nativeToken()).to.be.eq(ethers.ZeroAddress);
+          // prettier-ignore
+          await expect(lbtcOnlyRouter.connect(owner).changeSwapMinAmount(500n))
+            .to.emit(lbtcOnlyRouter, 'AssetRouter_SwapMinAmountChanged')
+            .withArgs(0n, 500n);
+          expect(await lbtcOnlyRouter.swapMinAmount()).to.be.eq(500n);
+          await lbtcOnlyRouter.connect(owner).changeDepositFee(stakedLbtc.address, 100n);
+          expect(await lbtcOnlyRouter.maxDepositFee()).to.be.eq(100n);
+          // prettier-ignore
+          await expect(lbtcOnlyRouter.connect(owner).changeDepositFee(stakedLbtc.address, 251n))
+            .to.revertedWithCustomError(lbtcOnlyRouter, 'AssetRouter_DepositFeeAboveHalfMinAmount')
+            .withArgs(251n, 500n);
         });
       });
     });
@@ -1014,6 +1092,8 @@ describe('AssetRouter', function () {
 
       beforeEach(async function () {
         await snapshot.restore();
+        // a fee must stay below the swap minimum
+        await assetRouter.connect(owner).changeSwapMinAmount(depositFee * 10n);
         await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, depositFee);
       });
 
@@ -2198,13 +2278,13 @@ describe('AssetRouter', function () {
       });
     });
 
-    // A redeem to NativeLBTC pays NativeLBTC's deposit fee on claim, on top of redeemFee;
-    // a same-chain redeem that could never be claimed is refused before anything is burned.
-    // The pre-burn check uses the burned token's (StakedLBTC's) deposit fee: the amount is in
-    // its units, and the destination's fee is presumed equal. The claim then pays NativeLBTC's.
+    // A redeem to NativeLBTC pays NativeLBTC's deposit fee on claim, on top of redeemFee.
+    // Every fee stays within half of swapMinAmount, so a redeem leaving at least that much
+    // after redeemFee is claimable anywhere; less is refused before anything is burned.
     describe('with deposit fees on StakedLBTC and NativeLBTC', function () {
       const redeemFee = 50n;
-      const stakedFee = 100n; // StakedLBTC: gates the redeem before the burn
+      const swapMinAmount = 200n; // gates the redeem before the burn
+      const stakedFee = 100n;
       const nativeFee = 60n; // NativeLBTC: charged when the Release is claimed
       const remoteToken = encode(['address'], [ethers.Wallet.createRandom().address]);
       const remoteChainId = encode(['uint256'], [randomBigInt(8)]);
@@ -2215,23 +2295,25 @@ describe('AssetRouter', function () {
         await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID, 2);
         await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, remoteToken, remoteChainId, 2);
         await stakedLbtc.connect(owner).changeRedeemFee(redeemFee);
+        await assetRouter.connect(owner).changeSwapMinAmount(swapMinAmount);
         await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, stakedFee);
         await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, nativeFee);
         await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1, randomBigInt(8));
       });
 
-      it('redeem() to this chain is refused before the burn when what is left after redeemFee does not exceed the burned token’s fee', async () => {
+      it('redeem() to this chain is refused before the burn when what is left after redeemFee is below swapMinAmount', async () => {
         const balance = await stakedLbtc.balanceOf(signer1);
-        for (const amount of [redeemFee + stakedFee, redeemFee + stakedFee - 1n]) {
+        // above every fee is not enough: the minimum is what guarantees the claim
+        for (const amount of [redeemFee + swapMinAmount - 1n, redeemFee + stakedFee + 1n]) {
           await expect(
             assetRouter.connect(signer1)['redeem(address,address,uint256)'](signer1.address, stakedLbtc.address, amount)
-          ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
         }
         expect(await stakedLbtc.balanceOf(signer1)).to.be.eq(balance);
       });
 
-      it('redeem() to this chain goes through above both fees, and its Release pays the destination’s fee on claim', async () => {
-        const amount = redeemFee + stakedFee + 1n;
+      it('redeem() to this chain goes through from the minimum, and its Release pays the destination’s fee on claim', async () => {
+        const amount = redeemFee + swapMinAmount;
         const tx = await assetRouter
           .connect(signer1)
           ['redeem(address,address,uint256)'](signer1.address, stakedLbtc.address, amount);
@@ -2263,7 +2345,27 @@ describe('AssetRouter', function () {
         await expect(claim).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [released - nativeFee, nativeFee]);
       });
 
-      it('redeem() to another chain is checked against the burned token’s fee the same way', async () => {
+      it('redeem() is held to the minimum whatever fees this router has: the destination’s are unknown', async () => {
+        const redeem = (amount: bigint) =>
+          assetRouter.connect(signer1)['redeem(address,address,uint256)'](signer1.address, stakedLbtc.address, amount);
+        const tooSmall = redeemFee + swapMinAmount - 1n;
+
+        // only the destination's fee is configured
+        await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, 0n);
+        await expect(redeem(tooSmall)).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
+
+        // no fee on this router at all: a remote destination may still charge one
+        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, 0n);
+        expect(await assetRouter.maxDepositFee()).to.be.eq(0n);
+        await expect(redeem(tooSmall)).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
+        await expect(redeem(tooSmall + 1n)).to.changeTokenBalances(
+          stakedLbtc,
+          [signer1, treasury],
+          [-(tooSmall + 1n), redeemFee]
+        );
+      });
+
+      it('redeem() to another chain is held to the minimum the same way', async () => {
         const recipient = encode(['address'], [signer1.address]);
         const redeemTo = (amount: bigint) =>
           assetRouter
@@ -2273,10 +2375,10 @@ describe('AssetRouter', function () {
             ](signer1.address, remoteChainId, stakedLbtc.address, remoteToken, recipient, amount);
 
         // prettier-ignore
-        await expect(redeemTo(redeemFee + stakedFee))
-          .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+        await expect(redeemTo(redeemFee + swapMinAmount - 1n))
+          .to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
 
-        const amount = redeemFee + stakedFee + 1n;
+        const amount = redeemFee + swapMinAmount;
         const tx = await redeemTo(amount);
         await expect(tx).to.emit(mailbox, 'MessageSent');
         await expect(tx).to.changeTokenBalances(stakedLbtc, [signer1, treasury], [-amount, redeemFee]);
@@ -2674,7 +2776,7 @@ describe('AssetRouter', function () {
             body
           );
 
-          await assetRouter.connect(owner).changeDepositMinAmount(nativeLbtc.address, arg.minAmount(balance));
+          await assetRouter.connect(owner).changeSwapMinAmount(arg.minAmount(balance));
 
           const tx = await assetRouter
             .connect(sender)
@@ -2775,7 +2877,7 @@ describe('AssetRouter', function () {
 
         it('deposit() reverts when amount is too small', async function () {
           const minAmount = randomBigInt(8);
-          await assetRouter.connect(owner).changeDepositMinAmount(nativeLbtc.address, minAmount);
+          await assetRouter.connect(owner).changeSwapMinAmount(minAmount);
           await expect(
             assetRouter
               .connect(signer1)
@@ -2787,10 +2889,11 @@ describe('AssetRouter', function () {
 
     // Every Release pays the destination's deposit fee, swaps included; a same-chain
     // swap that could never be claimed is refused before anything is burned.
-    // The pre-burn check uses the burned token's (NativeLBTC's) deposit fee: the amount is in
-    // its units, and the destination's fee is presumed equal. The claim then pays StakedLBTC's.
+    // Every fee stays within half of swapMinAmount, so a swap of at least that much is
+    // claimable anywhere; less is refused before the burn. The claim then pays StakedLBTC's fee.
     describe('with deposit fees on NativeLBTC and StakedLBTC', function () {
-      const nativeFee = 100n; // NativeLBTC: gates the swap before the burn
+      const swapMinAmount = 200n; // gates the swap before the burn
+      const nativeFee = 100n;
       const stakedFee = 60n; // StakedLBTC: charged when the Release is claimed
       const remoteToken = encode(['address'], [ethers.Wallet.createRandom().address]);
       const remoteChainId = encode(['uint256'], [randomBigInt(8)]);
@@ -2799,25 +2902,27 @@ describe('AssetRouter', function () {
         await snapshot.restore();
         await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, stakedLbtcBytes, CHAIN_ID, 1);
         await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, remoteToken, remoteChainId, 1);
+        await assetRouter.connect(owner).changeSwapMinAmount(swapMinAmount);
         await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, nativeFee);
         await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, stakedFee);
         await nativeLbtc.connect(minter).mint(signer1, randomBigInt(8));
       });
 
-      it('deposit() to this chain is refused before the burn when the amount does not exceed the burned token’s fee', async () => {
+      it('deposit() to this chain is refused before the burn when the amount is below swapMinAmount', async () => {
         const balance = await nativeLbtc.balanceOf(signer1);
-        for (const amount of [nativeFee, nativeFee - 1n]) {
+        // above every fee is not enough: the minimum is what guarantees the claim
+        for (const amount of [swapMinAmount - 1n, nativeFee + 1n]) {
           await expect(
             assetRouter
               .connect(signer1)
               ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, amount)
-          ).to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+          ).to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
         }
         expect(await nativeLbtc.balanceOf(signer1)).to.be.eq(balance);
       });
 
-      it('deposit() to this chain goes through above the fee, and its Release pays the destination’s fee on claim', async () => {
-        const amount = nativeFee + 1n;
+      it('deposit() to this chain goes through from the minimum, and its Release pays the destination’s fee on claim', async () => {
+        const amount = swapMinAmount;
         const tx = await assetRouter
           .connect(signer1)
           ['deposit(address,address,uint256)'](signer1.address, stakedLbtc.address, amount);
@@ -2842,10 +2947,10 @@ describe('AssetRouter', function () {
             ['deposit(bytes32,bytes32,bytes32,uint256)'](remoteChainId, remoteToken, recipient, amount);
 
         // prettier-ignore
-        await expect(depositTo(nativeFee))
-          .to.be.revertedWithCustomError(assetRouter, 'AssetRouter_FeeGreaterThanAmount');
+        await expect(depositTo(swapMinAmount - 1n))
+          .to.be.revertedWithCustomError(assetRouter, 'AssertRouter_AmountTooSmall');
 
-        const amount = nativeFee + 1n;
+        const amount = swapMinAmount;
         const tx = await depositTo(amount);
         await expect(tx).to.emit(mailbox, 'MessageSent');
         await expect(tx).to.changeTokenBalance(nativeLbtc, signer1, -amount);

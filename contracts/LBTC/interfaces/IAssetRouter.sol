@@ -25,6 +25,10 @@ interface IAssetRouter {
     error AssetRouter_MintProcessingError();
     error AssetRouter_FeeGreaterThanAmount();
     error AssetRouter_DepositFeeOutOfOperatorRange(uint256 fee);
+    error AssetRouter_DepositFeeAboveHalfMinAmount(
+        uint256 fee,
+        uint256 minAmount
+    );
     error AssertRouter_UnauthorizedAccount();
     error AssertRouter_WrongRedeemDestinationChain();
     error AssertRouter_WrongRouteType();
@@ -91,8 +95,7 @@ interface IAssetRouter {
         uint256 indexed oldRate,
         uint256 indexed newRate
     );
-    event AssetRouter_DepositMinAmountChanged(
-        address indexed token,
+    event AssetRouter_SwapMinAmountChanged(
         uint256 indexed prevVal,
         uint256 indexed newVal
     );
@@ -118,12 +121,9 @@ interface IAssetRouter {
     function maxMintCommission(address token) external view returns (uint256);
 
     /**
-     * Fixed fee, in token units, deducted from every proof mint of `token`:
-     * the recipient receives `amount - fee` and `fee` is minted to the token's
-     * treasury. Independent of the amount; a mint of `amount <= fee` is refused.
-     * Charged on the AssetRouter release path and on the DepositV1 paths of
-     * NativeLBTC and BridgeTokenAdapter, so StakeAndBake mints are subject to it
-     * as well.
+     * Fixed fee, in token units, split off every proof mint of `token` and
+     * minted to its treasury; a mint of `amount <= fee` is refused.
+     * See docs/mint.md, "Deposit fee".
      */
     function depositFee(address token) external view returns (uint256);
     function ratio(address token) external view returns (uint256);
@@ -216,5 +216,17 @@ interface IAssetRouter {
 
     function toggleRedeem() external;
 
-    function depositMinAmount(address token) external view returns (uint256);
+    /**
+     * Minimum amount, in the burned token's units, of a `deposit` or `redeem`
+     * that produces a Release. Router-wide: it gates swaps from the native
+     * token and, once any deposit fee is configured, redeems into it.
+     */
+    function swapMinAmount() external view returns (uint256);
+
+    /**
+     * Highest deposit fee currently configured on any token of this router.
+     * `swapMinAmount` must stay above it, which is what keeps every burned
+     * swap or redeem claimable.
+     */
+    function maxDepositFee() external view returns (uint256);
 }

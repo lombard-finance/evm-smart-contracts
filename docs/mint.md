@@ -67,12 +67,21 @@ try to: **every Release pays the destination token's deposit fee**, because ever
 triggers a move of BTC to or between custodies. So a NativeLBTC →
 StakedLBTC swap (`deposit`) pays StakedLBTC's fee on claim, and a StakedLBTC → NativeLBTC
 redeem (`redeem`) pays NativeLBTC's fee on claim on top of `redeemFee`. To keep burned funds
-from ending up in a Release that cannot be claimed, a `deposit` or `redeem` whose amount (after
-`redeemFee`) does not exceed the deposit fee of the token being burned (`fromToken`) is refused
-before anything is burned. The check uses `fromToken`'s fee on purpose: the amount is in
-`fromToken` units, and the destination's fee is unknown to the sending router anyway (token
-addresses differ per chain, and the destination may not be an EVM chain), so the destination is
-presumed to charge the same. Redeems for BTC produce no Release and are not checked.
+from ending up in a Release that cannot be claimed, two rules work together:
+
+- every deposit fee stays within half of `swapMinAmount`: `changeDepositFee` refuses a fee
+  above that, and `changeSwapMinAmount` refuses a minimum below twice `maxDepositFee()`, the
+  highest fee currently configured on any token of the router (the minimum is router-wide, so
+  it needs no native token and works on LBTC-only chains);
+- a `deposit` or `redeem` whose amount (after `redeemFee`) is below `swapMinAmount` is
+  refused before anything is burned.
+
+The amount is in the burned token's units and the destination's fee is unknown to the sending
+router (token addresses differ per chain, and the destination may not be an EVM chain). The
+other tokens are LBTC-like and presumed to charge the same fee; the half of the minimum not
+taken by the fee is margin for their exchange rate, so an amount at or above the minimum
+covers any destination's fee, on this chain or another. Redeems for BTC produce no Release and
+are not checked.
 
 The fee lives in the `AssetRouter` token config and is set with `changeDepositFee(token, fee)`.
 `OPERATOR_ROLE` may only move it within the fixed, token-independent range
@@ -83,6 +92,15 @@ Each charge is reported by an event on the contract that split the mint:
 `AssetRouter_DepositFeeCharged(token, recipient, fee)` on the release path, and
 `DepositFeeCharged(recipient, fee)` on `NativeLBTC` and `BridgeTokenAdapter` (the token is the
 emitter there, so it is not repeated in the event).
+
+Rollout notes: on each chain upgrade the `AssetRouter` **before** `NativeLBTC` /
+`BridgeTokenAdapter`, since their proof mints call `depositFee(token)` on the router and would
+revert against an old implementation; then set `swapMinAmount` (the fee setter refuses any
+non-zero fee while the minimum is `0`), and only then the fees. The upgrade renames
+`depositMinAmount` / `changeDepositMinAmount` / `AssetRouter_DepositMinAmountChanged` to the
+`swapMinAmount` names, so off-chain callers must follow. The checks above hold at send time
+only: raising the minimum and then a fee above what a Release already in flight carries
+strands that Release until the fee is lowered again, so raise fees when nothing is pending.
 
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.
