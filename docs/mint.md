@@ -69,11 +69,11 @@ StakedLBTC swap (`deposit`) pays StakedLBTC's fee on claim, and a StakedLBTC →
 redeem (`redeem`) pays NativeLBTC's fee on claim on top of `redeemFee`. To keep burned funds
 from ending up in a Release that cannot be claimed, two rules work together:
 
-- every deposit fee stays within half of `swapMinAmount`: `changeDepositFee` refuses a fee
-  above that, and `changeSwapMinAmount` refuses a minimum below twice `maxDepositFee()`, the
+- every deposit fee stays within half of `minRequestAmount`: `changeDepositFee` refuses a fee
+  above that, and `changeMinRequestAmount` refuses a minimum below twice `maxDepositFee()`, the
   highest fee currently configured on any token of the router (the minimum is router-wide, so
   it needs no native token and works on LBTC-only chains);
-- a `deposit` or `redeem` whose amount (after `redeemFee`) is below `swapMinAmount` is
+- a `deposit` or `redeem` whose amount (after `redeemFee`) is below `minRequestAmount` is
   refused before anything is burned.
 
 The amount is in the burned token's units and the destination's fee is unknown to the sending
@@ -95,12 +95,15 @@ emitter there, so it is not repeated in the event).
 
 Rollout notes: on each chain upgrade the `AssetRouter` **before** `NativeLBTC` /
 `BridgeTokenAdapter`, since their proof mints call `depositFee(token)` on the router and would
-revert against an old implementation; then set `swapMinAmount` (the fee setter refuses any
+revert against an old implementation; then set `minRequestAmount` (the fee setter refuses any
 non-zero fee while the minimum is `0`), and only then the fees. The upgrade renames
 `depositMinAmount` / `changeDepositMinAmount` / `AssetRouter_DepositMinAmountChanged` to the
-`swapMinAmount` names, so off-chain callers must follow. The checks above hold at send time
-only: raising the minimum and then a fee above what a Release already in flight carries
-strands that Release until the fee is lowered again, so raise fees when nothing is pending.
+`minRequestAmount` names, so off-chain callers must follow. The stored value carries over through
+the rename and, from the first post-upgrade block, gates every non-BTC redeem as well as
+deposits, even with every fee at `0`, so review the inherited minimum on each chain before
+upgrading. The checks above hold at send time only: raising the minimum and then a fee above
+what a Release already in flight carries strands that Release until the fee is lowered again,
+so raise fees when nothing is pending.
 
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.

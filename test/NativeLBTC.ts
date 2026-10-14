@@ -833,8 +833,9 @@ describe('NativeLBTC', function () {
 
       it('getDepositFee() returns the deposit fee from the asset router', async function () {
         const fee = randomBigInt(4);
-        // a fee must stay within half of the swap minimum
-        await assetRouter.connect(owner).changeSwapMinAmount(fee * 2n);
+        // a fee must stay within half of the request minimum, on a token the router routes
+        await assetRouter.connect(owner).changeMinRequestAmount(fee * 2n);
+        await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, BITCOIN_NATIVE_COIN, BITCOIN_CHAIN_ID, 2);
         // prettier-ignore
         await expect(assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, fee))
           .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
@@ -1075,8 +1076,9 @@ describe('NativeLBTC', function () {
 
       beforeEach(async function () {
         await snapshot.restore();
-        // a fee must stay within half of the swap minimum
-        await assetRouter.connect(owner).changeSwapMinAmount(depositFee * 10n);
+        // a fee must stay within half of the request minimum, on a token the router routes
+        await assetRouter.connect(owner).changeMinRequestAmount(depositFee * 10n);
+        await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, BITCOIN_NATIVE_COIN, BITCOIN_CHAIN_ID, 2);
         await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee);
       });
 

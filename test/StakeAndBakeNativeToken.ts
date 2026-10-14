@@ -889,39 +889,42 @@ describe('StakeAndBakeForNativeToken', function () {
           true,
           true
         );
-        // a fee must stay below the swap minimum
-        await assetRouter.connect(owner).changeSwapMinAmount(depositFee * 10n);
+        // a deposit fee must stay within half of the request minimum, on a token the router knows
+        await assetRouter.connect(owner).changeMinRequestAmount(depositFee * 10n);
+        await assetRouter.connect(owner).grantRole(await assetRouter.CALLER_ROLE(), nativeLbtc.address);
         await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee);
         await nativeLbtc.connect(owner).changeAssetRouter(await assetRouter.getAddress());
         expect(await nativeLbtc.getDepositFee()).to.be.eq(depositFee);
       });
 
-      const stakeAndBakeWith = async (mintAmount: bigint, stakeAmount: bigint) => {
-        const data = await defaultData(signer1, mintAmount);
+      const itemFor = async (signer: Signer, mintAmount: bigint, stakeAmount: bigint) => {
+        const data = await defaultData(signer, mintAmount);
         const deadline = (await time.latest()) + 100;
         const chainId = (await ethers.provider.getNetwork()).chainId;
         const { v, r, s } = await generatePermitSignature(
           nativeLbtc.address,
-          signer1,
+          signer,
           stakeAndBakeForNativeToken.address,
           stakeAmount,
           deadline,
           chainId,
-          await nativeLbtc.nonces(signer1),
+          await nativeLbtc.nonces(signer),
           `Native LBTC`
         );
         const permitPayload = encode(
           ['uint256', 'uint256', 'uint8', 'uint256', 'uint256'],
           [stakeAmount, deadline, v, r, s]
         );
-        return stakeAndBakeForNativeToken.connect(owner).stakeAndBake({
+        return {
           permitPayload,
           depositPayload: encode(['uint256'], [stakeAmount - fee]),
           mintPayload: data.payload,
           proof: data.proof,
           amount: stakeAmount
-        });
+        };
       };
+      const stakeAndBakeWith = async (mintAmount: bigint, stakeAmount: bigint) =>
+        stakeAndBakeForNativeToken.connect(owner).stakeAndBake(await itemFor(signer1, mintAmount, stakeAmount));
 
       it('stakeAndBake: stakes the minted amount net of the deposit fee', async function () {
         const mintAmount = randomBigInt(8);
@@ -943,6 +946,39 @@ describe('StakeAndBakeForNativeToken', function () {
         await expect(stakeAndBakeWith(mintAmount, mintAmount)).to.be.revertedWithCustomError(
           nativeLbtc,
           'ERC20InsufficientBalance'
+        );
+      });
+
+      it('batchStakeAndBake: skips an item staking the full mint amount and keeps the rest', async function () {
+        // the skipped item's mint is rolled back with it, so its payload stays claimable
+        const grossAmount = randomBigInt(8);
+        const netMint = randomBigInt(8);
+        const gross = await itemFor(signer1, grossAmount, grossAmount);
+        const net = await itemFor(signer2, netMint, netMint - depositFee);
+
+        const tx = await stakeAndBakeForNativeToken.connect(owner).batchStakeAndBake([gross, net]);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(stakeAndBakeForNativeToken, 'BatchStakeAndBakeReverted')
+          .withArgs(0, anyValue, anyValue);
+        await expect(tx).to.changeTokenBalances(
+          nativeLbtc,
+          [signer1, signer2, treasury, vault],
+          [0n, 0n, depositFee + fee, netMint - depositFee - fee]
+        );
+        await expect(tx).to.changeTokenBalance(vault, signer2, netMint - depositFee - fee);
+        // the gross item can be resubmitted with the net amount
+        await expect(stakeAndBakeForNativeToken.connect(owner).stakeAndBake(gross)).to.be.revertedWithCustomError(
+          nativeLbtc,
+          'ERC20InsufficientBalance'
+        );
+        const retried = await itemFor(signer1, grossAmount, grossAmount - depositFee);
+        retried.mintPayload = gross.mintPayload;
+        retried.proof = gross.proof;
+        await expect(stakeAndBakeForNativeToken.connect(owner).stakeAndBake(retried)).to.changeTokenBalance(
+          vault,
+          signer1,
+          grossAmount - depositFee - fee
         );
       });
     });

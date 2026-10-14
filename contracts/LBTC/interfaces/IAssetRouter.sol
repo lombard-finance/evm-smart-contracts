@@ -95,7 +95,7 @@ interface IAssetRouter {
         uint256 indexed oldRate,
         uint256 indexed newRate
     );
-    event AssetRouter_SwapMinAmountChanged(
+    event AssetRouter_MinRequestAmountChanged(
         uint256 indexed prevVal,
         uint256 indexed newVal
     );
@@ -218,15 +218,16 @@ interface IAssetRouter {
 
     /**
      * Minimum amount, in the burned token's units, of a `deposit` or `redeem`
-     * that produces a Release. Router-wide: it gates swaps from the native
-     * token and, once any deposit fee is configured, redeems into it.
+     * that produces a Release. Router-wide: it gates every swap from the native
+     * token and every redeem into a non-Bitcoin destination, whether or not any
+     * deposit fee is configured.
      */
-    function swapMinAmount() external view returns (uint256);
+    function minRequestAmount() external view returns (uint256);
 
     /**
      * Highest deposit fee currently configured on any token of this router.
-     * `swapMinAmount` must stay above it, which is what keeps every burned
-     * swap or redeem claimable.
+     * `minRequestAmount` must be at least twice this value, which is what keeps
+     * every burned swap or redeem claimable.
      */
     function maxDepositFee() external view returns (uint256);
 }
