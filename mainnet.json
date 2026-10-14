@@ -122,7 +122,8 @@
       "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
       "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
       "NativeLBTC_mock": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
-      "AssetRouter_mock": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac"
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
+      "GMPBasculeV2": "0x6F9C933E1B32269902536E14DFE05106860eA1A8"
     },
     "BTCB": {
       "BTCB": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
@@ -179,7 +180,8 @@
       "PoR": "0xe7Ebc588F4EC9297d9867aD75a9b5D86848c8018",
       "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
       "NativeLBTC_mock": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
-      "AssetRouter_mock": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac"
+      "AssetRouter_mock": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
+      "GMPBasculeV2": "0x9f1831B79CAbaA0fb0091f607e4845f3D2eedA4E"
     },
     "CBBTC": {
       "CBBTC": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
@@ -221,12 +223,13 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0xdf0D1818C5276aD63Ce73E20223657d4920E5e82",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
       "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
-      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF"
+      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac"
     },
     "chainlink": {
       "ChainSelector": "1294465214383781161",
@@ -258,12 +261,14 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0xc65EF570Dc5C2af57cB75F4E698D500C7bc69bad",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
       "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
-      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF"
+      "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
+      "GMPBasculeV2": "0x9F8048C81d00DA5e757E20Ad5Fc89f8a32c5478e"
     },
     "layerZero": {
       "LBTCBurnMintOFTAdapter": "0x630e12D53D4E041b8C5451aD035Ea841E08391d7"
@@ -311,11 +316,12 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0x6bc15D7930839Ec18A57F6f7dF72aE1B439D077f",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
-      "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D"
+      "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac"
     },
     "chainlink": {
       "ChainSelector": "13624601974233774587",
@@ -374,7 +380,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0xD2171aebB4c923530d5E04FbA1680d8B782128a4",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -412,11 +418,12 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0x3Ad56169355AcDA9261751285A48Ca2dFeB513e9",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
       "Mailbox": "0x964677F337d6528d659b1892D0045B8B27183fc0",
-      "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D"
+      "BridgeV2": "0x451c54981C7DA5d95901b770C540547cF5FE0A2D",
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac"
     },
     "chainlink": {
       "ChainSelector": "5936861837188149645",
@@ -524,7 +531,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0x07f983EC8B1bDE40bC76501f34703758484fcd10",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -563,7 +570,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0x775C438b07d5667aEFa3DE493A7cc2Df3a199E99",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
@@ -602,7 +609,7 @@
     },
     "lombard": {
       "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
-      "RateLimitsV2": "",
+      "RateLimitsV2": "0x9454A7519B672958ff115845DA75F3966A5545C8",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "NativeLBTC": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "Consortium": "0xdad58DfA5c1a7a34419AFdBE1f0d610efeea95E4",
