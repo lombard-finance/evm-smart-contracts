@@ -414,6 +414,8 @@ contract AssetRouter is
         _changeToNativeCommission(token, newValue);
     }
 
+    /// @dev Zero disables. The old token loses `CALLER_ROLE`; its routes stay
+    ///      in force for the other tokens until removed with {removeRoute}.
     function changeNativeToken(
         address newValue
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
@@ -971,13 +973,11 @@ contract AssetRouter is
         emit AssetRouter_ToNativeCommissionChanged(prevValue, newValue);
     }
 
-    /// @dev allow set to zero
+    /// @dev allow set to zero; routes stay, see {changeNativeToken}
     function _changeNativeToken(address newValue) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
         address prevValue = $.nativeToken;
         $.nativeToken = newValue;
-        bytes32 key = keccak256(abi.encode(prevValue, LChainId.get()));
-        delete $.routes[key];
         _revokeRole(CALLER_ROLE, prevValue);
         emit AssetRouter_NativeTokenChanged(prevValue, newValue);
     }

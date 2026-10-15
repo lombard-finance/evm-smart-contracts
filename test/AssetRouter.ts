@@ -380,6 +380,49 @@ describe('AssetRouter', function () {
           .to.revertedWithCustomError(assetRouter, 'AccessControlUnauthorizedAccount')
           .withArgs(signer2.address, await assetRouter.DEFAULT_ADMIN_ROLE());
       });
+
+      it('changeNativeToken() keeps the previous token’s routes until removeRoute(), but revokes its caller role', async function () {
+        await snapshot.restore();
+        // the routes live in nested mappings, which a native-token change cannot clear
+        await assetRouter.connect(owner).setRoute(nativeLbtcBytes, CHAIN_ID, stakedLbtcBytes, CHAIN_ID, 1);
+        await assetRouter.connect(owner).setRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID, 2);
+        const callerRole = await assetRouter.CALLER_ROLE();
+        expect(await assetRouter.hasRole(callerRole, nativeLbtc.address)).to.be.true;
+
+        const replacement = ethers.Wallet.createRandom().address;
+        // prettier-ignore
+        await expect(assetRouter.connect(owner).changeNativeToken(replacement))
+          .to.emit(assetRouter, 'AssetRouter_NativeTokenChanged')
+          .withArgs(nativeLbtc.address, replacement);
+        expect(await assetRouter.nativeToken()).to.be.eq(replacement);
+        expect(await assetRouter.hasRole(callerRole, nativeLbtc.address)).to.be.false;
+
+        // the old token's routes are still there
+        expect(await assetRouter.getRouteType(nativeLbtcBytes, CHAIN_ID, CHAIN_ID, stakedLbtcBytes)).to.be.eq(1n);
+        expect(await assetRouter.getRouteType(stakedLbtcBytes, CHAIN_ID, CHAIN_ID, nativeLbtcBytes)).to.be.eq(2n);
+        // the old token itself is stopped by the role check, before any route is consulted
+        await nativeLbtc.connect(minter).mint(signer1, 1000n);
+        await expect(
+          assetRouter.connect(signer1)['redeem(address,address,uint256)'](signer1.address, nativeLbtc.address, 1000n)
+        ).to.be.revertedWithCustomError(assetRouter, 'NotStakingToken');
+
+        // but the route *into* the old token stays live for the other tokens: StakedLBTC
+        // can still redeem toward it explicitly, and the request reaches the Ledger
+        await stakedLbtc.connect(minter)['mint(address,uint256)'](signer1, 1000n);
+        const redeemToOld = () =>
+          assetRouter
+            .connect(signer1)
+            [
+              'redeem(address,bytes32,address,bytes32,bytes32,uint256)'
+            ](signer1.address, CHAIN_ID, stakedLbtc.address, nativeLbtcBytes, encode(['address'], [signer1.address]), 500n);
+        await expect(redeemToOld()).to.emit(mailbox, 'MessageSent');
+
+        // clearing is the admin's explicit job, route by route
+        await assetRouter.connect(owner).removeRoute(stakedLbtcBytes, CHAIN_ID, nativeLbtcBytes, CHAIN_ID);
+        await expect(redeemToOld()).to.be.revertedWithCustomError(assetRouter, 'AssetOperation_RedeemNotAllowed');
+        await assetRouter.connect(owner).removeRoute(nativeLbtcBytes, CHAIN_ID, stakedLbtcBytes, CHAIN_ID);
+        expect(await assetRouter.getRouteType(nativeLbtcBytes, CHAIN_ID, CHAIN_ID, stakedLbtcBytes)).to.be.eq(0n);
+      });
     });
 
     describe('Fees', function () {
