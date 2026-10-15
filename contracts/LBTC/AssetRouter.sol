@@ -414,9 +414,8 @@ contract AssetRouter is
         _changeToNativeCommission(token, newValue);
     }
 
-    /// @notice Replaces the native token; zero disables it.
-    /// @dev The previous token loses `CALLER_ROLE`, but its routes stay stored
-    ///      (nested mappings cannot be cleared); remove them via {removeRoute}.
+    /// @dev Zero disables. The old token loses `CALLER_ROLE`; its routes stay
+    ///      in force for the other tokens until removed with {removeRoute}.
     function changeNativeToken(
         address newValue
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
@@ -973,8 +972,7 @@ contract AssetRouter is
         emit AssetRouter_ToNativeCommissionChanged(prevValue, newValue);
     }
 
-    /// @dev allow set to zero. The previous token's routes stay: see
-    ///      {changeNativeToken}.
+    /// @dev allow set to zero; routes stay, see {changeNativeToken}
     function _changeNativeToken(address newValue) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
         address prevValue = $.nativeToken;
