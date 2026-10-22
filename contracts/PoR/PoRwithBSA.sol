@@ -2,6 +2,7 @@
 pragma solidity 0.8.24;
 
 import {AccessControlUpgradeable} from "@openzeppelin/contracts-upgradeable/access/AccessControlUpgradeable.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {IPoRwithBSA} from "./IPoRwithBSA.sol";
 
 /// @custom:security-contact security@lombard.finance
@@ -17,7 +18,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         /// @dev {AddressType} of a derived entry; zero for `Signing`
         uint8 derivedType;
         /// @dev `VA` only: number of linked accounts
-        uint8 accountsCount;
+        uint32 accountsCount;
         /// @dev `RCA`, `UTA`, `UCA` only: key of the vault entry
         bytes32 vaultKey;
         string message;
@@ -222,7 +223,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
                 ++i;
             }
         }
-        vault.accountsCount += uint8(_addresses.length);
+        vault.accountsCount += SafeCast.toUint32(_addresses.length);
         $.operators[vault.operatorSlot - 1].derivedAddressesCount += _addresses
             .length;
     }

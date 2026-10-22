@@ -64,7 +64,7 @@ const vault = (addressStr: string, operatorIndex: number, proof: string): Entry 
   operatorIndex,
   proof
 });
-// vault index is the vault's position in the list, 1 in every fixture below
+// vault index is the vault's position in the list, 1 in most fixtures below
 const account = (addressStr: string, addressType: AddressType, v: Entry, vaultIndex = 1): Entry => ({
   ...EMPTY,
   addressStr,
@@ -571,16 +571,30 @@ describe('PoRwithBSA', function () {
         });
 
         it('should keep account links valid after the vault entry moves', async function () {
-          // deleting bc1hot moves bc1uca1 (last) to index 0; accounts still resolve the vault
-          await por.connect(owner).deleteAddresses(['bc1hot']);
-          expect(await all()).to.deep.equal([uca1, vault1, vault2, rca1, uta1]);
+          await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.VA], [''], [TWEAK3]);
+          await por.connect(operator).addVaultAccounts('bc1vault3', ['bc1rca3'], [AddressType.RCA]);
+          const rca3 = account('bc1rca3', AddressType.RCA, vault3, 6);
+          expect(await all()).to.deep.equal([hot, vault1, vault2, rca1, uta1, uca1, vault3, rca3]);
 
-          // deleting bc1vault2 moves the vault's own neighbour; the vault itself moves next
-          await por.connect(owner).deleteAddresses(['bc1vault2', 'bc1rca1']);
-          expect(await all()).to.deep.equal([uca1, vault1, uta1]);
-          await por.connect(owner).deleteAddresses(['bc1uca1']);
-          expect(await all()).to.deep.equal([uta1, vault1]);
-          expect(await byAddresses(['bc1uta1'])).to.deep.equal([uta1]);
+          // deleting bc1hot moves bc1rca3 (last) to index 0; its vault stays at 6
+          await por.connect(owner).deleteAddresses(['bc1hot']);
+          expect(await all()).to.deep.equal([rca3, vault1, vault2, rca1, uta1, uca1, vault3]);
+
+          // deleting bc1vault2 moves bc1vault3 (last) to index 2; its account follows
+          await por.connect(owner).deleteAddresses(['bc1vault2']);
+          const movedRca3 = { ...rca3, vaultIndex: 2 };
+          expect(await all()).to.deep.equal([movedRca3, vault1, vault3, rca1, uta1, uca1]);
+          expect(await byAddresses(['bc1rca3'])).to.deep.equal([movedRca3]);
+
+          // the moved vault is still guarded by its account and deletable after it
+          // prettier-ignore
+          await expect(por.connect(owner).deleteAddresses(['bc1vault3']))
+            .to.be.revertedWithCustomError(por, 'VaultHasAccounts')
+            .withArgs('bc1vault3');
+          await por.connect(owner).deleteAddresses(['bc1rca3', 'bc1vault3']);
+          expect(await all()).to.deep.equal([uca1, vault1, uta1, rca1]);
+          expect(await countOf(id1)).to.equal(4);
+          expect(await countOf(id2)).to.equal(0);
         });
       });
     });
