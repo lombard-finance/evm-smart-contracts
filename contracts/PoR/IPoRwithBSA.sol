@@ -4,34 +4,43 @@ pragma solidity 0.8.24;
 /// @title Proof of Reserve with BSA vault support
 /// @notice Lists reserve addresses with a proof of ownership: a signed
 /// message for keys Lombard holds, or the tweak that derives a BSA vault
-/// from a listed operator pubkey.
+/// and its accounts from a listed operator pubkey.
 /// @custom:security-contact security@lombard.finance
 interface IPoRwithBSA {
-    /// @notice How ownership of a PoR address is proven.
-    enum ProofType {
+    /// @notice Kind of a PoR address; tells how ownership is proven and,
+    /// for BSA accounts, which derivation applies to the tweak.
+    enum AddressType {
         /// @dev never stored; marks a missing entry in getters
         Unknown,
         /// @dev `proof` is a signature of `message` by the address key
-        Signature,
-        /// @dev `proof` is the tweak deriving the vault from an operator key
-        TweakData
+        Signing,
+        /// @dev vault address derived from an operator key and `proof`
+        VA,
+        /// @dev RCA of a vault; its operator key and tweak are the vault's
+        RCA,
+        /// @dev UTA of a vault; its operator key and tweak are the vault's
+        UTA,
+        /// @dev UCA of a vault; its operator key and tweak are the vault's
+        UCA
     }
 
     struct AddressData {
         string addressStr;
-        /// @dev position in the operator list; only set for `TweakData`
+        AddressType addressType;
+        /// @dev position in the operator list; zero for `Signing`
         uint32 operatorIndex;
-        ProofType proofType;
-        /// @dev signed message for `Signature`, empty for `TweakData`
+        /// @dev list position of the vault for `RCA`, `UTA`, `UCA`
+        uint32 vaultIndex;
+        /// @dev signed message for `Signing`, empty otherwise
         string message;
-        /// @dev signature or tweak, see {ProofType}
+        /// @dev signature or tweak; vault accounts show the vault's tweak
         bytes proof;
     }
 
     struct OperatorPubkeyData {
         /// @dev uncompressed (65-byte) pubkey; empty once deleted
         bytes pubkey;
-        /// @notice Number of vault addresses derived from this pubkey.
+        /// @notice Number of addresses derived from this pubkey.
         uint256 derivedAddressesCount;
     }
 
@@ -44,19 +53,31 @@ interface IPoRwithBSA {
     /// @notice Error thrown when the address does not exist.
     error AddressDoesNotExist(string addressStr);
 
-    /// @notice Error thrown when the proof type is `Unknown`.
-    error InvalidProofType();
+    /// @notice Error thrown when the address type is not allowed in the
+    /// call, or the target of {addVaultAccounts} is not a `VA`.
+    error InvalidAddressType(string addressStr, AddressType addressType);
 
-    /// @notice Error thrown when a `Signature` message is empty or a
-    /// `TweakData` message is not.
+    /// @notice Error thrown when a `Signing` address comes with an operator
+    /// pubkey id, or a `VA` without.
+    error AddressTypeOperatorMismatch(
+        string addressStr,
+        AddressType addressType,
+        bytes32 operatorPkId
+    );
+
+    /// @notice Error thrown when a `Signing` message is empty or a derived
+    /// address carries one.
     error InvalidMessage(string addressStr, string message);
 
     /// @notice Error thrown when the proof is empty.
     error InvalidProof(string addressStr, bytes proof);
 
-    /// @notice Error thrown when an operator pubkey id is given for
-    /// `Signature` proofs or missing for `TweakData` proofs.
-    error ProofTypeOperatorMismatch(ProofType proofType, bytes32 operatorPkId);
+    /// @notice Error thrown when a vault still has linked accounts.
+    error VaultHasAccounts(string addressStr);
+
+    /// @notice Error thrown when updating a vault account, whose proof is
+    /// the vault's.
+    error VaultAccountNotUpdatable(string addressStr);
 
     /// @notice Error thrown when the operator pubkey is invalid.
     error InvalidOperatorPubkey();
@@ -88,9 +109,16 @@ interface IPoRwithBSA {
     event AddressAdded(
         string addressStr,
         bytes32 indexed operatorPkId,
-        ProofType proofType,
+        AddressType addressType,
         string message,
         bytes proof
+    );
+
+    /// @notice Emitted when a vault account is added to the PoR.
+    event VaultAccountAdded(
+        string addressStr,
+        string vaultAddress,
+        AddressType addressType
     );
 
     /// @notice Emitted when an address is deleted from the PoR.
@@ -101,24 +129,36 @@ interface IPoRwithBSA {
 
     /// OPERATOR FUNCTIONS ///
 
-    /// @notice Adds multiple addresses sharing one proof type and operator.
+    /// @notice Adds multiple `Signing` or `VA` addresses sharing one
+    /// operator pubkey.
     /// @param _addresses Array of addresses in string format.
-    /// @param _operatorPkId Zero for `Signature`, a listed id for `TweakData`.
-    /// @param _proofType Proof type shared by the batch.
-    /// @param _messages Signed message per address; empty for `TweakData`.
+    /// @param _operatorPkId Zero for `Signing`, a listed id for `VA`.
+    /// @param _types Address type per address.
+    /// @param _messages Signed message per address; empty for `VA`.
     /// @param _proofs Signature or tweak per address; must not be empty.
     function addAddresses(
         string[] calldata _addresses,
         bytes32 _operatorPkId,
-        ProofType _proofType,
+        AddressType[] calldata _types,
         string[] calldata _messages,
         bytes[] calldata _proofs
     ) external;
 
-    /// @notice Replaces message and proof of existing addresses; the proof
-    /// type and operator pubkey stay as registered.
+    /// @notice Adds `RCA`, `UTA` or `UCA` accounts of a listed vault; they
+    /// share its operator pubkey and tweak.
+    /// @param _vault Address of a listed `VA`.
+    /// @param _addresses Array of account addresses in string format.
+    /// @param _types Account type per address.
+    function addVaultAccounts(
+        string calldata _vault,
+        string[] calldata _addresses,
+        AddressType[] calldata _types
+    ) external;
+
+    /// @notice Replaces message and proof of `Signing` or `VA` addresses;
+    /// the type and operator pubkey stay as registered.
     /// @param _addresses Array of addresses to update.
-    /// @param _messages New signed message per address; empty for `TweakData`.
+    /// @param _messages New signed message per address; empty for `VA`.
     /// @param _proofs New signature or tweak per address; must not be empty.
     function updateProofs(
         string[] calldata _addresses,

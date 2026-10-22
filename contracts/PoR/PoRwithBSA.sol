@@ -8,12 +8,18 @@ import {IPoRwithBSA} from "./IPoRwithBSA.sol";
 contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
     /// DECLARATIONS ///
 
-    /// @dev Stored form of {AddressData}; the proof type is derived from
-    /// `operatorSlot` so a `Signature` entry leaves that slot untouched.
+    /// @dev Stored form of {AddressData}. `Signing` entries leave the packed
+    /// slot and `vaultKey` at zero; vault accounts keep no proof of their own.
     struct AddressRecord {
         string addressStr;
-        /// @dev operator position + 1 for `TweakData`, zero for `Signature`
+        /// @dev operator position + 1; zero for `Signing`
         uint32 operatorSlot;
+        /// @dev {AddressType} of a derived entry; zero for `Signing`
+        uint8 derivedType;
+        /// @dev `VA` only: number of linked accounts
+        uint8 accountsCount;
+        /// @dev `RCA`, `UTA`, `UCA` only: key of the vault entry
+        bytes32 vaultKey;
         string message;
         bytes proof;
     }
@@ -26,8 +32,8 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         mapping(bytes32 => uint256) operatorIndex;
         /// @notice Data associated to each address.
         AddressRecord[] addressData;
-        /// @notice Address position + 1 by address string.
-        mapping(string => uint256) addressIndex;
+        /// @notice Address position + 1 by key (keccak256 of the string).
+        mapping(bytes32 => uint256) addressIndex;
     }
 
     // keccak256(abi.encode(uint256(keccak256("lombardfinance.storage.PoRwithBSA")) - 1)) & ~bytes32(uint256(0xff))
@@ -91,8 +97,10 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         emit OperatorPubkeyDeleted(id, index - 1, _pubkey);
     }
 
-    /// @notice Deletes multiple addresses from the Proof of Reserve (PoR).
-    /// @dev Non-existing addresses are ignored.
+    /// @notice Deletes multiple addresses of any type, vault accounts
+    /// included, from the Proof of Reserve (PoR).
+    /// @dev Non-existing addresses are ignored; a vault must have no
+    /// linked accounts left, so list them before it or in an earlier call.
     /// @param _addresses Array of addresses to delete from the PoR.
     function deleteAddresses(
         string[] calldata _addresses
@@ -102,9 +110,18 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         uint256 length = $.addressData.length;
         for (uint256 i; i < _addresses.length; ) {
             string calldata _address = _addresses[i];
-            uint256 index = $.addressIndex[_address];
+            bytes32 key = keccak256(bytes(_address));
+            uint256 index = $.addressIndex[key];
             if (index != 0) {
                 AddressRecord storage record = $.addressData[index - 1];
+                if (record.accountsCount != 0) {
+                    revert VaultHasAccounts(_address);
+                }
+                if (record.vaultKey != bytes32(0)) {
+                    $
+                        .addressData[$.addressIndex[record.vaultKey] - 1]
+                        .accountsCount--;
+                }
                 if (record.operatorSlot != 0) {
                     $
                         .operators[record.operatorSlot - 1]
@@ -114,10 +131,10 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
                     // move the last entry into the freed slot
                     record = $.addressData[length - 1];
                     $.addressData[index - 1] = record;
-                    $.addressIndex[record.addressStr] = index;
+                    $.addressIndex[keccak256(bytes(record.addressStr))] = index;
                 }
                 $.addressData.pop();
-                delete $.addressIndex[_address];
+                delete $.addressIndex[key];
                 emit AddressDeleted(_address);
 
                 unchecked {
@@ -136,11 +153,12 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
     function addAddresses(
         string[] calldata _addresses,
         bytes32 _operatorPkId,
-        ProofType _proofType,
+        AddressType[] calldata _types,
         string[] calldata _messages,
         bytes[] calldata _proofs
     ) external onlyRole(OPERATOR_ROLE) {
         if (
+            _addresses.length != _types.length ||
             _addresses.length != _messages.length ||
             _addresses.length != _proofs.length
         ) {
@@ -148,7 +166,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         }
 
         PORStorage storage $ = _getPORStorage();
-        uint32 operatorSlot = _checkProofType($, _operatorPkId, _proofType);
+        uint32 operatorSlot = _operatorSlotOf($, _operatorPkId);
 
         for (uint256 i; i < _addresses.length; ) {
             _addAddress(
@@ -156,6 +174,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
                 _addresses[i],
                 _operatorPkId,
                 operatorSlot,
+                _types[i],
                 _messages[i],
                 _proofs[i]
             );
@@ -167,6 +186,45 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
             $.operators[operatorSlot - 1].derivedAddressesCount += _addresses
                 .length;
         }
+    }
+
+    /// @inheritdoc IPoRwithBSA
+    function addVaultAccounts(
+        string calldata _vault,
+        string[] calldata _addresses,
+        AddressType[] calldata _types
+    ) external onlyRole(OPERATOR_ROLE) {
+        if (_addresses.length != _types.length) {
+            revert ArrayLengthMismatch();
+        }
+
+        PORStorage storage $ = _getPORStorage();
+        bytes32 vaultKey = keccak256(bytes(_vault));
+        uint256 vaultIndex = $.addressIndex[vaultKey];
+        if (vaultIndex == 0) {
+            revert AddressDoesNotExist(_vault);
+        }
+        AddressRecord storage vault = $.addressData[vaultIndex - 1];
+        if (vault.derivedType != uint8(AddressType.VA)) {
+            revert InvalidAddressType(_vault, _addressTypeOf(vault));
+        }
+
+        for (uint256 i; i < _addresses.length; ) {
+            _addVaultAccount(
+                $,
+                _vault,
+                vaultKey,
+                vault.operatorSlot,
+                _addresses[i],
+                _types[i]
+            );
+            unchecked {
+                ++i;
+            }
+        }
+        vault.accountsCount += uint8(_addresses.length);
+        $.operators[vault.operatorSlot - 1].derivedAddressesCount += _addresses
+            .length;
     }
 
     /// @inheritdoc IPoRwithBSA
@@ -185,14 +243,17 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         PORStorage storage $ = _getPORStorage();
 
         for (uint256 i; i < _addresses.length; ) {
-            uint256 index = $.addressIndex[_addresses[i]];
+            uint256 index = $.addressIndex[keccak256(bytes(_addresses[i]))];
             if (index == 0) {
                 revert AddressDoesNotExist(_addresses[i]);
             }
             AddressRecord storage record = $.addressData[index - 1];
+            if (record.vaultKey != bytes32(0)) {
+                revert VaultAccountNotUpdatable(_addresses[i]);
+            }
             _checkMessageAndProof(
                 _addresses[i],
-                _proofTypeOf(record),
+                _addressTypeOf(record),
                 _messages[i],
                 _proofs[i]
             );
@@ -220,9 +281,9 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
 
         AddressData[] memory data = new AddressData[](_addresses.length);
         for (uint256 i; i < _addresses.length; ) {
-            uint256 index = $.addressIndex[_addresses[i]];
+            uint256 index = $.addressIndex[keccak256(bytes(_addresses[i]))];
             if (index != 0) {
-                data[i] = _toAddressData($.addressData[index - 1]);
+                data[i] = _toAddressData($, $.addressData[index - 1]);
             }
             unchecked {
                 ++i;
@@ -250,7 +311,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
 
         AddressData[] memory data = new AddressData[](_end - _start + 1);
         for (uint256 i; _start <= _end; ) {
-            data[i] = _toAddressData($.addressData[_start]);
+            data[i] = _toAddressData($, $.addressData[_start]);
             unchecked {
                 ++i;
                 ++_start;
@@ -269,7 +330,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
 
         AddressData[] memory data = new AddressData[]($.addressData.length);
         for (uint256 i; i < data.length; ) {
-            data[i] = _toAddressData($.addressData[i]);
+            data[i] = _toAddressData($, $.addressData[i]);
             unchecked {
                 ++i;
             }
@@ -303,104 +364,144 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
 
     /// INTERNAL FUNCTIONS ///
 
-    /// @dev Reverts unless the proof type and operator id agree; returns
-    /// the operator position + 1 for `TweakData`, zero otherwise.
-    function _checkProofType(
+    /// @dev Resolves an operator id to its position + 1; zero id gives
+    /// zero, unknown id reverts.
+    function _operatorSlotOf(
         PORStorage storage $,
-        bytes32 _operatorPkId,
-        ProofType _proofType
+        bytes32 _operatorPkId
     ) internal view returns (uint32) {
-        if (_proofType == ProofType.Signature) {
-            if (_operatorPkId != bytes32(0)) {
-                revert ProofTypeOperatorMismatch(_proofType, _operatorPkId);
-            }
+        if (_operatorPkId == bytes32(0)) {
             return 0;
         }
-        if (_proofType == ProofType.TweakData) {
-            if (_operatorPkId == bytes32(0)) {
-                revert ProofTypeOperatorMismatch(_proofType, _operatorPkId);
-            }
-            uint256 slot = $.operatorIndex[_operatorPkId];
-            if (slot == 0) {
-                revert InvalidOperatorPubkeyId(_operatorPkId);
-            }
-            return uint32(slot);
+        uint256 slot = $.operatorIndex[_operatorPkId];
+        if (slot == 0) {
+            revert InvalidOperatorPubkeyId(_operatorPkId);
         }
-        revert InvalidProofType();
+        return uint32(slot);
     }
 
-    /// @dev Validates and stores one address entry.
+    /// @dev Validates and stores one `Signing` or `VA` entry.
     function _addAddress(
         PORStorage storage $,
         string calldata _addressStr,
         bytes32 _operatorPkId,
         uint32 _operatorSlot,
+        AddressType _type,
         string calldata _message,
         bytes calldata _proof
     ) internal {
-        if ($.addressIndex[_addressStr] != 0) {
+        bytes32 key = keccak256(bytes(_addressStr));
+        if ($.addressIndex[key] != 0) {
             revert AddressAlreadyExists(_addressStr);
         }
-        ProofType proofType = _operatorSlot == 0
-            ? ProofType.Signature
-            : ProofType.TweakData;
-        _checkMessageAndProof(_addressStr, proofType, _message, _proof);
+        if (_type != AddressType.Signing && _type != AddressType.VA) {
+            revert InvalidAddressType(_addressStr, _type);
+        }
+        if ((_type == AddressType.Signing) != (_operatorSlot == 0)) {
+            revert AddressTypeOperatorMismatch(
+                _addressStr,
+                _type,
+                _operatorPkId
+            );
+        }
+        _checkMessageAndProof(_addressStr, _type, _message, _proof);
 
         $.addressData.push(
             AddressRecord({
                 addressStr: _addressStr,
                 operatorSlot: _operatorSlot,
+                derivedType: _operatorSlot == 0 ? 0 : uint8(_type),
+                accountsCount: 0,
+                vaultKey: bytes32(0),
                 message: _message,
                 proof: _proof
             })
         );
-        $.addressIndex[_addressStr] = $.addressData.length; // index + 1
-        emit AddressAdded(
-            _addressStr,
-            _operatorPkId,
-            proofType,
-            _message,
-            _proof
-        );
+        $.addressIndex[key] = $.addressData.length; // index + 1
+        emit AddressAdded(_addressStr, _operatorPkId, _type, _message, _proof);
     }
 
-    /// @dev Proof type of a stored record, see {AddressRecord}.
-    function _proofTypeOf(
-        AddressRecord storage _record
-    ) internal view returns (ProofType) {
-        return
-            _record.operatorSlot == 0
-                ? ProofType.Signature
-                : ProofType.TweakData;
-    }
-
-    /// @dev Builds the external view of a stored record.
-    function _toAddressData(
-        AddressRecord storage _record
-    ) internal view returns (AddressData memory data) {
-        data.addressStr = _record.addressStr;
-        data.proofType = _proofTypeOf(_record);
-        if (_record.operatorSlot != 0) {
-            data.operatorIndex = _record.operatorSlot - 1;
+    /// @dev Validates and stores one `RCA`, `UTA` or `UCA` entry.
+    function _addVaultAccount(
+        PORStorage storage $,
+        string calldata _vault,
+        bytes32 _vaultKey,
+        uint32 _operatorSlot,
+        string calldata _addressStr,
+        AddressType _type
+    ) internal {
+        bytes32 key = keccak256(bytes(_addressStr));
+        if ($.addressIndex[key] != 0) {
+            revert AddressAlreadyExists(_addressStr);
         }
-        data.message = _record.message;
-        data.proof = _record.proof;
+        if (
+            _type != AddressType.RCA &&
+            _type != AddressType.UTA &&
+            _type != AddressType.UCA
+        ) {
+            revert InvalidAddressType(_addressStr, _type);
+        }
+
+        $.addressData.push(
+            AddressRecord({
+                addressStr: _addressStr,
+                operatorSlot: _operatorSlot,
+                derivedType: uint8(_type),
+                accountsCount: 0,
+                vaultKey: _vaultKey,
+                message: "",
+                proof: ""
+            })
+        );
+        $.addressIndex[key] = $.addressData.length; // index + 1
+        emit VaultAccountAdded(_addressStr, _vault, _type);
     }
 
-    /// @dev `Signature` needs a message, `TweakData` must have none;
+    /// @dev `Signing` needs a message, derived entries must have none;
     /// the proof is never empty.
     function _checkMessageAndProof(
         string calldata _addressStr,
-        ProofType _proofType,
+        AddressType _type,
         string calldata _message,
         bytes calldata _proof
     ) internal pure {
         bool hasMessage = bytes(_message).length != 0;
-        if (hasMessage != (_proofType == ProofType.Signature)) {
+        if (hasMessage != (_type == AddressType.Signing)) {
             revert InvalidMessage(_addressStr, _message);
         }
         if (_proof.length == 0) {
             revert InvalidProof(_addressStr, _proof);
+        }
+    }
+
+    /// @dev Address type of a stored record, see {AddressRecord}.
+    function _addressTypeOf(
+        AddressRecord storage _record
+    ) internal view returns (AddressType) {
+        return
+            _record.operatorSlot == 0
+                ? AddressType.Signing
+                : AddressType(_record.derivedType);
+    }
+
+    /// @dev Builds the external view of a stored record; vault accounts
+    /// borrow the vault's position and tweak.
+    function _toAddressData(
+        PORStorage storage $,
+        AddressRecord storage _record
+    ) internal view returns (AddressData memory data) {
+        data.addressStr = _record.addressStr;
+        data.addressType = _addressTypeOf(_record);
+        if (_record.operatorSlot != 0) {
+            data.operatorIndex = _record.operatorSlot - 1;
+        }
+        data.message = _record.message;
+        if (_record.vaultKey != bytes32(0)) {
+            uint256 vaultIndex = $.addressIndex[_record.vaultKey] - 1;
+            data.vaultIndex = uint32(vaultIndex);
+            data.proof = $.addressData[vaultIndex].proof;
+        } else {
+            data.proof = _record.proof;
         }
     }
 
