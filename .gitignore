@@ -12,7 +12,10 @@ node_modules
 
 # Agents
 .cursor
-.claude
+.claude/*
+!.claude/skills
+CLAUDE.local.md
+.claude/settings.local.json
 
 # TypeChain files
 /typechain
