@@ -41,7 +41,7 @@ Ask first:
 ## Invariants and security
 
 - INV-1 (append-only storage after deploy) — details in `SECURITY.md`. A human must verify: for a contract with a proxy in an address file, the storage layout diff against the deployed implementation only appends.
-- INV-2 (Consortium-backed, single-use mints) — details in `SECURITY.md`. A human must verify: every new mint path checks the Consortium proof and marks the payload used before minting.
+- INV-2 (Consortium-backed, single-use mints) — details in `SECURITY.md`. A human must verify: every new permissionless mint path checks the Consortium proof and marks the payload used before minting.
 - INV-3 (mint rate limits) — details in `SECURITY.md`. A human must verify: every new mint path consumes a rate-limit bucket, and a limit of 0 still blocks.
 
 ## Done means
