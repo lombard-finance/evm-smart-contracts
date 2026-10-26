@@ -17,7 +17,6 @@ reviews:
     - "!node_modules/**"
     - "!artifacts/**"
     - "!cache/**"
-    - "!.github/**"
     - "!.openzeppelin/**"
     - "!artifacts/**"
     - "!patches/**"
