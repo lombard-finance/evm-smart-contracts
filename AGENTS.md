@@ -20,7 +20,6 @@ Stack: Solidity 0.8.24 (optimizer `runs: 200`), Hardhat 2.29, OpenZeppelin contr
 - `scripts/deployments/`, `scripts/setup/`, `tasks/` — Hardhat tasks; `scripts/deployments/upgrade.ts` holds `upgrade-proxy` and `upgrade-beacon`. Read when adding or changing a task.
 - `DEPLOYMENT.md` — per-environment deploy and configuration order, and which address file belongs to which environment. Read before writing a deploy or setup task.
 - `mainnet.json`, `gastald.json`, `devnet.json`, `devnet-bft.json`, `devnet-ibc-2.json` — deployed addresses per environment, keyed by network. Read to find whether a contract has a live proxy.
-- `docs/audit/README.md` — audit reports and the scope of each. Read before changing audited code.
 
 ## Conventions and gotchas
 
