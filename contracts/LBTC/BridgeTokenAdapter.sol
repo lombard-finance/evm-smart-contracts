@@ -13,6 +13,7 @@ import {IBridgeToken} from "../interfaces/IBridgeToken.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @title BridgeToken adapter for AssetRouter
 /// @author Lombard.Finance
@@ -437,12 +438,10 @@ contract BridgeTokenAdapter is
         _consumeMinterLimit(address(this), action.amount);
         // The deposit fee rides on the bridge token's own fee leg of `mint`, so
         // one call mints `amount - fee` to the recipient and `fee` to treasury.
+        // A deposit not above the fee goes to treasury whole.
         uint256 minted = action.amount;
-        uint256 fee = getDepositFee();
+        uint256 fee = Math.min(getDepositFee(), minted);
         if (fee > 0) {
-            if (minted <= fee) {
-                revert FeeGreaterThanAmount();
-            }
             minted -= fee;
             emit DepositFeeCharged(action.recipient, fee);
         }

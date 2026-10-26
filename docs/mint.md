@@ -55,11 +55,15 @@ amount:
 
 - the recipient is minted `amount - depositFee`, and `depositFee` is minted to the token's
   treasury in the same transaction, so no approval or permit from the depositor is involved;
-- a deposit with `amount <= depositFee` is refused and its payload stays unconsumed;
+- a deposit with `amount <= depositFee` is not refused: the whole `amount` is minted to the
+  treasury, the recipient gets nothing, the payload is consumed, and the fee event reports
+  `amount` as the fee charged;
 - the `mintWithFee` / `mintV1WithFee` commission is charged on top, out of what the recipient
-  actually received, and must stay below it;
+  actually received, and must stay below it; when the recipient received nothing, no
+  commission is charged and the call succeeds, so such a deposit does not break a claimer batch;
 - StakeAndBake mints go through the same paths, so the claimer must stake at most
-  `amount - depositFee` (that is all the depositor holds after the mint);
+  `amount - depositFee` (that is all the depositor holds after the mint); a deposit at or below
+  the fee makes stake-and-bake revert, and the payload can then be claimed by a plain mint;
 - rate limits are unaffected: the two mints together consume exactly `amount`.
 
 The release path cannot tell a BTC deposit from any other Release, and by design it does not
@@ -67,7 +71,7 @@ try to: **every Release pays the destination token's deposit fee**, because ever
 triggers a move of BTC to or between custodies. So a NativeLBTC →
 StakedLBTC swap (`deposit`) pays StakedLBTC's fee on claim, and a StakedLBTC → NativeLBTC
 redeem (`redeem`) pays NativeLBTC's fee on claim on top of `redeemFee`. To keep burned funds
-from ending up in a Release that cannot be claimed, two rules work together:
+from ending up in a Release that the fee takes whole, two rules work together:
 
 - every deposit fee stays within half of `minRequestAmount`: `changeDepositFee` refuses a fee
   above that, and `changeMinRequestAmount` refuses a minimum below twice `maxDepositFee()`, the
@@ -101,9 +105,9 @@ non-zero fee while the minimum is `0`), and only then the fees. The upgrade rena
 `minRequestAmount` names, so off-chain callers must follow. The stored value carries over through
 the rename and, from the first post-upgrade block, gates every non-BTC redeem as well as
 deposits, even with every fee at `0`, so review the inherited minimum on each chain before
-upgrading. The checks above hold at send time only: raising the minimum and then a fee above
-what a Release already in flight carries strands that Release until the fee is lowered again,
-so raise fees when nothing is pending.
+upgrading. The checks above hold at send time only: raising the minimum and then a fee to or
+above what a Release already in flight carries sends that whole Release to the treasury on
+claim, so raise fees when nothing is pending.
 
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.
