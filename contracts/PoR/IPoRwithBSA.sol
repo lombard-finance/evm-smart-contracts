@@ -5,6 +5,9 @@ pragma solidity 0.8.24;
 /// @notice Lists reserve addresses with a proof of ownership: a signed
 /// message for keys Lombard holds, or the tweak that derives a BSA vault
 /// and its accounts from a listed operator pubkey.
+/// @dev Address strings are stored and matched byte for byte. Bech32
+/// addresses are case-insensitive, so the operator must not list one that
+/// differs from a listed address only in letter case.
 /// @custom:security-contact security@lombard.finance
 interface IPoRwithBSA {
     /// @notice Kind of a PoR address; tells how ownership is proven and,
@@ -131,6 +134,8 @@ interface IPoRwithBSA {
 
     /// @notice Adds multiple `Signing` or `VA` addresses sharing one
     /// operator pubkey.
+    /// @dev Duplicates are detected by exact string only; the caller must
+    /// not re-add a listed address in a different letter case.
     /// @param _addresses Array of addresses in string format.
     /// @param _operatorPkId Zero for `Signing`, a listed id for `VA`.
     /// @param _types Address type per address.
@@ -146,7 +151,9 @@ interface IPoRwithBSA {
 
     /// @notice Adds `RCA`, `UTA` or `UCA` accounts of a listed vault; they
     /// share its operator pubkey and tweak.
-    /// @param _vault Address of a listed `VA`.
+    /// @dev Duplicates are detected by exact string only; the caller must
+    /// not re-add a listed address in a different letter case.
+    /// @param _vault Address of a listed `VA`, exactly as it was stored.
     /// @param _addresses Array of account addresses in string format.
     /// @param _types Account type per address.
     function addVaultAccounts(
