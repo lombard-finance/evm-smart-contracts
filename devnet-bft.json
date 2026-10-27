@@ -22,11 +22,28 @@
       "Mailbox": "0xf030Efc0826138847c44F468c3405C86bCD09267",
       "BridgeV2": "0xFF9aef444d833Bf5ebBaa40a5dff55Dfa5739Cd7",
       "IBCVoucher": "0x8f2403f14d0ca553273b7d55013e499194f9ec78",
+      "BlocklistOracle": "0x2272CC91d324aE3A55cd8b91fDbE67ad486549bd",
+      "DirectConverter": "0xb09292001F3f8b1BA2A1386e3CC0717743AD14D5"
+    },
+    "implementations": {
+      "MAWARS-0.1.0": "0x47BA6B87959389a50AD7C5f9288C1C182BCCE4E1",
+      "Shard": ""
+    },
+    "strategies": [
+      {
+        "symbol": "BTCoc_bft",
+        "address": "0xAbE7A9F2181E32778C284cD0f56BAC5AFbc91154",
+        "implementation": "MAWARS-0.1.0",
+        "shards": {}
+      }
+    ],
+    "bsa": {
       "SmartAccountsRegistry": "0x5581B9166a2cd5fDC813F3cbf32b8a1C02872078",
       "SarConfig": "0x103d12615d38578d89BDba088419D8383c79541f",
       "BsaAssets": "0xC965A762733B57eBdD608E318f7Ad1c0aDD3A7ae",
       "CexRegistry": "0x3A15cC4d9dE14EB9D0e084c822e3585c83A907e9",
-      "OffchainAdapter": "0x416dbabCE263d25b3252F0D2410C6ceDB0c95345"
+      "OffchainAdapter": "0x416dbabCE263d25b3252F0D2410C6ceDB0c95345",
+      "LombardStrategyAdapter_BTCoc_bft": "0x4E4A35965554Bb6270403fbDc8FF4b1E750E4ec6"
     },
     "chainlink": {
       "ChainSelector": "16015286601757825753",
