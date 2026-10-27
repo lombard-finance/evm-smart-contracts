@@ -1114,7 +1114,8 @@ contract AssetRouter is
 
     /// @dev Every Release pays a deposit fee on claim, and every fee stays
     ///      within half of `minRequestAmount`; the other half covers an LBTC-like
-    ///      destination's exchange rate, so a request at the minimum claims.
+    ///      destination's exchange rate, so a request at the minimum still
+    ///      leaves the recipient a non-zero amount.
     function _checkClaimableAfterDepositFee(
         AssetRouterStorage storage $,
         uint256 amount

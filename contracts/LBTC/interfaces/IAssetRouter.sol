@@ -226,8 +226,8 @@ interface IAssetRouter {
 
     /**
      * Highest deposit fee currently configured on any token of this router.
-     * `minRequestAmount` must be at least twice this value, which is what keeps
-     * every burned swap or redeem claimable.
+     * `minRequestAmount` must be at least twice this value, so the deposit fee
+     * never takes a burned swap or redeem whole.
      */
     function maxDepositFee() external view returns (uint256);
 }

@@ -63,7 +63,11 @@ amount:
   commission is charged and the call succeeds, so such a deposit does not break a claimer batch;
 - StakeAndBake mints go through the same paths, so the claimer must stake at most
   `amount - depositFee` (that is all the depositor holds after the mint); a deposit at or below
-  the fee makes stake-and-bake revert, and the payload can then be claimed by a plain mint;
+  the fee mints nothing to the depositor, so the claimer must skip stake-and-bake for it.
+  Stake-and-bake does not check the minted amount: it pulls `data.amount` from the depositor's
+  whole balance and reverts only when no other approved balance covers it (or when
+  `data.amount` does not exceed the stake-and-bake fee). After a revert the payload stays
+  claimable by a plain mint;
 - rate limits are unaffected: the two mints together consume exactly `amount`.
 
 The release path cannot tell a BTC deposit from any other Release, and by design it does not

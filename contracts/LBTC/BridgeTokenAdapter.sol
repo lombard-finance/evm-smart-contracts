@@ -438,7 +438,8 @@ contract BridgeTokenAdapter is
         _consumeMinterLimit(address(this), action.amount);
         // The deposit fee rides on the bridge token's own fee leg of `mint`, so
         // one call mints `amount - fee` to the recipient and `fee` to treasury.
-        // A deposit not above the fee goes to treasury whole.
+        // A deposit not above the fee goes to treasury whole. The recipient
+        // leg can't be skipped here: one `mint` carries both, with amount 0.
         uint256 minted = action.amount;
         uint256 fee = Math.min(getDepositFee(), minted);
         if (fee > 0) {
