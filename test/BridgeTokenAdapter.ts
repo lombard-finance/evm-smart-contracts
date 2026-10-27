@@ -748,19 +748,32 @@ describe('BridgeTokenAdapter', function () {
         );
       });
 
-      it('mintV1() refuses a deposit that does not exceed the fee, without consuming the payload', async function () {
-        const { payload, proof } = await defaultData(signer1, depositFee);
-        // @ts-ignore
-        await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
-          bridgeTokenAdapter,
-          'FeeGreaterThanAmount'
-        );
+      [
+        { name: 'below', amount: depositFee - 40n },
+        { name: 'equal to', amount: depositFee }
+      ].forEach(({ name, amount }) => {
+        it(`mintV1() sends a deposit ${name} the fee to treasury whole and consumes the payload`, async function () {
+          const { payload, payloadHash, proof, txid } = await defaultData(signer1, amount);
+          const totalSupplyBefore = await bridgeToken.totalSupply();
 
-        // once the fee allows it, the same payload mints what is left
-        await assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, depositFee - 1n);
-        // @ts-ignore
-        const tx = await bridgeTokenAdapter.connect(signer1).mintV1(payload, proof);
-        await expect(tx).to.changeTokenBalances(bridgeToken, [signer1, treasury], [1n, depositFee - 1n]);
+          // @ts-ignore
+          const tx = await bridgeTokenAdapter.connect(signer2).mintV1(payload, proof);
+          await expect(tx)
+            .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
+            .withArgs(signer1.address, payloadHash, payload);
+          await expect(tx).to.emit(bridgeTokenAdapter, 'DepositFeeCharged').withArgs(signer1.address, amount);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeToken, 'Mint')
+            .withArgs(signer1.address, 0n, treasury.address, amount, reverseTxid(txid), 0);
+          await expect(tx).to.changeTokenBalances(bridgeToken, [signer1, treasury], [0n, amount]);
+          expect((await bridgeToken.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+
+          // @ts-ignore
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'PayloadAlreadyUsed');
+        });
       });
 
       it('mintV1() charges nothing once the fee is reset to 0', async function () {

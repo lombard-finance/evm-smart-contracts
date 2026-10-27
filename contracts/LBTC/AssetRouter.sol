@@ -846,7 +846,10 @@ contract AssetRouter is
             );
             Assert.feeApproval(digest, recipient, userSignature);
         }
-        if (amount <= fee) {
+        if (amount == 0) {
+            // the deposit fee took the whole Release: nothing to charge
+            fee = 0;
+        } else if (amount <= fee) {
             revert AssetRouter_FeeGreaterThanAmount();
         }
         if (fee > 0) {
@@ -898,12 +901,13 @@ contract AssetRouter is
         );
 
         // Deposit fee: see the contract-level note on bucket accounting.
+        // A Release not above the fee goes to treasury whole.
         uint256 amount = receipt.amount;
-        uint256 fee = $.tokenConfigs[receipt.toToken].depositFee;
+        uint256 fee = Math.min(
+            $.tokenConfigs[receipt.toToken].depositFee,
+            amount
+        );
         if (fee > 0) {
-            if (amount <= fee) {
-                revert AssetRouter_FeeGreaterThanAmount();
-            }
             amount -= fee;
             IBaseLBTC(receipt.toToken).mint(
                 IBaseLBTC(receipt.toToken).getTreasury(),
@@ -915,7 +919,9 @@ contract AssetRouter is
                 fee
             );
         }
-        IBaseLBTC(receipt.toToken).mint(receipt.recipient, amount);
+        if (amount > 0) {
+            IBaseLBTC(receipt.toToken).mint(receipt.recipient, amount);
+        }
         return abi.encode(receipt.recipient, receipt.toToken, amount);
     }
 
@@ -1108,7 +1114,8 @@ contract AssetRouter is
 
     /// @dev Every Release pays a deposit fee on claim, and every fee stays
     ///      within half of `minRequestAmount`; the other half covers an LBTC-like
-    ///      destination's exchange rate, so a request at the minimum claims.
+    ///      destination's exchange rate, so a request at the minimum still
+    ///      leaves the recipient a non-zero amount.
     function _checkClaimableAfterDepositFee(
         AssetRouterStorage storage $,
         uint256 amount

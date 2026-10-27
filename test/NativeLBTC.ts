@@ -1141,19 +1141,45 @@ describe('NativeLBTC', function () {
         ).to.be.revertedWithCustomError(nativeLbtc, 'FeeGreaterThanAmount');
       });
 
-      it('mintV1() refuses a deposit that does not exceed the fee, without consuming the payload', async function () {
-        const { payload, proof } = await defaultData(signer1, depositFee);
-        // @ts-ignore
-        await expect(nativeLbtc.connect(signer1).mintV1(payload, proof)).to.be.revertedWithCustomError(
-          nativeLbtc,
-          'FeeGreaterThanAmount'
-        );
+      [
+        { name: 'below', amount: depositFee - 40n },
+        { name: 'equal to', amount: depositFee }
+      ].forEach(({ name, amount }) => {
+        it(`mintV1() sends a deposit ${name} the fee to treasury whole and consumes the payload`, async function () {
+          const { payload, payloadHash, proof } = await defaultData(signer1, amount);
+          const totalSupplyBefore = await nativeLbtc.totalSupply();
 
-        // once the fee allows it, the same payload mints what is left
-        await assetRouter.connect(owner).changeDepositFee(nativeLbtc.address, depositFee - 1n);
-        // @ts-ignore
-        const tx = await nativeLbtc.connect(signer1).mintV1(payload, proof);
-        await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [1n, depositFee - 1n]);
+          // @ts-ignore
+          const tx = await nativeLbtc.connect(signer2).mintV1(payload, proof);
+          await expect(tx).to.emit(nativeLbtc, 'MintProofConsumed').withArgs(signer1.address, payloadHash, payload);
+          await expect(tx).to.emit(nativeLbtc, 'DepositFeeCharged').withArgs(signer1.address, amount);
+          // the treasury mint is the only one: nothing is minted to the recipient
+          const transferTopic = nativeLbtc.interface.getEvent('Transfer').topicHash;
+          const transfers = (await tx.wait())!.logs.filter(
+            log => log.address === nativeLbtc.address && log.topics[0] === transferTopic
+          );
+          expect(transfers.length).to.be.eq(1);
+          await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [0n, amount]);
+          expect((await nativeLbtc.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+
+          // @ts-ignore
+          // prettier-ignore
+          await expect(nativeLbtc.connect(signer1).mintV1(payload, proof))
+            .to.be.revertedWithCustomError(nativeLbtc, 'PayloadAlreadyUsed');
+        });
+
+        it(`mintV1WithFee() charges no commission on a deposit ${name} the fee`, async function () {
+          const commission = 7n;
+          await assetRouter.connect(operator).setMaxMintCommission(nativeLbtc.address, commission);
+          const { payload, proof, feeApprovalPayload, userSignature } = await defaultData(signer1, amount, commission);
+
+          const tx = await nativeLbtc
+            .connect(claimer)
+            // @ts-ignore
+            .mintV1WithFee(payload, proof, feeApprovalPayload, userSignature);
+          await expect(tx).to.emit(nativeLbtc, 'FeeCharged').withArgs(0n, userSignature);
+          await expect(tx).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [0n, amount]);
+        });
       });
 
       it('mintV1() charges nothing when no asset router is set', async function () {

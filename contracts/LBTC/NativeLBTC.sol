@@ -436,7 +436,10 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         address treasury = _getTreasury();
         uint256 fee = Math.min(maxFee, feeAction.fee);
 
-        if (fee >= amount) {
+        if (amount == 0) {
+            // the deposit fee took the whole deposit: nothing to charge
+            fee = 0;
+        } else if (fee >= amount) {
             revert FeeGreaterThanAmount();
         }
 
@@ -496,17 +499,17 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         _consumeMinterLimit(address(this), amountToMint);
         // The deposit fee is split off the mint itself, so the bucket draw above
         // already covers both legs.
+        // A deposit not above the fee goes to treasury whole.
         minted = amountToMint;
-        uint256 fee = getDepositFee();
+        uint256 fee = Math.min(getDepositFee(), minted);
         if (fee > 0) {
-            if (minted <= fee) {
-                revert FeeGreaterThanAmount();
-            }
             minted -= fee;
             _mint(_getTreasury(), fee);
             emit DepositFeeCharged(recipient, fee);
         }
-        _mint(recipient, minted);
+        if (minted > 0) {
+            _mint(recipient, minted);
+        }
 
         emit MintProofConsumed(recipient, payloadHash, payload);
     }
