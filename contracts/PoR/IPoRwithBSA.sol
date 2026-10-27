@@ -63,20 +63,12 @@ interface IPoRwithBSA {
     /// call, or the target of {addVaultAccounts} is not a `BSAVault`.
     error InvalidAddressType(string addressStr, AddressType addressType);
 
-    /// @notice Error thrown when a `Signing` address comes with an operator
-    /// pubkey id, or a `BSAVault` without.
-    error AddressTypeOperatorMismatch(
-        string addressStr,
-        AddressType addressType,
-        bytes32 operatorPkId
-    );
-
     /// @notice Error thrown when a `Signing` message is empty or a derived
     /// address carries one.
     error InvalidMessage(string addressStr, string message);
 
     /// @notice Error thrown when the proof is empty.
-    error InvalidProof(string addressStr, bytes proof);
+    error InvalidProof(string addressStr);
 
     /// @notice Error thrown when a vault still has linked accounts.
     error VaultHasAccounts(string addressStr);
@@ -140,14 +132,13 @@ interface IPoRwithBSA {
     /// @dev Duplicates are detected by exact string only; the caller must
     /// not re-add a listed address in a different letter case.
     /// @param _addresses Array of addresses in string format.
-    /// @param _operatorPkId Zero for `Signing`, a listed id for `BSAVault`.
-    /// @param _types Address type per address.
+    /// @param _operatorPkId Zero for `Signing`, a listed id for `BSAVault`;
+    /// it sets the type of the whole batch.
     /// @param _messages Signed message per address; empty for `BSAVault`.
     /// @param _proofs Signature or tweak per address; must not be empty.
     function addAddresses(
         string[] calldata _addresses,
         bytes32 _operatorPkId,
-        AddressType[] calldata _types,
         string[] calldata _messages,
         bytes[] calldata _proofs
     ) external;

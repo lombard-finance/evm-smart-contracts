@@ -154,12 +154,10 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
     function addAddresses(
         string[] calldata _addresses,
         bytes32 _operatorPkId,
-        AddressType[] calldata _types,
         string[] calldata _messages,
         bytes[] calldata _proofs
     ) external onlyRole(OPERATOR_ROLE) {
         if (
-            _addresses.length != _types.length ||
             _addresses.length != _messages.length ||
             _addresses.length != _proofs.length
         ) {
@@ -168,6 +166,9 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
 
         PORStorage storage $ = _getPORStorage();
         uint32 operatorSlot = _operatorSlotOf($, _operatorPkId);
+        AddressType addressType = operatorSlot == 0
+            ? AddressType.Signing
+            : AddressType.BSAVault;
 
         for (uint256 i; i < _addresses.length; ) {
             _addAddress(
@@ -175,7 +176,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
                 _addresses[i],
                 _operatorPkId,
                 operatorSlot,
-                _types[i],
+                addressType,
                 _messages[i],
                 _proofs[i]
             );
@@ -297,7 +298,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
     function getPoRAddressesData(
         uint256 _start,
         uint256 _end
-    ) external view returns (AddressData[] memory) {
+    ) public view returns (AddressData[] memory) {
         PORStorage storage $ = _getPORStorage();
 
         if (_end >= $.addressData.length) {
@@ -327,16 +328,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         view
         returns (AddressData[] memory)
     {
-        PORStorage storage $ = _getPORStorage();
-
-        AddressData[] memory data = new AddressData[]($.addressData.length);
-        for (uint256 i; i < data.length; ) {
-            data[i] = _toAddressData($, $.addressData[i]);
-            unchecked {
-                ++i;
-            }
-        }
-        return data;
+        return getPoRAddressesData(0, type(uint256).max);
     }
 
     /// @inheritdoc IPoRwithBSA
@@ -381,7 +373,8 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         return uint32(slot);
     }
 
-    /// @dev Validates and stores one `Signing` or `BSAVault` entry.
+    /// @dev Validates and stores one `Signing` or `BSAVault` entry; the
+    /// type follows from `_operatorSlot`.
     function _addAddress(
         PORStorage storage $,
         string calldata _addressStr,
@@ -394,16 +387,6 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         bytes32 key = keccak256(bytes(_addressStr));
         if ($.addressIndex[key] != 0) {
             revert AddressAlreadyExists(_addressStr);
-        }
-        if (_type != AddressType.Signing && _type != AddressType.BSAVault) {
-            revert InvalidAddressType(_addressStr, _type);
-        }
-        if ((_type == AddressType.Signing) != (_operatorSlot == 0)) {
-            revert AddressTypeOperatorMismatch(
-                _addressStr,
-                _type,
-                _operatorPkId
-            );
         }
         _checkMessageAndProof(_addressStr, _type, _message, _proof);
 
@@ -471,7 +454,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
             revert InvalidMessage(_addressStr, _message);
         }
         if (_proof.length == 0) {
-            revert InvalidProof(_addressStr, _proof);
+            revert InvalidProof(_addressStr);
         }
     }
 

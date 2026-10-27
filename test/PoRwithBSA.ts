@@ -177,9 +177,7 @@ describe('PoRwithBSA', function () {
     it('should revert if operator pubkey still derives addresses', async function () {
       const key = ethers.randomBytes(65);
       await por.connect(owner).addOperatorPubkey(key);
-      await por
-        .connect(operator)
-        .addAddresses(['bc1vault1'], ethers.keccak256(key), [AddressType.BSAVault], [''], [TWEAK1]);
+      await por.connect(operator).addAddresses(['bc1vault1'], ethers.keccak256(key), [''], [TWEAK1]);
       // prettier-ignore
       await expect(por.connect(owner).deleteOperatorPubkey(key))
         .to.be.revertedWithCustomError(por, 'OperatorPubkeyCannotBeDeleted');
@@ -238,15 +236,7 @@ describe('PoRwithBSA', function () {
     describe('Add Addresses', function () {
       it('should add signing addresses', async function () {
         await expect(
-          por
-            .connect(operator)
-            .addAddresses(
-              ['bc1hot', 'bc1cold'],
-              ethers.ZeroHash,
-              [AddressType.Signing, AddressType.Signing],
-              [MSG1, MSG2],
-              [SIG1, SIG2]
-            )
+          por.connect(operator).addAddresses(['bc1hot', 'bc1cold'], ethers.ZeroHash, [MSG1, MSG2], [SIG1, SIG2])
         )
           .to.emit(por, 'AddressAdded')
           .withArgs('bc1hot', ethers.ZeroHash, AddressType.Signing, MSG1, SIG1)
@@ -258,17 +248,7 @@ describe('PoRwithBSA', function () {
       });
 
       it('should add vault addresses and count them for the operator', async function () {
-        await expect(
-          por
-            .connect(operator)
-            .addAddresses(
-              ['bc1vault1', 'bc1vault2'],
-              id1,
-              [AddressType.BSAVault, AddressType.BSAVault],
-              ['', ''],
-              [TWEAK1, TWEAK2]
-            )
-        )
+        await expect(por.connect(operator).addAddresses(['bc1vault1', 'bc1vault2'], id1, ['', ''], [TWEAK1, TWEAK2]))
           .to.emit(por, 'AddressAdded')
           .withArgs('bc1vault1', id1, AddressType.BSAVault, '', TWEAK1)
           .and.to.emit(por, 'AddressAdded')
@@ -280,7 +260,7 @@ describe('PoRwithBSA', function () {
       });
 
       it('should store the operator index of the second operator', async function () {
-        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+        await por.connect(operator).addAddresses(['bc1vault3'], id2, [''], [TWEAK3]);
         const [data] = await byAddresses(['bc1vault3']);
         expect(data).to.deep.equal(vault3);
         expect((await por['getOperatorPubkeyData(uint256)'](data.operatorIndex)).pubkey).to.equal(
@@ -290,107 +270,91 @@ describe('PoRwithBSA', function () {
       });
 
       it('should revert if array lengths do not match', async function () {
-        const cases: [AddressType[], string[], string[]][] = [
-          [[AddressType.Signing, AddressType.Signing], [MSG1], [SIG1]],
-          [[AddressType.Signing], [MSG1, MSG2], [SIG1]],
-          [[AddressType.Signing], [MSG1], [SIG1, SIG2]]
+        const cases: [string[], string[]][] = [
+          [[MSG1, MSG2], [SIG1]],
+          [[MSG1], [SIG1, SIG2]]
         ];
-        for (const [types, messages, proofs] of cases) {
+        for (const [messages, proofs] of cases) {
           await expect(
-            por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, types, messages, proofs)
+            por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, messages, proofs)
           ).to.be.revertedWithCustomError(por, 'ArrayLengthMismatch');
         }
       });
 
-      it('should revert if address type is unknown or a vault account', async function () {
+      it('should treat an operator id batch as vaults, so a signing entry in it is refused', async function () {
+        // the signing entry is stored as a vault and must carry no message
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Unknown], [MSG1], [SIG1]))
-          .to.be.revertedWithCustomError(por, 'InvalidAddressType')
-          .withArgs('bc1hot', AddressType.Unknown);
-        for (const t of [
-          AddressType.BSARebalanceChallenge,
-          AddressType.BSAUnlockingTimelock,
-          AddressType.BSAUnlockingChallenge
-        ]) {
-          // prettier-ignore
-          await expect(por.connect(operator).addAddresses(['bc1rca1'], id1, [t], [''], [TWEAK1]))
-            .to.be.revertedWithCustomError(por, 'InvalidAddressType')
-            .withArgs('bc1rca1', t);
-        }
+        await expect(por.connect(operator).addAddresses(['bc1vault1', 'bc1hot'], id1, ['', MSG1], [TWEAK1, SIG1]))
+          .to.be.revertedWithCustomError(por, 'InvalidMessage')
+          .withArgs('bc1hot', MSG1);
       });
 
-      it('should revert if a signing address carries an operator id', async function () {
+      it('should treat a zero id batch as signing, so a vault entry in it is refused', async function () {
+        // the vault entry is stored as signing and must carry a message
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1', 'bc1hot'], id1, [AddressType.BSAVault, AddressType.Signing], ['', MSG1], [TWEAK1, SIG1]))
-          .to.be.revertedWithCustomError(por, 'AddressTypeOperatorMismatch')
-          .withArgs('bc1hot', AddressType.Signing, id1);
-      });
-
-      it('should revert if a vault address has no operator id', async function () {
-        // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1vault1'], ethers.ZeroHash, [AddressType.Signing, AddressType.BSAVault], [MSG1, ''], [SIG1, TWEAK1]))
-          .to.be.revertedWithCustomError(por, 'AddressTypeOperatorMismatch')
-          .withArgs('bc1vault1', AddressType.BSAVault, ethers.ZeroHash);
+        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1vault1'], ethers.ZeroHash, [MSG1, ''], [SIG1, TWEAK1]))
+          .to.be.revertedWithCustomError(por, 'InvalidMessage')
+          .withArgs('bc1vault1', '');
       });
 
       it('should revert if operator id is unknown or deleted', async function () {
         const unknownId = ethers.keccak256(ethers.randomBytes(65));
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], unknownId, [AddressType.BSAVault], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], unknownId, [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidOperatorPubkeyId')
           .withArgs(unknownId);
 
         await por.connect(owner).deleteOperatorPubkey(pubkey1);
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidOperatorPubkeyId')
           .withArgs(id1);
       });
 
       it('should revert if proof is empty', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], ['0x']))
+        await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], ['0x']))
           .to.be.revertedWithCustomError(por, 'InvalidProof')
-          .withArgs('bc1hot', '0x');
+          .withArgs('bc1hot');
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], ['0x']))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [''], ['0x']))
           .to.be.revertedWithCustomError(por, 'InvalidProof')
-          .withArgs('bc1vault1', '0x');
+          .withArgs('bc1vault1');
       });
 
       it('should revert if signing address has no message', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [''], [SIG1]))
+        await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [''], [SIG1]))
           .to.be.revertedWithCustomError(por, 'InvalidMessage')
           .withArgs('bc1hot', '');
       });
 
       it('should revert if vault address carries a message', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [MSG1], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [MSG1], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidMessage')
           .withArgs('bc1vault1', MSG1);
       });
 
       it('should revert if address already exists', async function () {
-        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
+        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]);
 
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot'], id1, [AddressType.BSAVault], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1hot'], id1, [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'AddressAlreadyExists')
           .withArgs('bc1hot');
       });
 
       it('should revert if the same address repeats within the batch', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1hot'], ethers.ZeroHash, [AddressType.Signing, AddressType.Signing], [MSG1, MSG2], [SIG1, SIG2]))
+        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1hot'], ethers.ZeroHash, [MSG1, MSG2], [SIG1, SIG2]))
           .to.be.revertedWithCustomError(por, 'AddressAlreadyExists')
           .withArgs('bc1hot');
       });
 
       it('should revert if not called by operator', async function () {
         // prettier-ignore
-        await expect(por.connect(owner).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]))
+        await expect(por.connect(owner).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]))
           .to.be.revertedWithCustomError(por, 'AccessControlUnauthorizedAccount')
           .withArgs(await owner.getAddress(), await por.OPERATOR_ROLE());
       });
@@ -398,16 +362,8 @@ describe('PoRwithBSA', function () {
 
     describe('Add Vault Accounts', function () {
       beforeEach(async () => {
-        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
-        await por
-          .connect(operator)
-          .addAddresses(
-            ['bc1vault1', 'bc1vault2'],
-            id1,
-            [AddressType.BSAVault, AddressType.BSAVault],
-            ['', ''],
-            [TWEAK1, TWEAK2]
-          );
+        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]);
+        await por.connect(operator).addAddresses(['bc1vault1', 'bc1vault2'], id1, ['', ''], [TWEAK1, TWEAK2]);
       });
 
       it('should add all three accounts sharing the vault tweak', async function () {
@@ -503,16 +459,8 @@ describe('PoRwithBSA', function () {
 
     describe('Delete Addresses', function () {
       beforeEach(async () => {
-        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
-        await por
-          .connect(operator)
-          .addAddresses(
-            ['bc1vault1', 'bc1vault2'],
-            id1,
-            [AddressType.BSAVault, AddressType.BSAVault],
-            ['', ''],
-            [TWEAK1, TWEAK2]
-          );
+        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]);
+        await por.connect(operator).addAddresses(['bc1vault1', 'bc1vault2'], id1, ['', ''], [TWEAK1, TWEAK2]);
       });
 
       it('should delete the last address and decrement operator counter', async function () {
@@ -552,7 +500,7 @@ describe('PoRwithBSA', function () {
 
       it('should allow re-adding a deleted address', async function () {
         await por.connect(owner).deleteAddresses(['bc1hot']);
-        await por.connect(operator).addAddresses(['bc1hot'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+        await por.connect(operator).addAddresses(['bc1hot'], id2, [''], [TWEAK3]);
         expect(await byAddresses(['bc1hot'])).to.deep.equal([vault('bc1hot', 1, TWEAK3)]);
         expect(await countOf(id2)).to.equal(1);
       });
@@ -601,7 +549,7 @@ describe('PoRwithBSA', function () {
         });
 
         it('should keep account links valid after the vault entry moves', async function () {
-          await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+          await por.connect(operator).addAddresses(['bc1vault3'], id2, [''], [TWEAK3]);
           await por.connect(operator).addVaultAccounts('bc1vault3', ['bc1rca3'], [AddressType.BSARebalanceChallenge]);
           const rca3 = account('bc1rca3', AddressType.BSARebalanceChallenge, vault3, 6);
           expect(await all()).to.deep.equal([hot, vault1, vault2, rca1, uta1, uca1, vault3, rca3]);
@@ -631,8 +579,8 @@ describe('PoRwithBSA', function () {
 
     describe('Update Proofs', function () {
       beforeEach(async () => {
-        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
-        await por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], [TWEAK1]);
+        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]);
+        await por.connect(operator).addAddresses(['bc1vault1'], id1, [''], [TWEAK1]);
       });
 
       it('should update proofs and keep type and operator', async function () {
@@ -677,11 +625,11 @@ describe('PoRwithBSA', function () {
         // prettier-ignore
         await expect(por.connect(operator).updateProofs(['bc1hot'], [MSG2], ['0x']))
           .to.be.revertedWithCustomError(por, 'InvalidProof')
-          .withArgs('bc1hot', '0x');
+          .withArgs('bc1hot');
         // prettier-ignore
         await expect(por.connect(operator).updateProofs(['bc1vault1'], [''], ['0x']))
           .to.be.revertedWithCustomError(por, 'InvalidProof')
-          .withArgs('bc1vault1', '0x');
+          .withArgs('bc1vault1');
       });
 
       it('should revert if message does not fit the stored address type', async function () {
@@ -705,17 +653,9 @@ describe('PoRwithBSA', function () {
 
     describe('Getters', function () {
       beforeEach(async () => {
-        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
-        await por
-          .connect(operator)
-          .addAddresses(
-            ['bc1vault1', 'bc1vault2'],
-            id1,
-            [AddressType.BSAVault, AddressType.BSAVault],
-            ['', ''],
-            [TWEAK1, TWEAK2]
-          );
-        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+        await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [MSG1], [SIG1]);
+        await por.connect(operator).addAddresses(['bc1vault1', 'bc1vault2'], id1, ['', ''], [TWEAK1, TWEAK2]);
+        await por.connect(operator).addAddresses(['bc1vault3'], id2, [''], [TWEAK3]);
         await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]);
       });
 
@@ -763,7 +703,7 @@ describe('PoRwithBSA', function () {
 
       it('should return addresses list size', async function () {
         expect(await por.getPoRAddressListLength()).to.equal(5);
-        await por.connect(operator).addAddresses(['bc1cold'], ethers.ZeroHash, [AddressType.Signing], [MSG2], [SIG2]);
+        await por.connect(operator).addAddresses(['bc1cold'], ethers.ZeroHash, [MSG2], [SIG2]);
         expect(await por.getPoRAddressListLength()).to.equal(6);
         expect(await byAddresses(['bc1cold'])).to.deep.equal([cold]);
       });
