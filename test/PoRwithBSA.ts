@@ -7,10 +7,10 @@ import { deployContract } from './helpers';
 enum AddressType {
   Unknown = 0,
   Signing = 1,
-  VA = 2,
-  RCA = 3,
-  UTA = 4,
-  UCA = 5
+  BSAVault = 2,
+  BSARebalanceChallenge = 3,
+  BSAUnlockingTimelock = 4,
+  BSAUnlockingChallenge = 5
 }
 
 const MSG1 = 'Lombard PoR bc1hot';
@@ -60,7 +60,7 @@ const signing = (addressStr: string, message: string, proof: string): Entry => (
 const vault = (addressStr: string, operatorIndex: number, proof: string): Entry => ({
   ...EMPTY,
   addressStr,
-  addressType: AddressType.VA,
+  addressType: AddressType.BSAVault,
   operatorIndex,
   proof
 });
@@ -177,7 +177,9 @@ describe('PoRwithBSA', function () {
     it('should revert if operator pubkey still derives addresses', async function () {
       const key = ethers.randomBytes(65);
       await por.connect(owner).addOperatorPubkey(key);
-      await por.connect(operator).addAddresses(['bc1vault1'], ethers.keccak256(key), [AddressType.VA], [''], [TWEAK1]);
+      await por
+        .connect(operator)
+        .addAddresses(['bc1vault1'], ethers.keccak256(key), [AddressType.BSAVault], [''], [TWEAK1]);
       // prettier-ignore
       await expect(por.connect(owner).deleteOperatorPubkey(key))
         .to.be.revertedWithCustomError(por, 'OperatorPubkeyCannotBeDeleted');
@@ -219,9 +221,9 @@ describe('PoRwithBSA', function () {
     const vault1 = vault('bc1vault1', 0, TWEAK1);
     const vault2 = vault('bc1vault2', 0, TWEAK2);
     const vault3 = vault('bc1vault3', 1, TWEAK3);
-    const rca1 = account('bc1rca1', AddressType.RCA, vault1);
-    const uta1 = account('bc1uta1', AddressType.UTA, vault1);
-    const uca1 = account('bc1uca1', AddressType.UCA, vault1);
+    const rca1 = account('bc1rca1', AddressType.BSARebalanceChallenge, vault1);
+    const uta1 = account('bc1uta1', AddressType.BSAUnlockingTimelock, vault1);
+    const uca1 = account('bc1uca1', AddressType.BSAUnlockingChallenge, vault1);
 
     const countOf = async (id: string) => (await por['getOperatorPubkeyData(bytes32)'](id))[1].derivedAddressesCount;
     const byAddresses = async (addresses: string[]) =>
@@ -259,12 +261,18 @@ describe('PoRwithBSA', function () {
         await expect(
           por
             .connect(operator)
-            .addAddresses(['bc1vault1', 'bc1vault2'], id1, [AddressType.VA, AddressType.VA], ['', ''], [TWEAK1, TWEAK2])
+            .addAddresses(
+              ['bc1vault1', 'bc1vault2'],
+              id1,
+              [AddressType.BSAVault, AddressType.BSAVault],
+              ['', ''],
+              [TWEAK1, TWEAK2]
+            )
         )
           .to.emit(por, 'AddressAdded')
-          .withArgs('bc1vault1', id1, AddressType.VA, '', TWEAK1)
+          .withArgs('bc1vault1', id1, AddressType.BSAVault, '', TWEAK1)
           .and.to.emit(por, 'AddressAdded')
-          .withArgs('bc1vault2', id1, AddressType.VA, '', TWEAK2);
+          .withArgs('bc1vault2', id1, AddressType.BSAVault, '', TWEAK2);
 
         expect(await byAddresses(['bc1vault1', 'bc1vault2'])).to.deep.equal([vault1, vault2]);
         expect(await countOf(id1)).to.equal(2);
@@ -272,7 +280,7 @@ describe('PoRwithBSA', function () {
       });
 
       it('should store the operator index of the second operator', async function () {
-        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.VA], [''], [TWEAK3]);
+        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
         const [data] = await byAddresses(['bc1vault3']);
         expect(data).to.deep.equal(vault3);
         expect((await por['getOperatorPubkeyData(uint256)'](data.operatorIndex)).pubkey).to.equal(
@@ -299,7 +307,11 @@ describe('PoRwithBSA', function () {
         await expect(por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Unknown], [MSG1], [SIG1]))
           .to.be.revertedWithCustomError(por, 'InvalidAddressType')
           .withArgs('bc1hot', AddressType.Unknown);
-        for (const t of [AddressType.RCA, AddressType.UTA, AddressType.UCA]) {
+        for (const t of [
+          AddressType.BSARebalanceChallenge,
+          AddressType.BSAUnlockingTimelock,
+          AddressType.BSAUnlockingChallenge
+        ]) {
           // prettier-ignore
           await expect(por.connect(operator).addAddresses(['bc1rca1'], id1, [t], [''], [TWEAK1]))
             .to.be.revertedWithCustomError(por, 'InvalidAddressType')
@@ -309,28 +321,28 @@ describe('PoRwithBSA', function () {
 
       it('should revert if a signing address carries an operator id', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1', 'bc1hot'], id1, [AddressType.VA, AddressType.Signing], ['', MSG1], [TWEAK1, SIG1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1', 'bc1hot'], id1, [AddressType.BSAVault, AddressType.Signing], ['', MSG1], [TWEAK1, SIG1]))
           .to.be.revertedWithCustomError(por, 'AddressTypeOperatorMismatch')
           .withArgs('bc1hot', AddressType.Signing, id1);
       });
 
       it('should revert if a vault address has no operator id', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1vault1'], ethers.ZeroHash, [AddressType.Signing, AddressType.VA], [MSG1, ''], [SIG1, TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1hot', 'bc1vault1'], ethers.ZeroHash, [AddressType.Signing, AddressType.BSAVault], [MSG1, ''], [SIG1, TWEAK1]))
           .to.be.revertedWithCustomError(por, 'AddressTypeOperatorMismatch')
-          .withArgs('bc1vault1', AddressType.VA, ethers.ZeroHash);
+          .withArgs('bc1vault1', AddressType.BSAVault, ethers.ZeroHash);
       });
 
       it('should revert if operator id is unknown or deleted', async function () {
         const unknownId = ethers.keccak256(ethers.randomBytes(65));
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], unknownId, [AddressType.VA], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], unknownId, [AddressType.BSAVault], [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidOperatorPubkeyId')
           .withArgs(unknownId);
 
         await por.connect(owner).deleteOperatorPubkey(pubkey1);
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.VA], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidOperatorPubkeyId')
           .withArgs(id1);
       });
@@ -341,7 +353,7 @@ describe('PoRwithBSA', function () {
           .to.be.revertedWithCustomError(por, 'InvalidProof')
           .withArgs('bc1hot', '0x');
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.VA], [''], ['0x']))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], ['0x']))
           .to.be.revertedWithCustomError(por, 'InvalidProof')
           .withArgs('bc1vault1', '0x');
       });
@@ -355,7 +367,7 @@ describe('PoRwithBSA', function () {
 
       it('should revert if vault address carries a message', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.VA], [MSG1], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [MSG1], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'InvalidMessage')
           .withArgs('bc1vault1', MSG1);
       });
@@ -364,7 +376,7 @@ describe('PoRwithBSA', function () {
         await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
 
         // prettier-ignore
-        await expect(por.connect(operator).addAddresses(['bc1hot'], id1, [AddressType.VA], [''], [TWEAK1]))
+        await expect(por.connect(operator).addAddresses(['bc1hot'], id1, [AddressType.BSAVault], [''], [TWEAK1]))
           .to.be.revertedWithCustomError(por, 'AddressAlreadyExists')
           .withArgs('bc1hot');
       });
@@ -389,7 +401,13 @@ describe('PoRwithBSA', function () {
         await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
         await por
           .connect(operator)
-          .addAddresses(['bc1vault1', 'bc1vault2'], id1, [AddressType.VA, AddressType.VA], ['', ''], [TWEAK1, TWEAK2]);
+          .addAddresses(
+            ['bc1vault1', 'bc1vault2'],
+            id1,
+            [AddressType.BSAVault, AddressType.BSAVault],
+            ['', ''],
+            [TWEAK1, TWEAK2]
+          );
       });
 
       it('should add all three accounts sharing the vault tweak', async function () {
@@ -399,15 +417,15 @@ describe('PoRwithBSA', function () {
             .addVaultAccounts(
               'bc1vault1',
               ['bc1rca1', 'bc1uta1', 'bc1uca1'],
-              [AddressType.RCA, AddressType.UTA, AddressType.UCA]
+              [AddressType.BSARebalanceChallenge, AddressType.BSAUnlockingTimelock, AddressType.BSAUnlockingChallenge]
             )
         )
           .to.emit(por, 'VaultAccountAdded')
-          .withArgs('bc1rca1', 'bc1vault1', AddressType.RCA)
+          .withArgs('bc1rca1', 'bc1vault1', AddressType.BSARebalanceChallenge)
           .and.to.emit(por, 'VaultAccountAdded')
-          .withArgs('bc1uta1', 'bc1vault1', AddressType.UTA)
+          .withArgs('bc1uta1', 'bc1vault1', AddressType.BSAUnlockingTimelock)
           .and.to.emit(por, 'VaultAccountAdded')
-          .withArgs('bc1uca1', 'bc1vault1', AddressType.UCA);
+          .withArgs('bc1uca1', 'bc1vault1', AddressType.BSAUnlockingChallenge);
 
         // accounts appear in the plain list with the vault's operator and tweak
         expect(await all()).to.deep.equal([hot, vault1, vault2, rca1, uta1, uca1]);
@@ -416,45 +434,51 @@ describe('PoRwithBSA', function () {
       });
 
       it('should add a subset of accounts', async function () {
-        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1uta1'], [AddressType.UTA]);
+        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1uta1'], [AddressType.BSAUnlockingTimelock]);
         expect(await byAddresses(['bc1uta1', 'bc1rca1'])).to.deep.equal([uta1, EMPTY]);
         expect(await countOf(id1)).to.equal(3);
       });
 
       it('should follow a vault tweak update', async function () {
-        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA]);
+        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]);
         await por.connect(operator).updateProofs(['bc1vault1'], [''], [TWEAK3]);
         expect(await byAddresses(['bc1rca1'])).to.deep.equal([{ ...rca1, proof: TWEAK3 }]);
       });
 
       it('should revert if array lengths do not match', async function () {
         await expect(
-          por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA, AddressType.UTA])
+          por
+            .connect(operator)
+            .addVaultAccounts(
+              'bc1vault1',
+              ['bc1rca1'],
+              [AddressType.BSARebalanceChallenge, AddressType.BSAUnlockingTimelock]
+            )
         ).to.be.revertedWithCustomError(por, 'ArrayLengthMismatch');
       });
 
       it('should revert if the vault does not exist', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addVaultAccounts('bc1nonexisting', ['bc1rca1'], [AddressType.RCA]))
+        await expect(por.connect(operator).addVaultAccounts('bc1nonexisting', ['bc1rca1'], [AddressType.BSARebalanceChallenge]))
           .to.be.revertedWithCustomError(por, 'AddressDoesNotExist')
           .withArgs('bc1nonexisting');
       });
 
       it('should revert if the target is not a vault', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addVaultAccounts('bc1hot', ['bc1rca1'], [AddressType.RCA]))
+        await expect(por.connect(operator).addVaultAccounts('bc1hot', ['bc1rca1'], [AddressType.BSARebalanceChallenge]))
           .to.be.revertedWithCustomError(por, 'InvalidAddressType')
           .withArgs('bc1hot', AddressType.Signing);
 
-        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA]);
+        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]);
         // prettier-ignore
-        await expect(por.connect(operator).addVaultAccounts('bc1rca1', ['bc1uta1'], [AddressType.UTA]))
+        await expect(por.connect(operator).addVaultAccounts('bc1rca1', ['bc1uta1'], [AddressType.BSAUnlockingTimelock]))
           .to.be.revertedWithCustomError(por, 'InvalidAddressType')
-          .withArgs('bc1rca1', AddressType.RCA);
+          .withArgs('bc1rca1', AddressType.BSARebalanceChallenge);
       });
 
-      it('should revert if the account type is not RCA, UTA or UCA', async function () {
-        for (const t of [AddressType.Unknown, AddressType.Signing, AddressType.VA]) {
+      it('should revert if the account type is not BSARebalanceChallenge, BSAUnlockingTimelock or BSAUnlockingChallenge', async function () {
+        for (const t of [AddressType.Unknown, AddressType.Signing, AddressType.BSAVault]) {
           // prettier-ignore
           await expect(por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [t]))
             .to.be.revertedWithCustomError(por, 'InvalidAddressType')
@@ -464,14 +488,14 @@ describe('PoRwithBSA', function () {
 
       it('should revert if the account address already exists', async function () {
         // prettier-ignore
-        await expect(por.connect(operator).addVaultAccounts('bc1vault1', ['bc1vault2'], [AddressType.RCA]))
+        await expect(por.connect(operator).addVaultAccounts('bc1vault1', ['bc1vault2'], [AddressType.BSARebalanceChallenge]))
           .to.be.revertedWithCustomError(por, 'AddressAlreadyExists')
           .withArgs('bc1vault2');
       });
 
       it('should revert if not called by operator', async function () {
         // prettier-ignore
-        await expect(por.connect(owner).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA]))
+        await expect(por.connect(owner).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]))
           .to.be.revertedWithCustomError(por, 'AccessControlUnauthorizedAccount')
           .withArgs(await owner.getAddress(), await por.OPERATOR_ROLE());
       });
@@ -482,7 +506,13 @@ describe('PoRwithBSA', function () {
         await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
         await por
           .connect(operator)
-          .addAddresses(['bc1vault1', 'bc1vault2'], id1, [AddressType.VA, AddressType.VA], ['', ''], [TWEAK1, TWEAK2]);
+          .addAddresses(
+            ['bc1vault1', 'bc1vault2'],
+            id1,
+            [AddressType.BSAVault, AddressType.BSAVault],
+            ['', ''],
+            [TWEAK1, TWEAK2]
+          );
       });
 
       it('should delete the last address and decrement operator counter', async function () {
@@ -522,7 +552,7 @@ describe('PoRwithBSA', function () {
 
       it('should allow re-adding a deleted address', async function () {
         await por.connect(owner).deleteAddresses(['bc1hot']);
-        await por.connect(operator).addAddresses(['bc1hot'], id2, [AddressType.VA], [''], [TWEAK3]);
+        await por.connect(operator).addAddresses(['bc1hot'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
         expect(await byAddresses(['bc1hot'])).to.deep.equal([vault('bc1hot', 1, TWEAK3)]);
         expect(await countOf(id2)).to.equal(1);
       });
@@ -546,7 +576,7 @@ describe('PoRwithBSA', function () {
             .addVaultAccounts(
               'bc1vault1',
               ['bc1rca1', 'bc1uta1', 'bc1uca1'],
-              [AddressType.RCA, AddressType.UTA, AddressType.UCA]
+              [AddressType.BSARebalanceChallenge, AddressType.BSAUnlockingTimelock, AddressType.BSAUnlockingChallenge]
             );
         });
 
@@ -571,9 +601,9 @@ describe('PoRwithBSA', function () {
         });
 
         it('should keep account links valid after the vault entry moves', async function () {
-          await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.VA], [''], [TWEAK3]);
-          await por.connect(operator).addVaultAccounts('bc1vault3', ['bc1rca3'], [AddressType.RCA]);
-          const rca3 = account('bc1rca3', AddressType.RCA, vault3, 6);
+          await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+          await por.connect(operator).addVaultAccounts('bc1vault3', ['bc1rca3'], [AddressType.BSARebalanceChallenge]);
+          const rca3 = account('bc1rca3', AddressType.BSARebalanceChallenge, vault3, 6);
           expect(await all()).to.deep.equal([hot, vault1, vault2, rca1, uta1, uca1, vault3, rca3]);
 
           // deleting bc1hot moves bc1rca3 (last) to index 0; its vault stays at 6
@@ -602,7 +632,7 @@ describe('PoRwithBSA', function () {
     describe('Update Proofs', function () {
       beforeEach(async () => {
         await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
-        await por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.VA], [''], [TWEAK1]);
+        await por.connect(operator).addAddresses(['bc1vault1'], id1, [AddressType.BSAVault], [''], [TWEAK1]);
       });
 
       it('should update proofs and keep type and operator', async function () {
@@ -636,7 +666,7 @@ describe('PoRwithBSA', function () {
       });
 
       it('should revert for a vault account', async function () {
-        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA]);
+        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]);
         // prettier-ignore
         await expect(por.connect(operator).updateProofs(['bc1rca1'], [''], [TWEAK2]))
           .to.be.revertedWithCustomError(por, 'VaultAccountNotUpdatable')
@@ -678,9 +708,15 @@ describe('PoRwithBSA', function () {
         await por.connect(operator).addAddresses(['bc1hot'], ethers.ZeroHash, [AddressType.Signing], [MSG1], [SIG1]);
         await por
           .connect(operator)
-          .addAddresses(['bc1vault1', 'bc1vault2'], id1, [AddressType.VA, AddressType.VA], ['', ''], [TWEAK1, TWEAK2]);
-        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.VA], [''], [TWEAK3]);
-        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.RCA]);
+          .addAddresses(
+            ['bc1vault1', 'bc1vault2'],
+            id1,
+            [AddressType.BSAVault, AddressType.BSAVault],
+            ['', ''],
+            [TWEAK1, TWEAK2]
+          );
+        await por.connect(operator).addAddresses(['bc1vault3'], id2, [AddressType.BSAVault], [''], [TWEAK3]);
+        await por.connect(operator).addVaultAccounts('bc1vault1', ['bc1rca1'], [AddressType.BSARebalanceChallenge]);
       });
 
       it('should return data by addresses, empty for unknown ones', async function () {

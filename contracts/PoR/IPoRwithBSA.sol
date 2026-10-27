@@ -18,13 +18,16 @@ interface IPoRwithBSA {
         /// @dev `proof` is a signature of `message` by the address key
         Signing,
         /// @dev vault address derived from an operator key and `proof`
-        VA,
-        /// @dev RCA of a vault; its operator key and tweak are the vault's
-        RCA,
-        /// @dev UTA of a vault; its operator key and tweak are the vault's
-        UTA,
-        /// @dev UCA of a vault; its operator key and tweak are the vault's
-        UCA
+        BSAVault,
+        /// @dev rebalance challenge account of a vault; shares its operator
+        /// key and tweak
+        BSARebalanceChallenge,
+        /// @dev unlocking timelock account of a vault; shares its operator
+        /// key and tweak
+        BSAUnlockingTimelock,
+        /// @dev unlocking challenge account of a vault; shares its operator
+        /// key and tweak
+        BSAUnlockingChallenge
     }
 
     struct AddressData {
@@ -32,7 +35,7 @@ interface IPoRwithBSA {
         AddressType addressType;
         /// @dev position in the operator list; zero for `Signing`
         uint32 operatorIndex;
-        /// @dev list position of the vault for `RCA`, `UTA`, `UCA`
+        /// @dev list position of the vault for vault accounts
         uint32 vaultIndex;
         /// @dev signed message for `Signing`, empty otherwise
         string message;
@@ -57,11 +60,11 @@ interface IPoRwithBSA {
     error AddressDoesNotExist(string addressStr);
 
     /// @notice Error thrown when the address type is not allowed in the
-    /// call, or the target of {addVaultAccounts} is not a `VA`.
+    /// call, or the target of {addVaultAccounts} is not a `BSAVault`.
     error InvalidAddressType(string addressStr, AddressType addressType);
 
     /// @notice Error thrown when a `Signing` address comes with an operator
-    /// pubkey id, or a `VA` without.
+    /// pubkey id, or a `BSAVault` without.
     error AddressTypeOperatorMismatch(
         string addressStr,
         AddressType addressType,
@@ -132,14 +135,14 @@ interface IPoRwithBSA {
 
     /// OPERATOR FUNCTIONS ///
 
-    /// @notice Adds multiple `Signing` or `VA` addresses sharing one
+    /// @notice Adds multiple `Signing` or `BSAVault` addresses sharing one
     /// operator pubkey.
     /// @dev Duplicates are detected by exact string only; the caller must
     /// not re-add a listed address in a different letter case.
     /// @param _addresses Array of addresses in string format.
-    /// @param _operatorPkId Zero for `Signing`, a listed id for `VA`.
+    /// @param _operatorPkId Zero for `Signing`, a listed id for `BSAVault`.
     /// @param _types Address type per address.
-    /// @param _messages Signed message per address; empty for `VA`.
+    /// @param _messages Signed message per address; empty for `BSAVault`.
     /// @param _proofs Signature or tweak per address; must not be empty.
     function addAddresses(
         string[] calldata _addresses,
@@ -149,11 +152,12 @@ interface IPoRwithBSA {
         bytes[] calldata _proofs
     ) external;
 
-    /// @notice Adds `RCA`, `UTA` or `UCA` accounts of a listed vault; they
+    /// @notice Adds `BSARebalanceChallenge`, `BSAUnlockingTimelock` or
+    /// `BSAUnlockingChallenge` accounts of a listed vault; they
     /// share its operator pubkey and tweak.
     /// @dev Duplicates are detected by exact string only; the caller must
     /// not re-add a listed address in a different letter case.
-    /// @param _vault Address of a listed `VA`, exactly as it was stored.
+    /// @param _vault Address of a listed `BSAVault`, exactly as it was stored.
     /// @param _addresses Array of account addresses in string format.
     /// @param _types Account type per address.
     function addVaultAccounts(
@@ -162,10 +166,10 @@ interface IPoRwithBSA {
         AddressType[] calldata _types
     ) external;
 
-    /// @notice Replaces message and proof of `Signing` or `VA` addresses;
+    /// @notice Replaces message and proof of `Signing` or `BSAVault` addresses;
     /// the type and operator pubkey stay as registered.
     /// @param _addresses Array of addresses to update.
-    /// @param _messages New signed message per address; empty for `VA`.
+    /// @param _messages New signed message per address; empty for `BSAVault`.
     /// @param _proofs New signature or tweak per address; must not be empty.
     function updateProofs(
         string[] calldata _addresses,

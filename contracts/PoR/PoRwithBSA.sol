@@ -17,9 +17,9 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         uint32 operatorSlot;
         /// @dev {AddressType} of a derived entry; zero for `Signing`
         uint8 derivedType;
-        /// @dev `VA` only: number of linked accounts
+        /// @dev `BSAVault` only: number of linked accounts
         uint32 accountsCount;
-        /// @dev `RCA`, `UTA`, `UCA` only: key of the vault entry
+        /// @dev vault accounts only: key of the vault entry
         bytes32 vaultKey;
         string message;
         bytes proof;
@@ -206,7 +206,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
             revert AddressDoesNotExist(_vault);
         }
         AddressRecord storage vault = $.addressData[vaultIndex - 1];
-        if (vault.derivedType != uint8(AddressType.VA)) {
+        if (vault.derivedType != uint8(AddressType.BSAVault)) {
             revert InvalidAddressType(_vault, _addressTypeOf(vault));
         }
 
@@ -381,7 +381,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         return uint32(slot);
     }
 
-    /// @dev Validates and stores one `Signing` or `VA` entry.
+    /// @dev Validates and stores one `Signing` or `BSAVault` entry.
     function _addAddress(
         PORStorage storage $,
         string calldata _addressStr,
@@ -395,7 +395,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         if ($.addressIndex[key] != 0) {
             revert AddressAlreadyExists(_addressStr);
         }
-        if (_type != AddressType.Signing && _type != AddressType.VA) {
+        if (_type != AddressType.Signing && _type != AddressType.BSAVault) {
             revert InvalidAddressType(_addressStr, _type);
         }
         if ((_type == AddressType.Signing) != (_operatorSlot == 0)) {
@@ -422,7 +422,7 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
         emit AddressAdded(_addressStr, _operatorPkId, _type, _message, _proof);
     }
 
-    /// @dev Validates and stores one `RCA`, `UTA` or `UCA` entry.
+    /// @dev Validates and stores one vault account entry.
     function _addVaultAccount(
         PORStorage storage $,
         string calldata _vault,
@@ -436,9 +436,9 @@ contract PoRwithBSA is AccessControlUpgradeable, IPoRwithBSA {
             revert AddressAlreadyExists(_addressStr);
         }
         if (
-            _type != AddressType.RCA &&
-            _type != AddressType.UTA &&
-            _type != AddressType.UCA
+            _type != AddressType.BSARebalanceChallenge &&
+            _type != AddressType.BSAUnlockingTimelock &&
+            _type != AddressType.BSAUnlockingChallenge
         ) {
             revert InvalidAddressType(_addressStr, _type);
         }
