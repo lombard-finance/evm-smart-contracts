@@ -135,8 +135,8 @@ interface IPoRwithBSA {
 
     /// OPERATOR FUNCTIONS ///
 
-    /// @notice Adds multiple `Signing` or `BSAVault` addresses sharing one
-    /// operator pubkey.
+    /// @notice Adds multiple `Signing` addresses, or `BSAVault` addresses
+    /// derived from one operator pubkey.
     /// @dev Duplicates are detected by exact string only; the caller must
     /// not re-add a listed address in a different letter case.
     /// @param _addresses Array of addresses in string format.
