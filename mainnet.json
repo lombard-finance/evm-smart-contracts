@@ -180,7 +180,7 @@
       "PoR": "0xe7Ebc588F4EC9297d9867aD75a9b5D86848c8018",
       "StakedLBTCOracle": "0x1De9fcfeDF3E51266c188ee422fbA1c7860DA0eF",
       "NativeLBTC_mock": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
-      "AssetRouter_mock": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
+      "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
       "GMPBasculeV2": "0x9f1831B79CAbaA0fb0091f607e4845f3D2eedA4E"
     },
     "CBBTC": {
