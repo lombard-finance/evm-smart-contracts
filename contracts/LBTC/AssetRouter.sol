@@ -438,8 +438,9 @@ contract AssetRouter is
      * @notice Sets the fixed fee deducted from every proof mint of `token`.
      * @dev Zero disables the fee. Any caller is limited to at most
      *      `minRequestAmount / 2`; `OPERATOR_ROLE` additionally to the
-     *      `DEPOSIT_FEE_OPERATOR_MIN..MAX` range. `token` must be the native
-     *      token or a routed one (`CALLER_ROLE`). See {IAssetRouter-depositFee}.
+     *      `DEPOSIT_FEE_OPERATOR_MIN..MAX` range. A non-zero fee needs the
+     *      native token or a routed one (`CALLER_ROLE`); zero clears any
+     *      token, routed or not. See {IAssetRouter-depositFee}.
      */
     function changeDepositFee(address token, uint256 fee) external {
         if (!hasRole(DEFAULT_ADMIN_ROLE, _msgSender())) {
@@ -450,9 +451,13 @@ contract AssetRouter is
                 revert AssetRouter_DepositFeeOutOfOperatorRange(fee);
             }
         }
-        // Only tokens this router routes may carry a fee, so `feeTokens` cannot
-        // be flooded with arbitrary addresses.
+        if (token == address(0)) {
+            revert AssetRouter_ZeroAddress();
+        }
+        // Only tokens this router routes may get a fee, so `feeTokens` cannot
+        // be flooded; clearing stays open to drop a token no longer routed.
         if (
+            fee != 0 &&
             token != _getAssetRouterStorage().nativeToken &&
             !hasRole(CALLER_ROLE, token)
         ) {
