@@ -432,14 +432,15 @@ On every chain, put these calls into **one** timelock `scheduleBatch`, in this o
    yarn hardhat upgrade-proxy --proxy ${NATIVE_LBTC} NativeLBTC --network ${NETWORK} --populate
    yarn hardhat upgrade-proxy --proxy ${ADAPTER} BridgeTokenAdapter --network ${NETWORK} --populate
    ```
-3. Grant `MANAGER_ROLE` on each upgraded token to the pauser Safe. After this upgrade
+3. Grant `MANAGER_ROLE` on each upgraded token to the dedicated manager Safe. After this upgrade
    `unpauseMintBurn`, `unpauseTransfers` (`StakedLBTC`, `NativeLBTC`) and `unpause`
    (`BridgeTokenAdapter`) require `MANAGER_ROLE`, which nobody holds yet. Without this grant, only
-   another timelock batch could lift a pause.
+   another timelock batch could lift a pause. The manager Safe is a separate account: a pauser is
+   not supposed to be able to unpause.
    ```bash
-   yarn hardhat role grant ${STAKED_LBTC} MANAGER_ROLE ${PAUSER_SAFE} --network ${NETWORK} --populate
-   yarn hardhat role grant ${NATIVE_LBTC} MANAGER_ROLE ${PAUSER_SAFE} --network ${NETWORK} --populate
-   yarn hardhat role grant ${ADAPTER} MANAGER_ROLE ${PAUSER_SAFE} --network ${NETWORK} --populate
+   yarn hardhat role grant ${STAKED_LBTC} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
+   yarn hardhat role grant ${NATIVE_LBTC} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
+   yarn hardhat role grant ${ADAPTER} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
    ```
 
 After the batch executes, set `minRequestAmount` and then the deposit fees, as described in
