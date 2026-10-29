@@ -659,6 +659,7 @@ describe('AssetRouter', function () {
         });
 
         it('changeDepositFee() operator cannot leave the range in either direction, nor disable the fee', async function () {
+          await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, max);
           for (const fee of [0n, min - 1n, max + 1n]) {
             // prettier-ignore
             await expect(assetRouter.connect(operator).changeDepositFee(stakedLbtc.address, fee))
