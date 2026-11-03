@@ -981,6 +981,40 @@ describe('StakeAndBakeForNativeToken', function () {
           grossAmount - depositFee - fee
         );
       });
+
+      [
+        { name: 'below', amount: depositFee - 40n },
+        { name: 'equal to', amount: depositFee }
+      ].forEach(({ name, amount }) => {
+        it(`a deposit ${name} the fee cannot be stake-and-baked; its payload stays claimable by a plain mint`, async function () {
+          expect(await nativeLbtc.balanceOf(signer1)).to.be.eq(0n);
+          const gross = await itemFor(signer1, amount, amount);
+          const zeroNet = { ...gross, amount: 0n, depositPayload: encode(['uint256'], [0n]) };
+
+          // the depositor receives nothing: staking 0 fails the fee check, staking the gross fails the pull
+          // prettier-ignore
+          await expect(stakeAndBakeForNativeToken.connect(owner).stakeAndBake(zeroNet))
+            .to.be.revertedWithCustomError(stakeAndBakeForNativeToken, 'ZeroDepositAmount');
+          // prettier-ignore
+          await expect(stakeAndBakeForNativeToken.connect(owner).stakeAndBake(gross))
+            .to.be.revertedWithCustomError(nativeLbtc, 'ERC20InsufficientBalance');
+
+          // in a batch the item is skipped and the rest goes through
+          const netMint = randomBigInt(8);
+          const net = await itemFor(signer2, netMint, netMint - depositFee);
+          const tx = await stakeAndBakeForNativeToken.connect(owner).batchStakeAndBake([zeroNet, net]);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(stakeAndBakeForNativeToken, 'BatchStakeAndBakeReverted')
+            .withArgs(0, anyValue, anyValue);
+          await expect(tx).to.changeTokenBalance(vault, signer2, netMint - depositFee - fee);
+
+          // a plain mint then sends the whole deposit to treasury
+          // @ts-ignore
+          const claim = nativeLbtc.connect(signer1).mintV1(zeroNet.mintPayload, zeroNet.proof);
+          await expect(claim).to.changeTokenBalances(nativeLbtc, [signer1, treasury], [0n, amount]);
+        });
+      });
     });
   });
 });
