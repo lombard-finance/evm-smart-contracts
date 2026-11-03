@@ -411,6 +411,9 @@ contract BridgeTokenAdapter is
     ///      `limit` as bucket capacity (peak burst), not as a per-window volume cap — sustained
     ///      throughput is ~`limit / window` per second and up to ~2× `limit` can be consumed over any
     ///      `window`-length interval. Expect short-window contention.
+    ///      Splits the deposit fee off the mint through the bridge token's fee leg: the returned
+    ///      amount goes to the recipient, the fee to treasury; a deposit not above the fee goes to
+    ///      treasury whole and the returned amount is 0.
     function _mintV1(
         bytes calldata rawPayload,
         bytes calldata proof

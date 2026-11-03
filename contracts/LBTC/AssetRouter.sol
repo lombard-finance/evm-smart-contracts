@@ -247,6 +247,9 @@ contract AssetRouter is
         _setMaxMintCommission(token, maximumMintCommission_);
     }
 
+    /// @notice Sets the router-wide minimum for a swap or non-BTC redeem.
+    /// @dev Reverts below twice `maxDepositFee`.
+    ///      See {IAssetRouter-minRequestAmount}.
     function changeMinRequestAmount(
         uint256 _minRequestAmount
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
@@ -416,6 +419,8 @@ contract AssetRouter is
 
     /// @dev Zero disables. The old token loses `CALLER_ROLE`; its routes stay
     ///      in force for the other tokens until removed with {removeRoute}.
+    ///      Its deposit fee stays too and still counts in `maxDepositFee`;
+    ///      clear it with `changeDepositFee(token, 0)` to lower the minimum.
     function changeNativeToken(
         address newValue
     ) external onlyRole(DEFAULT_ADMIN_ROLE) {
@@ -811,10 +816,12 @@ contract AssetRouter is
         return (success, recipient, token, amount);
     }
 
-    /// @dev Mints the deposit to `recipient`, then burns `fee` from `recipient` and mints it
-    ///      to treasury. Both mints consume the AssetRouter minter rate-limit bucket (`amount +
-    ///      fee` total; net supply increase is `amount`). Double-counting is expected and
-    ///      acknowledged by Lombard.
+    /// @dev Claims the Release via {_mint}, which mints `amount`, net of the
+    ///      deposit fee, to `recipient`; then burns the commission `fee` from
+    ///      `recipient` and mints it to treasury. The commission leg adds `fee`
+    ///      to the AssetRouter bucket on top of the Release; double-counting is
+    ///      expected and acknowledged by Lombard. When the deposit fee took the
+    ///      whole Release (`amount == 0`), no commission is charged.
     function _mintWithFee(
         bytes calldata mintPayload,
         bytes calldata proof,
@@ -1052,6 +1059,8 @@ contract AssetRouter is
         emit AssetRouter_MintFeeChanged(oldFee, fee);
     }
 
+    /// @dev Stores the router-wide request minimum, refusing one below twice
+    ///      `maxDepositFee`.
     function _changeMinRequestAmount(uint256 newVal) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
         _checkFeeAndMinAmountCompatible($.maxDepositFee, newVal);
@@ -1130,6 +1139,9 @@ contract AssetRouter is
         }
     }
 
+    /// @dev Stores `token`'s deposit fee after checking it against the request
+    ///      minimum; tracks fee-bearing tokens in `feeTokens` and recomputes
+    ///      `maxDepositFee` over them.
     function _setDepositFee(address token, uint256 fee) internal {
         AssetRouterStorage storage $ = _getAssetRouterStorage();
         _checkFeeAndMinAmountCompatible(fee, $.minRequestAmount);
