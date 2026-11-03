@@ -184,9 +184,11 @@ contract BridgeTokenAdapter is
 
     /// @return redeemFee The fee for redeem
     function getRedeemFee() public view returns (uint256) {
-        (uint256 redeemFee, , ) = _getBridgeTokenAdapterStorage()
-            .assetRouter
-            .tokenConfig(address(this));
+        IAssetRouter router = _getBridgeTokenAdapterStorage().assetRouter;
+        if (address(router) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        (uint256 redeemFee, , ) = router.tokenConfig(address(this));
         return redeemFee;
     }
 

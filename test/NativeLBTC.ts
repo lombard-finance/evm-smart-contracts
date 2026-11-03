@@ -853,6 +853,12 @@ describe('NativeLBTC', function () {
         await nativeLbtc.connect(owner).changeAssetRouter(assetRouter.address);
       });
 
+      it('getRedeemFee() reverts with AssetRouterNotSet while no asset router is set', async function () {
+        await nativeLbtc.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        await expect(nativeLbtc.getRedeemFee()).to.be.revertedWithCustomError(nativeLbtc, 'AssetRouterNotSet');
+        await nativeLbtc.connect(owner).changeAssetRouter(assetRouter.address);
+      });
+
       it('getRedeemForBtcMinAmount()', async function () {
         expect(await nativeLbtc.getRedeemForBtcMinAmount()).to.be.eq(REDEEM_FOR_BTC_MIN_AMOUNT);
       });

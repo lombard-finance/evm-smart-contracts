@@ -57,7 +57,12 @@ interface IBaseLBTC {
 
     function isNative() external view returns (bool);
 
+    /// @dev Reverts with {AssetRouterNotSet} while no asset router is set.
     function getRedeemFee() external view returns (uint256);
+
+    /// @notice Fixed fee deducted from every proof mint, read from the asset
+    /// router; 0 while no asset router is set.
+    function getDepositFee() external view returns (uint256);
 
     /// @notice EIP-712 digest for an off-chain fee approval bound to this token's domain.
     /// @param fee Fee value encoded in the approval struct.

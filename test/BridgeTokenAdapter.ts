@@ -440,6 +440,14 @@ describe('BridgeTokenAdapter', function () {
         expect(await bridgeTokenAdapter.getDepositFee()).to.be.eq(0n);
         await bridgeTokenAdapter.connect(owner).changeAssetRouter(assetRouter.address);
       });
+
+      it('getRedeemFee() reverts with AssetRouterNotSet while no asset router is set', async function () {
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        // prettier-ignore
+        await expect(bridgeTokenAdapter.getRedeemFee())
+          .to.be.revertedWithCustomError(bridgeTokenAdapter, 'AssetRouterNotSet');
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(assetRouter.address);
+      });
     });
   });
 
