@@ -49,6 +49,18 @@
             "MerkleAllowlistValidator": "0x5D84449068792B56663e4796A5AC117D90D06602"
           }
         }
+      },
+      {
+        "symbol": "BTClp",
+        "address": "0x5089FD0635259c949c19882185eA62Adc12214Be",
+        "implementation": "MAWARS-0.1.0",
+        "shards": {
+          "btclp-main": {
+            "network": "mainnet",
+            "Shard": "0x0b3D236Ecb8B17dC5CBd83bE37B016856468A71d",
+            "MerkleAllowlistValidator": "0x4BF696215B4Eff8e8A779A597BA9E6442e0e9716"
+          }
+        }
       }
     ],
     "fbtc": {
