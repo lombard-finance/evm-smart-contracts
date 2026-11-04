@@ -16,7 +16,6 @@ jobs:
                   node-version: '22.16.0'
 
             - name: Install Yarn
-              # Self-hosted runners don't ship a global yarn; install it into setup-node's Node.
               run: npm install -g yarn@1.22.22
 
             - name: Cache node modules
