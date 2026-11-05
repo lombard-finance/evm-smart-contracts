@@ -4389,7 +4389,7 @@ dotenv@^16.4.5:
 
 "ds-test@github:dapphub/ds-test":
   version "1.0.0"
-  resolved "git+ssh://git@github.com/dapphub/ds-test.git#e282159d5170298eb2455a6c05280ab5a73a4ef0"
+  resolved "git+https://github.com/dapphub/ds-test.git#e282159d5170298eb2455a6c05280ab5a73a4ef0"
 
 dunder-proto@^1.0.1:
   version "1.0.1"
