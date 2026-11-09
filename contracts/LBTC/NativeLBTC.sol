@@ -424,9 +424,10 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         return (action.recipient, minted);
     }
 
-    /// @dev Proof mint consumes the `address(this)` rate-limit bucket; the commission is moved
-    ///      via `_transfer` to treasury (not a second mint), so only `amount` counts against
-    ///      the bucket. Unlike {AssetRouter._mintWithFee}, this path does not double-count fees.
+    /// @dev Proof mint draws the gross deposit, deposit fee included, from the `address(this)`
+    ///      rate-limit bucket; the commission is moved via `_transfer` to treasury (not a second
+    ///      mint), so it adds nothing to the bucket. Unlike {AssetRouter._mintWithFee}, this path
+    ///      does not double-count fees.
     function _mintWithFee(
         bytes calldata mintPayload,
         bytes calldata proof,
@@ -482,6 +483,8 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
     ///      bucket capacity (peak burst), not as a per-window volume cap — sustained throughput is
     ///      ~`limit / window` per second and up to ~2× `limit` can be consumed over any `window`-length
     ///      interval. Expect short-window contention.
+    ///      Splits the deposit fee off the mint: `minted` (returned) goes to `recipient`, the fee
+    ///      to treasury; a deposit not above the fee goes to treasury whole and `minted` is 0.
     function _validateAndMint(
         address recipient,
         uint256 amountToMint,
