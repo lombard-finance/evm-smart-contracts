@@ -51,6 +51,7 @@ abstract contract BaseLBTC is
 {
     error MintBurnPaused();
     error MintBurnExpectedPaused();
+    error DepositFeeNotSupported();
 
     event MintBurnPauseChanged(bool paused);
 
@@ -81,6 +82,12 @@ abstract contract BaseLBTC is
     // keccak256(abi.encode(uint256(keccak256("openzeppelin.storage.EIP712")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant EIP712StorageLocation =
         0xa16a46d94261c7517cc8ff89f61c0ce93598e3c849801011dee649a6a557d100;
+
+    /// @inheritdoc IBaseLBTC
+    /// @dev Reverts by default; tokens minted from BTC deposits override it.
+    function getDepositFee() external view virtual returns (uint256) {
+        revert DepositFeeNotSupported();
+    }
 
     /// @notice EIP-712 digest for a fee approval users sign off-chain (`Actions.FEE_APPROVAL_EIP712_ACTION`).
     /// @dev Includes `block.chainid`, `fee`, and `expiry` in the struct hash; uses this contract's EIP-712 domain via `_hashTypedDataV4`.

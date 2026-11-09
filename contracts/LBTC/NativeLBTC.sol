@@ -9,6 +9,7 @@ import {IAssetRouter} from "./interfaces/IAssetRouter.sol";
 import {Actions} from "../libs/Actions.sol";
 import {Assert} from "./libraries/Assert.sol";
 import {BaseLBTC} from "./BaseLBTC.sol";
+import {IBaseLBTC} from "./interfaces/IBaseLBTC.sol";
 
 /**
  * @title ERC20 representation of Liquid Bitcoin
@@ -145,7 +146,12 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
 
     /// @notice Fixed fee deducted from every proof mint, read from the asset router.
     /// @return The deposit fee in token units (0 while no asset router is set).
-    function getDepositFee() public view returns (uint256) {
+    function getDepositFee()
+        public
+        view
+        override(BaseLBTC, IBaseLBTC)
+        returns (uint256)
+    {
         IAssetRouter router = _getNativeLBTCStorage().assetRouter;
         if (address(router) == address(0)) {
             return 0;
@@ -210,9 +216,11 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
     }
 
     function getRedeemFee() public view override returns (uint256) {
-        (uint256 redeemFee, , ) = _getNativeLBTCStorage()
-            .assetRouter
-            .tokenConfig(address(this));
+        IAssetRouter router = _getNativeLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        (uint256 redeemFee, , ) = router.tokenConfig(address(this));
         return redeemFee;
     }
 
