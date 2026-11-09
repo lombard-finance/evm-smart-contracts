@@ -914,6 +914,7 @@ contract AssetRouter is
 
         // Deposit fee: see the contract-level note on bucket accounting.
         // A Release not above the fee goes to treasury whole.
+        IBaseLBTC token = IBaseLBTC(receipt.toToken);
         uint256 amount = receipt.amount;
         uint256 fee = Math.min(
             $.tokenConfigs[receipt.toToken].depositFee,
@@ -921,10 +922,7 @@ contract AssetRouter is
         );
         if (fee > 0) {
             amount -= fee;
-            IBaseLBTC(receipt.toToken).mint(
-                IBaseLBTC(receipt.toToken).getTreasury(),
-                fee
-            );
+            token.mint(token.getTreasury(), fee);
             emit AssetRouter_DepositFeeCharged(
                 receipt.toToken,
                 receipt.recipient,
@@ -932,7 +930,7 @@ contract AssetRouter is
             );
         }
         if (amount > 0) {
-            IBaseLBTC(receipt.toToken).mint(receipt.recipient, amount);
+            token.mint(receipt.recipient, amount);
         }
         return abi.encode(receipt.recipient, receipt.toToken, amount);
     }
