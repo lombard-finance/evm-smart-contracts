@@ -127,6 +127,7 @@
       "Consortium": "0x9Fc4c639efDc61ae53D4D419328F488d7413e5C4",
       "Bridge": "0xca571682D1478Ab3f7fcBCbadE6E4954DE3a9676",
       "PoR": "0xD4BF82406b2E33bE3013881DFbf17A763046517a",
+      "PoRwithBSA": "0xEdf6Afa8be5064DF05310831332B269d9367B6f9",
       "DirectConverter": "0xd3d7EEDf9083C1887725050aFcfBC01c1C10e115"
     },
     "implementations": {},
