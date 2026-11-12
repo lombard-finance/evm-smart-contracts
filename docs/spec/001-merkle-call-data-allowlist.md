@@ -214,7 +214,7 @@ Solidity ABI decoding accepts **in-bounds but non-canonical** dynamic offsets an
 
 Rule authors MUST compute constraint `offset` values from the **full** intended canonical encoding (e.g. `encodeFunctionData`) and treat offset arithmetic as a **computation aid only**; pinning tail bytes alone is insufficient for policy soundness.
 
-Integrators SHOULD document, per rule, which head words were pinned alongside any tail constraints. Off-chain tooling (`scripts/strategy/AGENTS.md`) mirrors this requirement at the point of use.
+Integrators SHOULD document, per rule, which head words were pinned alongside any tail constraints. The `strategy-ruleset-authoring` skill (`.agents/skills/strategy-ruleset-authoring/SKILL.md`) mirrors this requirement at the point of use.
 
 ---
 

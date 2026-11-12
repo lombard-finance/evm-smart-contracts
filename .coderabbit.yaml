@@ -10,11 +10,16 @@ reviews:
     - "!.openzeppelin/**"
     - "!docs/**"
     - "!.cursor/**"
+    - "!.claude/**"
     - "!**/.env*"
     - "!ignition/**"
     - "!node_modules/**"
     - "!artifacts/**"
     - "!cache/**"
+    - "!.openzeppelin/**"
+    - "!artifacts/**"
+    - "!patches/**"
+    - "!typechain-types/**"
 
 knowledge_base:
   web_search:
@@ -24,3 +29,5 @@ knowledge_base:
     filePatterns:
       - "**/CONTRIBUTING.md"
       - "**/AGENTS.md"
+      - "**/SECURITY.md"
+      - "**/docs/adrs/**.md"
