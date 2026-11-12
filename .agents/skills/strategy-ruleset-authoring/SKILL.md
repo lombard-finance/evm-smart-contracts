@@ -1,8 +1,13 @@
-# scripts/strategy — AGENTS.md
+---
+name: strategy-ruleset-authoring
+description: Explains how to build, review, and debug MerkleAllowlistValidator rulesets — the JSON or YAML rule files that allowlist a strategy shard's exec() calls — covering field and constraint semantics, dynamic-argument soundness, the encoded rule layout, and the merkleTreeBuilder.ts / findRule.ts workflow. Use when writing or changing a ruleset, building an allowlist root, or debugging "no rule matches".
+---
 
-Guidance for building **rulesets** for `MerkleAllowlistValidator`. A ruleset is a JSON or YAML file describing the set of `(sender, to, value, data)` calls a shard's `exec()` is allowed to make. The off-chain tooling here ([merkleTreeBuilder.ts](merkleTreeBuilder.ts), [findRule.ts](findRule.ts), [merkleUtils.ts](merkleUtils.ts)) builds a Merkle tree over those rules; the root is set on-chain via `setAllowlistRoot`.
+# Strategy ruleset authoring
 
-Read [README.md](README.md) for CLI usage. This file is the spec for **authoring** ruleset files.
+Guidance for building **rulesets** for `MerkleAllowlistValidator`. A ruleset is a JSON or YAML file describing the set of `(sender, to, value, data)` calls a shard's `exec()` is allowed to make. The off-chain tooling in `scripts/strategy/` (`scripts/strategy/merkleTreeBuilder.ts`, `scripts/strategy/findRule.ts`, `scripts/strategy/merkleUtils.ts`) builds a Merkle tree over those rules; the root is set on-chain via `setAllowlistRoot`.
+
+Read `scripts/strategy/README.md` for CLI usage. This skill is the spec for **authoring** ruleset files.
 
 ---
 
@@ -18,13 +23,13 @@ Layout under `STRATEGY_RULESET_ROOT`:
 
 - `<chainId-as-32-byte-hex>` is `'0x' + chainId.toString(16).padStart(64, '0')` — e.g. mainnet (1) → `0x00…0001`, BNB testnet chapel (84532) → `0x00…014a34`.
 - `<validatorAddress>` is the deployed `MerkleAllowlistValidator` address (checksum case as deployed).
-- `.yaml` or `.json` are both valid; pick `.yaml` for human-edited rules with comments and `.json` for machine-generated.
+- YAML or JSON are both valid; pick YAML for human-edited rules with comments and JSON for machine-generated.
 - The Merkle root is bound to `(chainId, validatorAddress)` via the domain separator. **A ruleset is not portable across chains or deployments** — building the tree against the wrong chainId/validator yields a root that won't verify any proofs.
 
 Illustrative examples in this repo (use `--rules`, not derived paths). `test.json` / `test.yaml` set `destinationType`, so also export `STRATEGY_DESTINATION_TYPES_PATH` (e.g. to `test/strategy/fixtures/destinationTypes.yaml` when running tests locally):
 
-- [ruleset/test.json](ruleset/test.json)
-- [ruleset/test.yaml](ruleset/test.yaml)
+- `scripts/strategy/ruleset/test.json`
+- `scripts/strategy/ruleset/test.yaml`
 
 The `destinationType` vocabulary lives in the same external ruleset repository as **`destinationTypes.yaml`**. Set **`STRATEGY_DESTINATION_TYPES_PATH`** to that file's absolute path when building rulesets that use `destinationType` (required whenever any rule in the file sets the field).
 
@@ -204,7 +209,7 @@ Use sparingly — this delegates the whole policy to the off-chain signer.
    ```sh
    STRATEGY_RULESET_ROOT=/path/to/rulesets \
    STRATEGY_DESTINATION_TYPES_PATH=/path/to/destinationTypes.yaml \
-   yarn ts-node scripts/strategy/merkleTreeBuilder.ts \
+   npx ts-node scripts/strategy/merkleTreeBuilder.ts \
      --chain-id <chainId> --contract <validator> --mode build
    ```
    Output prints the resolved path, every rule name parsed, and the Merkle root. If a rule typo is silently wildcarding something, you'll see it here.
@@ -213,7 +218,7 @@ Use sparingly — this delegates the whole policy to the off-chain signer.
    ```sh
    STRATEGY_RULESET_ROOT=/path/to/rulesets \
    STRATEGY_DESTINATION_TYPES_PATH=/path/to/destinationTypes.yaml \
-   yarn ts-node scripts/strategy/findRule.ts \
+   npx ts-node scripts/strategy/findRule.ts \
      --chain-id <chainId> --contract <validator> \
      --to <target> --sender <caller> --value <wei> --calldata <hex> --shard <shard>
    ```
@@ -289,7 +294,7 @@ Leaf:
 keccak256(bytes.concat(keccak256(abi.encode(uint8(0), domainSeparator, ruleEncoded))))
 ```
 
-Tree: `StandardMerkleTree.of(rows, ['uint8', 'bytes32', 'bytes'], { sortLeaves: true })` from `@openzeppelin/merkle-tree`, where each row is `[0, domainSeparator, ruleEncoded]`. Don't build by hand — use `buildTree` from [merkleUtils.ts](merkleUtils.ts).
+Tree: `StandardMerkleTree.of(rows, ['uint8', 'bytes32', 'bytes'], { sortLeaves: true })` from `@openzeppelin/merkle-tree`, where each row is `[0, domainSeparator, ruleEncoded]`. Don't build by hand — use `buildTree` from `scripts/strategy/merkleUtils.ts`.
 
 ---
 

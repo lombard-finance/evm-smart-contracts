@@ -6,6 +6,7 @@
   "license": "MIT",
   "scripts": {
     "postinstall": "patch-package",
+    "hardhat": "hardhat",
     "format": "prettier --write './**/*.{sol,ts,js,json}'",
     "format:check": "prettier --check './**/*.{sol,ts,js,json}'",
     "test": "hardhat test",
