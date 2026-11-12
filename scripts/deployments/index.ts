@@ -10,6 +10,7 @@ export * from './lbtc';
 export * from './native-lbtc';
 export * from './chainlink-adapter';
 export * from './PoR';
+export * from './PoRwithBSA';
 export * from './upgrade';
 export * from './oft';
 export * from './partner-vault';
