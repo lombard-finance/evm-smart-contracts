@@ -105,6 +105,10 @@ describe('ShareToken', function () {
         await expect(shareToken[getter]()).to.be.revertedWithCustomError(shareToken, 'LbtcFeatureNotSupported');
       });
     }
+
+    it('getDepositFee() reverts with the BaseLBTC default, DepositFeeNotSupported', async function () {
+      await expect(shareToken.getDepositFee()).to.be.revertedWithCustomError(shareToken, 'DepositFeeNotSupported');
+    });
   });
 
   describe('Mint and burn', function () {

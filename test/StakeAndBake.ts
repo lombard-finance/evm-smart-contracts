@@ -893,4 +893,132 @@ describe('TellerWithMultiAssetSupportDepositor', function () {
         .withArgs(owner.address);
     });
   });
+
+  // The deposit fee is taken at the mint, so the depositor only ever holds
+  // `mintAmount - depositFee`: the claimer must stake at most that much.
+  describe('with a deposit fee on StakedLBTC', function () {
+    const depositFee = 100n;
+
+    beforeEach(async function () {
+      await snapshot.restore();
+      // a deposit fee must stay within half of the request minimum, on a token the router routes
+      await assetRouter.connect(owner).changeMinRequestAmount(depositFee * 10n);
+      await assetRouter.connect(owner).grantRole(await assetRouter.CALLER_ROLE(), stakedLbtc.address);
+      await assetRouter.connect(owner).changeDepositFee(stakedLbtc.address, depositFee);
+      expect(await stakedLbtc.getDepositFee()).to.be.eq(depositFee);
+    });
+
+    const minShares = (stakeAmount: bigint) =>
+      stakeAmount > fee ? ((stakeAmount - fee) * (10000n - vaultFee)) / 10000n : 0n;
+    const itemFor = async (signer: Signer, mintAmount: bigint, stakeAmount: bigint) => {
+      const data = await defaultData(signer, mintAmount);
+      const deadline = (await time.latest()) + 100;
+      const chainId = (await ethers.provider.getNetwork()).chainId;
+      const { v, r, s } = await generatePermitSignature(
+        stakedLbtc.address,
+        signer,
+        stakeAndBake.address,
+        stakeAmount,
+        deadline,
+        chainId,
+        await stakedLbtc.nonces(signer)
+      );
+      return {
+        permitPayload: encode(['uint256', 'uint256', 'uint8', 'uint256', 'uint256'], [stakeAmount, deadline, v, r, s]),
+        depositPayload: encode(['uint256'], [minShares(stakeAmount)]),
+        mintPayload: data.payload,
+        proof: data.proof,
+        amount: stakeAmount
+      };
+    };
+
+    it('stakeAndBake: stakes the minted amount net of the deposit fee', async function () {
+      const mintAmount = randomBigInt(8);
+      const stakeAmount = mintAmount - depositFee;
+
+      const tx = await stakeAndBake.connect(owner).stakeAndBake(await itemFor(signer1, mintAmount, stakeAmount));
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(assetRouter, 'AssetRouter_DepositFeeCharged')
+        .withArgs(stakedLbtc.address, signer1.address, depositFee);
+      // the depositor is left with nothing; treasury holds the deposit fee plus the staking fee
+      await expect(tx).to.changeTokenBalances(
+        stakedLbtc,
+        [signer1, treasury, teller],
+        [0n, depositFee + fee, stakeAmount - fee]
+      );
+      await expect(tx).to.changeTokenBalance(teller, signer1, minShares(stakeAmount));
+    });
+
+    it('stakeAndBake: rejects staking the full mint amount, which the depositor never received', async function () {
+      const mintAmount = randomBigInt(8);
+      await expect(
+        stakeAndBake.connect(owner).stakeAndBake(await itemFor(signer1, mintAmount, mintAmount))
+      ).to.be.revertedWithCustomError(stakedLbtc, 'ERC20InsufficientBalance');
+    });
+
+    it('batchStakeAndBake: skips an item staking the full mint amount, keeps the rest, and the skipped payload stays claimable', async function () {
+      const grossAmount = randomBigInt(8);
+      const netMint = randomBigInt(8);
+      const gross = await itemFor(signer1, grossAmount, grossAmount);
+      const net = await itemFor(signer2, netMint, netMint - depositFee);
+
+      const tx = await stakeAndBake.connect(owner).batchStakeAndBake([gross, net]);
+      // prettier-ignore
+      await expect(tx)
+        .to.emit(stakeAndBake, 'BatchStakeAndBakeReverted')
+        .withArgs(0, anyValue, anyValue);
+      await expect(tx).to.changeTokenBalances(
+        stakedLbtc,
+        [signer1, signer2, treasury, teller],
+        [0n, 0n, depositFee + fee, netMint - depositFee - fee]
+      );
+      await expect(tx).to.changeTokenBalance(teller, signer2, minShares(netMint - depositFee));
+
+      // the skipped item's mint was rolled back, so it can be resubmitted with the net amount
+      const retried = await itemFor(signer1, grossAmount, grossAmount - depositFee);
+      retried.mintPayload = gross.mintPayload;
+      retried.proof = gross.proof;
+      await expect(stakeAndBake.connect(owner).stakeAndBake(retried)).to.changeTokenBalance(
+        teller,
+        signer1,
+        minShares(grossAmount - depositFee)
+      );
+    });
+
+    [
+      { name: 'below', amount: depositFee - 40n },
+      { name: 'equal to', amount: depositFee }
+    ].forEach(({ name, amount }) => {
+      it(`a deposit ${name} the fee cannot be stake-and-baked; its payload stays claimable by a plain mint`, async function () {
+        expect(await stakedLbtc.balanceOf(signer1)).to.be.eq(0n);
+        const zeroNet = await itemFor(signer1, amount, 0n);
+        const gross = await itemFor(signer1, amount, amount);
+        gross.mintPayload = zeroNet.mintPayload;
+        gross.proof = zeroNet.proof;
+
+        // the depositor receives nothing: staking 0 fails the fee check, staking the gross fails the pull
+        // prettier-ignore
+        await expect(stakeAndBake.connect(owner).stakeAndBake(zeroNet))
+          .to.be.revertedWithCustomError(stakeAndBake, 'ZeroDepositAmount');
+        // prettier-ignore
+        await expect(stakeAndBake.connect(owner).stakeAndBake(gross))
+          .to.be.revertedWithCustomError(stakedLbtc, 'ERC20InsufficientBalance');
+
+        // in a batch the item is skipped and the rest goes through
+        const netMint = randomBigInt(8);
+        const net = await itemFor(signer2, netMint, netMint - depositFee);
+        const tx = await stakeAndBake.connect(owner).batchStakeAndBake([zeroNet, net]);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(stakeAndBake, 'BatchStakeAndBakeReverted')
+          .withArgs(0, anyValue, anyValue);
+        await expect(tx).to.changeTokenBalance(teller, signer2, minShares(netMint - depositFee));
+
+        // a plain mint then sends the whole deposit to treasury
+        const claim = stakedLbtc.connect(signer1)['mint(bytes,bytes)'](zeroNet.mintPayload, zeroNet.proof);
+        await expect(claim).to.changeTokenBalances(stakedLbtc, [signer1, treasury], [0n, amount]);
+      });
+    });
+  });
 });

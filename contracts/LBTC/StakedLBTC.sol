@@ -5,6 +5,7 @@ import {IAssetRouter} from "./interfaces/IAssetRouter.sol";
 import {IStakedLBTC} from "./interfaces/IStakedLBTC.sol";
 import {Assert} from "./libraries/Assert.sol";
 import {BaseLBTC} from "./BaseLBTC.sol";
+import {IBaseLBTC} from "./interfaces/IBaseLBTC.sol";
 
 /**
  * @title ERC20 representation of Lombard Staked Bitcoin
@@ -232,6 +233,21 @@ contract StakedLBTC is IStakedLBTC, BaseLBTC {
         return _getStakedLBTCStorage().treasury;
     }
 
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (0 while no asset router is set).
+    function getDepositFee()
+        external
+        view
+        override(BaseLBTC, IBaseLBTC)
+        returns (uint256)
+    {
+        IAssetRouter router = _getStakedLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            return 0;
+        }
+        return router.depositFee(address(this));
+    }
+
     function toNativeCommission() public view returns (uint64) {
         return
             _getStakedLBTCStorage().assetRouter.toNativeCommission(
@@ -240,9 +256,11 @@ contract StakedLBTC is IStakedLBTC, BaseLBTC {
     }
 
     function getRedeemFee() public view returns (uint256) {
-        (uint256 redeemFee, , ) = _getStakedLBTCStorage()
-            .assetRouter
-            .tokenConfig(address(this));
+        IAssetRouter router = _getStakedLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        (uint256 redeemFee, , ) = router.tokenConfig(address(this));
         return redeemFee;
     }
 

@@ -24,6 +24,11 @@ interface IAssetRouter {
     error AssetRouter_WrongNativeToken();
     error AssetRouter_MintProcessingError();
     error AssetRouter_FeeGreaterThanAmount();
+    error AssetRouter_DepositFeeOutOfOperatorRange(uint256 fee);
+    error AssetRouter_DepositFeeAboveHalfMinAmount(
+        uint256 fee,
+        uint256 minAmount
+    );
     error AssertRouter_UnauthorizedAccount();
     error AssertRouter_WrongRedeemDestinationChain();
     error AssertRouter_WrongRouteType();
@@ -90,10 +95,20 @@ interface IAssetRouter {
         uint256 indexed oldRate,
         uint256 indexed newRate
     );
-    event AssetRouter_DepositMinAmountChanged(
-        address indexed token,
+    event AssetRouter_MinRequestAmountChanged(
         uint256 indexed prevVal,
         uint256 indexed newVal
+    );
+    event AssetRouter_DepositFeeChanged(
+        address indexed token,
+        uint256 oldFee,
+        uint256 newFee
+    );
+    /// @dev `fee` was minted to the token's treasury instead of `recipient`.
+    event AssetRouter_DepositFeeCharged(
+        address indexed token,
+        address indexed recipient,
+        uint256 fee
     );
 
     function getRouteType(
@@ -104,6 +119,13 @@ interface IAssetRouter {
     ) external view returns (RouteType);
 
     function maxMintCommission(address token) external view returns (uint256);
+
+    /**
+     * Fixed fee, in token units, split off every proof mint of `token` and
+     * minted to its treasury; a mint of `amount <= fee` goes to treasury whole.
+     * See docs/mint.md, "Deposit fee".
+     */
+    function depositFee(address token) external view returns (uint256);
     function ratio(address token) external view returns (uint256);
     function getRate(address token) external view returns (uint256);
     function bitcoinChainId() external view returns (bytes32);
@@ -194,5 +216,18 @@ interface IAssetRouter {
 
     function toggleRedeem() external;
 
-    function depositMinAmount(address token) external view returns (uint256);
+    /**
+     * Minimum amount, in the burned token's units, of a `deposit` or `redeem`
+     * that produces a Release. Router-wide: it gates every swap from the native
+     * token and every redeem into a non-Bitcoin destination, whether or not any
+     * deposit fee is configured.
+     */
+    function minRequestAmount() external view returns (uint256);
+
+    /**
+     * Highest deposit fee currently configured on any token of this router.
+     * `minRequestAmount` must be at least twice this value, so the deposit fee
+     * never takes a burned swap or redeem whole.
+     */
+    function maxDepositFee() external view returns (uint256);
 }

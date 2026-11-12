@@ -413,3 +413,35 @@ Use the script
 ```bash
 yarn hardhat upgrade-proxy --proxy ${PROXY_ADDRESS} ${CONTRACT_NAME} --network ${NETWORK}
 ```
+
+### Deposit fee rollout (AssetRouter, tokens, MANAGER_ROLE)
+
+On every chain, put these calls into **one** timelock `scheduleBatch`, in this order. Use
+`--populate` to get each call's calldata.
+
+1. Upgrade `AssetRouter` **first**. The new token implementations call `depositFee(token)` on the
+   router in every proof mint. If a token is upgraded before the router, all its proof mints
+   revert until the router upgrade executes. No funds are lost, but minting stops.
+   ```bash
+   yarn hardhat upgrade-proxy --proxy ${ASSET_ROUTER} AssetRouter --network ${NETWORK} --populate
+   ```
+2. Upgrade the tokens: `StakedLBTC`, then `NativeLBTC` or `BridgeTokenAdapter`, whichever the chain
+   uses.
+   ```bash
+   yarn hardhat upgrade-proxy --proxy ${STAKED_LBTC} StakedLBTC --network ${NETWORK} --populate
+   yarn hardhat upgrade-proxy --proxy ${NATIVE_LBTC} NativeLBTC --network ${NETWORK} --populate
+   yarn hardhat upgrade-proxy --proxy ${ADAPTER} BridgeTokenAdapter --network ${NETWORK} --populate
+   ```
+3. Grant `MANAGER_ROLE` on each upgraded token to the dedicated manager Safe. After this upgrade
+   `unpauseMintBurn`, `unpauseTransfers` (`StakedLBTC`, `NativeLBTC`) and `unpause`
+   (`BridgeTokenAdapter`) require `MANAGER_ROLE`, which nobody holds yet. Without this grant, only
+   another timelock batch could lift a pause. The manager Safe is a separate account: a pauser is
+   not supposed to be able to unpause.
+   ```bash
+   yarn hardhat role grant ${STAKED_LBTC} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
+   yarn hardhat role grant ${NATIVE_LBTC} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
+   yarn hardhat role grant ${ADAPTER} MANAGER_ROLE ${MANAGER_SAFE} --network ${NETWORK} --populate
+   ```
+
+After the batch executes, set `minRequestAmount` and then the deposit fees, as described in
+`docs/mint.md`, "Deposit fee".

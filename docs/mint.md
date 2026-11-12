@@ -45,6 +45,74 @@ Batched `mint(address to, uint256 amount)`
 
 Batched `mint(bytes calldata payload, bytes calldata proof)`
 
+### Deposit fee
+
+Every proof mint — `mint` / `batchMint` / `mintWithFee` on `StakedLBTC` (through the
+`AssetRouter` release path), `mintV1` / `batchMintV1` / `mintV1WithFee` on `NativeLBTC`, and
+`mintV1` / `batchMintV1` on `BridgeTokenAdapter` (which passes the fee through the bridge
+token's own fee leg of `mint`) — deducts a **fixed per-token deposit fee**, independent of the
+amount:
+
+- the recipient is minted `amount - depositFee`, and `depositFee` is minted to the token's
+  treasury in the same transaction, so no approval or permit from the depositor is involved;
+- a deposit with `amount <= depositFee` is not refused: the whole `amount` is minted to the
+  treasury, the recipient gets nothing, the payload is consumed, and the fee event reports
+  `amount` as the fee charged;
+- the `mintWithFee` / `mintV1WithFee` commission is charged on top, out of what the recipient
+  actually received, and must stay below it; when the recipient received nothing, no
+  commission is charged and the call succeeds, so such a deposit does not break a claimer batch;
+- StakeAndBake mints go through the same paths, so the claimer must stake at most
+  `amount - depositFee` (that is all the depositor holds after the mint); a deposit at or below
+  the fee mints nothing to the depositor, so the claimer must skip stake-and-bake for it.
+  Stake-and-bake does not check the minted amount: it pulls `data.amount` from the depositor's
+  whole balance and reverts only when no other approved balance covers it (or when
+  `data.amount` does not exceed the stake-and-bake fee). After a revert the payload stays
+  claimable by a plain mint;
+- rate limits are unaffected: the two mints together consume exactly `amount`.
+
+The release path cannot tell a BTC deposit from any other Release, and by design it does not
+try to: **every Release pays the destination token's deposit fee**, because every one of them
+triggers a move of BTC to or between custodies. So a NativeLBTC →
+StakedLBTC swap (`deposit`) pays StakedLBTC's fee on claim, and a StakedLBTC → NativeLBTC
+redeem (`redeem`) pays NativeLBTC's fee on claim on top of `redeemFee`. To keep burned funds
+from ending up in a Release that the fee takes whole, two rules work together:
+
+- every deposit fee stays within half of `minRequestAmount`: `changeDepositFee` refuses a fee
+  above that, and `changeMinRequestAmount` refuses a minimum below twice `maxDepositFee()`, the
+  highest fee currently configured on any token of the router (the minimum is router-wide, so
+  it needs no native token and works on LBTC-only chains);
+- a `deposit` or `redeem` whose amount (after `redeemFee`) is below `minRequestAmount` is
+  refused before anything is burned.
+
+The amount is in the burned token's units and the destination's fee is unknown to the sending
+router (token addresses differ per chain, and the destination may not be an EVM chain). The
+other tokens are LBTC-like and presumed to charge the same fee; the half of the minimum not
+taken by the fee is margin for their exchange rate, so an amount at or above the minimum
+covers any destination's fee, on this chain or another. Redeems for BTC produce no Release and
+are not checked.
+
+The fee lives in the `AssetRouter` token config and is set with `changeDepositFee(token, fee)`.
+`OPERATOR_ROLE` may only move it within the fixed, token-independent range
+`[DEPOSIT_FEE_OPERATOR_MIN, DEPOSIT_FEE_OPERATOR_MAX]` (100 to 1000 sats); any other value,
+including `0` to disable the fee, is reserved to `DEFAULT_ADMIN_ROLE` and so goes through the
+timelock. Read it via `AssetRouter.depositFee(token)` or the token's own `getDepositFee()`.
+Each charge is reported by an event on the contract that split the mint:
+`AssetRouter_DepositFeeCharged(token, recipient, fee)` on the release path, and
+`DepositFeeCharged(recipient, fee)` on `NativeLBTC` and `BridgeTokenAdapter` (the token is the
+emitter there, so it is not repeated in the event).
+
+Rollout notes: on each chain upgrade the `AssetRouter` **before** `NativeLBTC` /
+`BridgeTokenAdapter`, since their proof mints call `depositFee(token)` on the router and would
+revert against an old implementation; then set `minRequestAmount` (the fee setter refuses any
+non-zero fee while the minimum is `0`), and only then the fees. The upgrade renames
+`depositMinAmount` / `changeDepositMinAmount` / `AssetRouter_DepositMinAmountChanged` to the
+`minRequestAmount` names, so off-chain callers must follow. The stored value carries over through
+the rename and, from the first post-upgrade block, gates every non-BTC redeem as well as
+deposits, even with every fee at `0`, so review the inherited minimum on each chain before
+upgrading. The checks above hold at send time only: raising the minimum and then a fee to or
+above what a Release already in flight carries sends that whole Release to the treasury on
+claim, so raise fees when nothing is pending.
+
 ### Function: `mintWithFee(bytes calldata mintPayload, bytes calldata proof, bytes calldata feePayload, bytes calldata userSignature)`
 > **IMPORTANT**: Only allowed for whitelisted claimers.
 

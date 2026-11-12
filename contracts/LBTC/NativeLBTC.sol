@@ -9,6 +9,7 @@ import {IAssetRouter} from "./interfaces/IAssetRouter.sol";
 import {Actions} from "../libs/Actions.sol";
 import {Assert} from "./libraries/Assert.sol";
 import {BaseLBTC} from "./BaseLBTC.sol";
+import {IBaseLBTC} from "./interfaces/IBaseLBTC.sol";
 
 /**
  * @title ERC20 representation of Liquid Bitcoin
@@ -143,6 +144,21 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         return IAssetRouter($.assetRouter).maxMintCommission(address(this));
     }
 
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (0 while no asset router is set).
+    function getDepositFee()
+        public
+        view
+        override(BaseLBTC, IBaseLBTC)
+        returns (uint256)
+    {
+        IAssetRouter router = _getNativeLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            return 0;
+        }
+        return router.depositFee(address(this));
+    }
+
     /// @notice Calculate the amount that will be unstaked and check if it's above the dust limit
     /// @dev This function can be used by front-ends to verify burn amounts before submitting a transaction
     /// @param scriptPubkey The Bitcoin script public key as a byte array
@@ -200,9 +216,11 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
     }
 
     function getRedeemFee() public view override returns (uint256) {
-        (uint256 redeemFee, , ) = _getNativeLBTCStorage()
-            .assetRouter
-            .tokenConfig(address(this));
+        IAssetRouter router = _getNativeLBTCStorage().assetRouter;
+        if (address(router) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        (uint256 redeemFee, , ) = router.tokenConfig(address(this));
         return redeemFee;
     }
 
@@ -397,13 +415,19 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
             rawPayload[4:]
         );
 
-        _validateAndMint(action.recipient, action.amount, rawPayload, proof);
-        return (action.recipient, action.amount);
+        uint256 minted = _validateAndMint(
+            action.recipient,
+            action.amount,
+            rawPayload,
+            proof
+        );
+        return (action.recipient, minted);
     }
 
-    /// @dev Proof mint consumes the `address(this)` rate-limit bucket; the commission is moved
-    ///      via `_transfer` to treasury (not a second mint), so only `amount` counts against
-    ///      the bucket. Unlike {AssetRouter._mintWithFee}, this path does not double-count fees.
+    /// @dev Proof mint draws the gross deposit, deposit fee included, from the `address(this)`
+    ///      rate-limit bucket; the commission is moved via `_transfer` to treasury (not a second
+    ///      mint), so it adds nothing to the bucket. Unlike {AssetRouter._mintWithFee}, this path
+    ///      does not double-count fees.
     function _mintWithFee(
         bytes calldata mintPayload,
         bytes calldata proof,
@@ -421,7 +445,10 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
         address treasury = _getTreasury();
         uint256 fee = Math.min(maxFee, feeAction.fee);
 
-        if (fee >= amount) {
+        if (amount == 0) {
+            // the deposit fee took the whole deposit: nothing to charge
+            fee = 0;
+        } else if (fee >= amount) {
             revert FeeGreaterThanAmount();
         }
 
@@ -456,12 +483,14 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
     ///      bucket capacity (peak burst), not as a per-window volume cap — sustained throughput is
     ///      ~`limit / window` per second and up to ~2× `limit` can be consumed over any `window`-length
     ///      interval. Expect short-window contention.
+    ///      Splits the deposit fee off the mint: `minted` (returned) goes to `recipient`, the fee
+    ///      to treasury; a deposit not above the fee goes to treasury whole and `minted` is 0.
     function _validateAndMint(
         address recipient,
         uint256 amountToMint,
         bytes calldata payload,
         bytes calldata proof
-    ) internal {
+    ) internal returns (uint256 minted) {
         NativeLBTCStorage storage $ = _getNativeLBTCStorage();
 
         /// make sure that hash of payload not used before
@@ -479,7 +508,19 @@ contract NativeLBTC is INativeLBTC, BaseLBTC {
 
         // Actually mint (contract-level bucket; caller is not `MINTER_ROLE`)
         _consumeMinterLimit(address(this), amountToMint);
-        _mint(recipient, amountToMint);
+        // The deposit fee is split off the mint itself, so the bucket draw above
+        // already covers both legs.
+        // A deposit not above the fee goes to treasury whole.
+        minted = amountToMint;
+        uint256 fee = Math.min(getDepositFee(), minted);
+        if (fee > 0) {
+            minted -= fee;
+            _mint(_getTreasury(), fee);
+            emit DepositFeeCharged(recipient, fee);
+        }
+        if (minted > 0) {
+            _mint(recipient, minted);
+        }
 
         emit MintProofConsumed(recipient, payloadHash, payload);
     }

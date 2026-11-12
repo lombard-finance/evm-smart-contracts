@@ -13,6 +13,7 @@ import {IBridgeToken} from "../interfaces/IBridgeToken.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 import {ReentrancyGuardUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/ReentrancyGuardUpgradeable.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 /// @title BridgeToken adapter for AssetRouter
 /// @author Lombard.Finance
@@ -123,8 +124,9 @@ contract BridgeTokenAdapter is
     }
 
     /// @notice Unpause contract
-    /// @custom:access Caller must have DEFAULT_ADMIN_ROLE
-    function unpause() external onlyRole(DEFAULT_ADMIN_ROLE) {
+    /// @custom:access Caller must have MANAGER_ROLE, as for the LBTC tokens'
+    ///                unpause
+    function unpause() external onlyRole(MANAGER_ROLE) {
         _unpause();
     }
 
@@ -182,10 +184,22 @@ contract BridgeTokenAdapter is
 
     /// @return redeemFee The fee for redeem
     function getRedeemFee() public view returns (uint256) {
-        (uint256 redeemFee, , ) = _getBridgeTokenAdapterStorage()
-            .assetRouter
-            .tokenConfig(address(this));
+        IAssetRouter router = _getBridgeTokenAdapterStorage().assetRouter;
+        if (address(router) == address(0)) {
+            revert AssetRouterNotSet();
+        }
+        (uint256 redeemFee, , ) = router.tokenConfig(address(this));
         return redeemFee;
+    }
+
+    /// @notice Fixed fee deducted from every proof mint, read from the asset router.
+    /// @return The deposit fee in token units (0 while no asset router is set).
+    function getDepositFee() public view returns (uint256) {
+        IAssetRouter router = _getBridgeTokenAdapterStorage().assetRouter;
+        if (address(router) == address(0)) {
+            return 0;
+        }
+        return router.depositFee(address(this));
     }
 
     /// @dev Not implemented
@@ -399,6 +413,9 @@ contract BridgeTokenAdapter is
     ///      `limit` as bucket capacity (peak burst), not as a per-window volume cap — sustained
     ///      throughput is ~`limit / window` per second and up to ~2× `limit` can be consumed over any
     ///      `window`-length interval. Expect short-window contention.
+    ///      Splits the deposit fee off the mint through the bridge token's fee leg: the returned
+    ///      amount goes to the recipient, the fee to treasury; a deposit not above the fee goes to
+    ///      treasury whole and the returned amount is 0.
     function _mintV1(
         bytes calldata rawPayload,
         bytes calldata proof
@@ -424,18 +441,28 @@ contract BridgeTokenAdapter is
 
         // Actually mint (contract-level bucket; caller is not `MINTER_ROLE`)
         _consumeMinterLimit(address(this), action.amount);
+        // The deposit fee rides on the bridge token's own fee leg of `mint`, so
+        // one call mints `amount - fee` to the recipient and `fee` to treasury.
+        // A deposit not above the fee goes to treasury whole. The recipient
+        // leg can't be skipped here: one `mint` carries both, with amount 0.
+        uint256 minted = action.amount;
+        uint256 fee = Math.min(getDepositFee(), minted);
+        if (fee > 0) {
+            minted -= fee;
+            emit DepositFeeCharged(action.recipient, fee);
+        }
         $.bridgeToken.mint(
             action.recipient,
-            action.amount,
-            address(0),
-            0,
+            minted,
+            fee > 0 ? $.treasury : address(0),
+            fee,
             /// payload has not reversed txid (core representation), reverse to make it compatible with explorer
             reverseBytes32(action.txid),
             action.vout
         );
 
         emit MintProofConsumed(action.recipient, payloadHash, rawPayload);
-        return (action.recipient, action.amount);
+        return (action.recipient, minted);
     }
 
     /// @notice          Changes the endianness of a bytes32

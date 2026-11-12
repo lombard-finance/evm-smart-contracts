@@ -247,25 +247,35 @@ describe('BridgeTokenAdapter', function () {
           .withArgs(owner.address, await bridgeTokenAdapter.PAUSER_ROLE());
       });
 
-      it('unpause() turns off enforced pause', async function () {
+      it('unpause() manager turns off enforced pause', async function () {
+        // the same role that unpauses the LBTC tokens; admin rights are not needed
+        const managerRole = await bridgeTokenAdapter.MANAGER_ROLE();
+        await bridgeTokenAdapter.connect(owner).grantRole(managerRole, signer1);
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
         // prettier-ignore
-        await expect(bridgeTokenAdapter.connect(owner).unpause())
+        await expect(bridgeTokenAdapter.connect(signer1).unpause())
           .to.emit(bridgeTokenAdapter, 'Unpaused')
-          .withArgs(owner.address);
+          .withArgs(signer1.address);
         expect(await bridgeTokenAdapter.paused()).to.be.false;
+        await bridgeTokenAdapter.connect(owner).revokeRole(managerRole, signer1);
       });
 
-      it('unpause() reverts when called by not an owner', async function () {
+      it('unpause() reverts when called by not a manager', async function () {
+        const managerRole = await bridgeTokenAdapter.MANAGER_ROLE();
         await bridgeTokenAdapter.connect(pauser).pause();
         expect(await bridgeTokenAdapter.paused()).to.be.true;
 
-        // prettier-ignore
-        await expect(bridgeTokenAdapter.connect(pauser).unpause())
-          .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
-          .withArgs(pauser.address, '0x0000000000000000000000000000000000000000000000000000000000000000');
+        // neither the pauser nor an admin without the manager role may clear it
+        await bridgeTokenAdapter.connect(owner).revokeRole(managerRole, owner);
+        for (const caller of [pauser, owner]) {
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(caller).unpause())
+            .to.revertedWithCustomError(bridgeTokenAdapter, 'AccessControlUnauthorizedAccount')
+            .withArgs(caller.address, managerRole);
+        }
+        await bridgeTokenAdapter.connect(owner).grantRole(managerRole, owner);
       });
     });
 
@@ -406,6 +416,37 @@ describe('BridgeTokenAdapter', function () {
 
       it('getRedeemFee() is always 0', async function () {
         expect(await bridgeTokenAdapter.getRedeemFee()).to.be.eq(0n);
+      });
+
+      it('getDepositFee() returns the deposit fee from the asset router', async function () {
+        const fee = randomBigInt(4);
+        // a fee must stay within half of the request minimum, on a token the router routes
+        await assetRouter.connect(owner).changeMinRequestAmount(fee * 2n);
+        await assetRouter
+          .connect(owner)
+          .setRoute(bridgeTokenAdapterBytes, CHAIN_ID, BITCOIN_NATIVE_COIN, BITCOIN_CHAIN_ID, 2);
+        // prettier-ignore
+        await expect(assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, fee))
+          .to.emit(assetRouter, 'AssetRouter_DepositFeeChanged')
+          .withArgs(bridgeTokenAdapter.address, 0n, fee);
+        expect(await bridgeTokenAdapter.getDepositFee()).to.be.eq(fee);
+        // later suites mint against this state, so leave the fee disabled
+        await assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, 0n);
+        expect(await bridgeTokenAdapter.getDepositFee()).to.be.eq(0n);
+      });
+
+      it('getDepositFee() is 0 while no asset router is set', async function () {
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        expect(await bridgeTokenAdapter.getDepositFee()).to.be.eq(0n);
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(assetRouter.address);
+      });
+
+      it('getRedeemFee() reverts with AssetRouterNotSet while no asset router is set', async function () {
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(ethers.ZeroAddress);
+        // prettier-ignore
+        await expect(bridgeTokenAdapter.getRedeemFee())
+          .to.be.revertedWithCustomError(bridgeTokenAdapter, 'AssetRouterNotSet');
+        await bridgeTokenAdapter.connect(owner).changeAssetRouter(assetRouter.address);
       });
     });
   });
@@ -661,6 +702,100 @@ describe('BridgeTokenAdapter', function () {
         await expect(bridgeTokenAdapter.mintV1(payload, proof))
           .to.revertedWithCustomError(bridgeTokenAdapter, 'InvalidAction')
           .withArgs(DEPOSIT_BTC_ACTION_V1, DEPOSIT_BTC_ACTION_V0);
+      });
+    });
+
+    // The deposit fee rides on the bridge token's own fee leg of `mint`: one call
+    // mints `amount - fee` to the recipient and `fee` to the adapter's treasury.
+    describe('Deposit fee', function () {
+      const depositFee = 100n;
+
+      beforeEach(async function () {
+        await snapshot.restore();
+        // a fee must stay within half of the request minimum, on a token the router routes
+        await assetRouter.connect(owner).changeMinRequestAmount(depositFee * 10n);
+        await assetRouter
+          .connect(owner)
+          .setRoute(bridgeTokenAdapterBytes, CHAIN_ID, BITCOIN_NATIVE_COIN, BITCOIN_CHAIN_ID, 2);
+        await assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, depositFee);
+      });
+
+      it('mintV1() mints amount - fee to the recipient and the fee to treasury', async function () {
+        const amount = randomBigInt(8);
+        const { payload, payloadHash, proof, txid } = await defaultData(signer1, amount);
+        const totalSupplyBefore = await bridgeToken.totalSupply();
+
+        // @ts-ignore
+        const tx = await bridgeTokenAdapter.connect(signer2).mintV1(payload, proof);
+        await expect(tx)
+          .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
+          .withArgs(signer1.address, payloadHash, payload);
+        await expect(tx).to.emit(bridgeTokenAdapter, 'DepositFeeCharged').withArgs(signer1.address, depositFee);
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(bridgeToken, 'Mint')
+          .withArgs(signer1.address, amount - depositFee, treasury.address, depositFee, reverseTxid(txid), 0);
+        await expect(tx).to.changeTokenBalances(bridgeToken, [signer1, treasury], [amount - depositFee, depositFee]);
+        // the supply still grows by the full deposit
+        expect((await bridgeToken.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+      });
+
+      it('batchMintV1() charges the fee on every payload', async function () {
+        const amounts = [randomBigInt(8), randomBigInt(8)];
+        const first = await defaultData(signer1, amounts[0]);
+        const second = await defaultData(signer2, amounts[1]);
+
+        const tx = await bridgeTokenAdapter
+          .connect(signer1)
+          .batchMintV1([first.payload, second.payload], [first.proof, second.proof]);
+        await expect(tx).to.not.emit(bridgeTokenAdapter, 'BatchMintSkipped');
+        await expect(tx).to.changeTokenBalances(
+          bridgeToken,
+          [signer1, signer2, treasury],
+          [amounts[0] - depositFee, amounts[1] - depositFee, depositFee * 2n]
+        );
+      });
+
+      [
+        { name: 'below', amount: depositFee - 40n },
+        { name: 'equal to', amount: depositFee }
+      ].forEach(({ name, amount }) => {
+        it(`mintV1() sends a deposit ${name} the fee to treasury whole and consumes the payload`, async function () {
+          const { payload, payloadHash, proof, txid } = await defaultData(signer1, amount);
+          const totalSupplyBefore = await bridgeToken.totalSupply();
+
+          // @ts-ignore
+          const tx = await bridgeTokenAdapter.connect(signer2).mintV1(payload, proof);
+          await expect(tx)
+            .to.emit(bridgeTokenAdapter, 'MintProofConsumed')
+            .withArgs(signer1.address, payloadHash, payload);
+          await expect(tx).to.emit(bridgeTokenAdapter, 'DepositFeeCharged').withArgs(signer1.address, amount);
+          // prettier-ignore
+          await expect(tx)
+            .to.emit(bridgeToken, 'Mint')
+            .withArgs(signer1.address, 0n, treasury.address, amount, reverseTxid(txid), 0);
+          await expect(tx).to.changeTokenBalances(bridgeToken, [signer1, treasury], [0n, amount]);
+          expect((await bridgeToken.totalSupply()) - totalSupplyBefore).to.be.eq(amount);
+
+          // @ts-ignore
+          // prettier-ignore
+          await expect(bridgeTokenAdapter.connect(signer1).mintV1(payload, proof))
+            .to.be.revertedWithCustomError(bridgeTokenAdapter, 'PayloadAlreadyUsed');
+        });
+      });
+
+      it('mintV1() charges nothing once the fee is reset to 0', async function () {
+        await assetRouter.connect(owner).changeDepositFee(bridgeTokenAdapter.address, 0n);
+        const amount = randomBigInt(8);
+        const { payload, proof, txid } = await defaultData(signer1, amount);
+        // @ts-ignore
+        const tx = await bridgeTokenAdapter.connect(signer1).mintV1(payload, proof);
+        await expect(tx).to.not.emit(bridgeTokenAdapter, 'DepositFeeCharged');
+        // prettier-ignore
+        await expect(tx)
+          .to.emit(bridgeToken, 'Mint')
+          .withArgs(signer1.address, amount, ethers.ZeroAddress, 0, reverseTxid(txid), 0);
+        await expect(tx).to.changeTokenBalances(bridgeToken, [signer1, treasury], [amount, 0n]);
       });
     });
 
