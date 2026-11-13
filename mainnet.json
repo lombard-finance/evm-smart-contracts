@@ -59,6 +59,11 @@
             "network": "mainnet",
             "Shard": "0x0b3D236Ecb8B17dC5CBd83bE37B016856468A71d",
             "MerkleAllowlistValidator": "0x4BF696215B4Eff8e8A779A597BA9E6442e0e9716"
+          },
+          "btclp-base": {
+            "network": "base",
+            "Shard": "0x536C7E76d36ee6D665654343dc7bFc565E29322B",
+            "MerkleAllowlistValidator": "0x9FbFAc5E183ac72CAc22dA2993dDF1c6F69a2d61"
           }
         }
       }
@@ -182,7 +187,8 @@
       "LombardTokenPoolV2_stakedLBTC": "0x2A70CbF60a9252Ff312719885088283f930750BA"
     },
     "lombard": {
-      "ProxyFactory": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_general": "0xA24b1EB85810F68153721007E5A57d495C117918",
+      "ProxyFactory_strategies": "0x4cfdCa28291F796e4Ad511521C90da56206b075d",
       "RateLimitsV2": "0x585eCE4942771cCe91bf3D32A019b2E02c5Bb68B",
       "StakedLBTC": "0xecAc9C5F704e954931349Da37F60E39f515c11c1",
       "Consortium": "0xdad58dfa5c1a7a34419afdbe1f0d610efeea95e4",
@@ -195,6 +201,9 @@
       "NativeLBTC_mock": "0xB0F70C0bD6FD87dbEb7C10dC692a2a6106817072",
       "AssetRouter": "0x9eCe5fB1aB62d9075c4ec814b321e24D8EA021ac",
       "GMPBasculeV2": "0x9f1831B79CAbaA0fb0091f607e4845f3D2eedA4E"
+    },
+    "implementations": {
+      "RemoteShard": "0x4A67422EA61CeE41F2e7E571cAA7ad535729004d"
     },
     "CBBTC": {
       "CBBTC": "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf",
